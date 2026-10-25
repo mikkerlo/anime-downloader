@@ -1,3 +1,5 @@
+export { sanitizeFilename } from '@shared/filename'
+
 export function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB']
@@ -27,13 +29,6 @@ export function getAnimeName(anime: {
 
 export function qualityLabel(height: number): string {
   return height + 'p'
-}
-
-export function sanitizeFilename(name: string): string {
-  return name
-    .replace(/[<>:"/\\|?*]/g, '_')
-    .replace(/\s+/g, ' ')
-    .trim()
 }
 
 // Slider drag preview. The drag only moves the displayed time; the element's

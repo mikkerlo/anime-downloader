@@ -4,7 +4,7 @@
 // resolves through `items[].path`, never by rebuilding a name.
 
 import { createHash } from 'crypto'
-import { sanitizeFilename } from '../../download-manager'
+import { legacySanitizeFilename as sanitizeFilename } from '@shared/filename'
 import { itemKey } from './format'
 
 /** The relative path's budget, in UTF-16 code units. */
@@ -74,7 +74,7 @@ function cut(s: string, n: number, full: string): string {
   return `${Array.from(s).slice(0, n).join('')}~${hash6(full)}`
 }
 
-/** The name today's download folder gives an item (`download-manager.ts` `enqueue`). */
+/** The name 7.11.0's download folder gave an item: the uncut `legacySanitizeFilename` form. Today's download folder also cuts a title past 194 bytes, so a long one differs. */
 export function plainName(input: NamingInput): { path: string; subtitlePath?: string } {
   const dir = sanitizeFilename(input.title)
   const base = `${sanitizeFilename(`${input.title} - ${padded(input.episodeInt)}`)} [${sanitizeFilename(input.author)}]`

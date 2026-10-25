@@ -19,13 +19,13 @@
 // follow's Next step arms it at its commit, `FOLLOW_GRACE_MS` after the step's
 // `loadeddata` it clears (#500; it cleared at `loadedmetadata` until then), and
 // the user's Next (`onUserNext`) swallows one press while it still names the
-// active episode (`shouldSwallowLocalNext`, `src/renderer/src/utils.ts:274`).
+// active episode (`shouldSwallowLocalNext`, `src/renderer/src/utils.ts:269`).
 //
 // ── What is real and what is modelled ────────────────────────────────────────
 //
 // Real: both main `SyncplayClient`s and their IPC routers, both mounted
 // `use-syncplay-client` composables, `MinElectionServer`,
-// `walkEpisodeSteps` (`src/renderer/src/utils.ts:251`), the loop B's follow
+// `walkEpisodeSteps` (`src/renderer/src/utils.ts:246`), the loop B's follow
 // runs through, and `shouldSwallowLocalNext`. Modelled: `PlayerView`'s
 // `goToEpisode` / `handleRemoteEpisodeChange` / `onUserNext`, because there is
 // no `PlayerView` mount harness. The model is four properties, and the

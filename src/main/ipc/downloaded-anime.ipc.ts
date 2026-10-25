@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import { filenameAliases } from '@shared/filename'
 import * as path from 'path'
 import { ipcMain } from 'electron'
 import { CHANNELS } from '@shared/ipc/channels'
@@ -29,7 +30,7 @@ export function register({
     delete downloaded[String(animeId)]
     store.set('downloadedAnime', downloaded)
 
-    const dirName = sanitizeFilename(animeName)
+    const dirNames = filenameAliases(animeName, sanitizeFilename)
     const dirsToCheck = [coldStorageService.getDownloadDir()]
     if (coldStorageService.isAdvanced()) {
       const coldDir = coldStorageService.getColdStorageDir()
@@ -37,11 +38,12 @@ export function register({
     }
     let leftOnDisk = false
     for (const dir of dirsToCheck) {
-      const dirPath = path.join(dir, dirName)
-      try {
-        fs.rmSync(dirPath, { recursive: true })
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') leftOnDisk = true
+      for (const dirName of dirNames) {
+        try {
+          fs.rmSync(path.join(dir, dirName), { recursive: true })
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'ENOENT') leftOnDisk = true
+        }
       }
     }
     // Episodes under the title's ru or title folder (#663).

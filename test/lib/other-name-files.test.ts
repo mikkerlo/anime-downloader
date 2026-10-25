@@ -5,6 +5,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { deleteEpisodeFilesUnderOtherNames } from '../../src/main/lib/other-name-files'
 import { sanitizeFilename } from '../../src/main/download-manager'
+import { legacySanitizeFilename } from '../../src/shared/filename'
 import type { DownloadedEpisodeEntry } from '../../src/main/lib/downloaded-episodes'
 
 const entry = (author: string, translationId: number): DownloadedEpisodeEntry => ({
@@ -62,5 +63,23 @@ describe('deleteEpisodeFilesUnderOtherNames', () => {
     })
     expect(fs.existsSync(mine)).toBe(false)
     expect(fs.existsSync(theirs)).toBe(true)
+  })
+
+  it('removes the emptied folder a pre-7.11.1 download left under its uncut name', () => {
+    const long = 'M'.repeat(210)
+    expect(sanitizeFilename(long)).not.toBe(legacySanitizeFilename(long))
+    const legacyDir = legacySanitizeFilename(long)
+    const file = put(legacyDir, `${legacySanitizeFilename(`${long} - 01`)} [Studio].mp4`)
+    const leftOnDisk = deleteEpisodeFilesUnderOtherNames({
+      animeId: 7,
+      names: [long],
+      removedName: 'Show',
+      dirs: [root],
+      episodes: { '7:1:70': entry('Studio', 70) },
+      sanitizeFilename
+    })
+    expect(leftOnDisk).toBe(false)
+    expect(fs.existsSync(file)).toBe(false)
+    expect(fs.existsSync(path.join(root, legacyDir))).toBe(false)
   })
 })

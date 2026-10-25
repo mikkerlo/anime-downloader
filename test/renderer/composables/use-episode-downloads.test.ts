@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ref, computed, type ComputedRef } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
+import { legacySanitizeFilename, sanitizeFilename } from '../../../src/shared/filename'
 import { useDownloadsStore } from '../../../src/renderer/src/stores/downloads'
 import { usePlayerStore } from '../../../src/renderer/src/stores/player'
 import {
@@ -822,5 +823,32 @@ describe('useEpisodeDownloads — pure utilities', () => {
     deps.downloadGroups.value = new Map([['Episode 1', g]])
     expect(dl.getGroup('Episode 1')).toStrictEqual(g)
     expect(dl.getGroup('Episode 2')).toBeUndefined()
+  })
+})
+
+describe('useEpisodeDownloads — rescan broadcast', () => {
+  it('keeps an episode stored under its pre-7.11.1 name, next to one under the current name', () => {
+    const MID = 'M'.repeat(210)
+    let cb: ((animeName: string, data: unknown) => void) | null = null
+    setApi({
+      onFileEpisodesChanged: (fn) => {
+        cb = fn
+        return noopSub()
+      }
+    })
+    const fileStatus = ref<Record<string, FileEntry[]>>({})
+    const deps = makeDeps({
+      anime: ref({ id: 1 } as unknown as AnimeDetail),
+      getAnimeName: () => MID,
+      filteredEpisodes: computed(() => [mkEpisode(1, '1'), mkEpisode(6, '6')]),
+      fileStatus
+    })
+    useEpisodeDownloads(deps).subscribeFileEpisodesChanged()
+    const entry = [{ type: 'mkv', filePath: '/x' }] as unknown as FileEntry[]
+    cb!(MID, {
+      [legacySanitizeFilename(`${MID} - 01`)]: entry,
+      [sanitizeFilename(`${MID} - 06`)]: entry
+    })
+    expect(Object.keys(fileStatus.value).sort()).toEqual(['1', '6'])
   })
 })

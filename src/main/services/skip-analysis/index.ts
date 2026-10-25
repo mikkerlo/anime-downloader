@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import { filenameAliases } from '@shared/filename'
 import type { StorageService } from '../../store/types'
 import {
   analyzeShow,
@@ -25,7 +26,7 @@ const STREAM_DETECT_DEADLINE_MS = 120_000
 // lives in one place rather than being inlined twice — two copies had already
 // been edited as a pair once and would drift on the next pass. Deliberately
 // generic: an empty path means *any* of "the bootstrap download is still in
-// flight" (`src/main/index.ts:1235` is fire-and-forget), "the download failed",
+// flight" (`src/main/index.ts:1239` is fire-and-forget), "the download failed",
 // or "this platform has no fpcalc asset at all" (32-bit Windows). The old text
 // advised a restart, which is wrong for the first and third of those.
 const FPCALC_UNAVAILABLE_MESSAGE =
@@ -214,11 +215,16 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
         continue
       }
       const scan = scanEpisodeFiles(meta.title)
-      const sanitized = sanitizeFilename(meta.title)
+      // Up to the number, as the file name has it: a cut title ending in ` - <digits>`
+      // hashes differently for the folder than for its files.
+      const prefixes = filenameAliases(`${meta.title} - 0`, sanitizeFilename).map((n) =>
+        n.slice(0, -1)
+      )
       const expectedByEpisode = new Map<string, { fileSize: number; fileMtimeMs: number }[]>()
       for (const [base, files] of Object.entries(scan)) {
-        if (!base.startsWith(sanitized + ' - ')) continue
-        const tail = base.slice(sanitized.length + 3)
+        const sanitized = prefixes.find((p) => base.startsWith(p))
+        if (sanitized === undefined) continue
+        const tail = base.slice(sanitized.length)
         const m = tail.match(/^(\d+(?:\.\d+)?)/)
         if (!m) continue
         const episodeInt = m[1].replace(/^0+(?=\d)/, '')
@@ -286,11 +292,16 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
   // per episodeInt, sorted by numeric episode.
   function buildAutoSkipEpisodes(animeName: string): EpisodeInput[] {
     const scan = scanEpisodeFiles(animeName)
-    const sanitized = sanitizeFilename(animeName)
+    // Up to the number, as the file name has it: a cut title ending in ` - <digits>`
+    // hashes differently for the folder than for its files.
+    const prefixes = filenameAliases(`${animeName} - 0`, sanitizeFilename).map((n) =>
+      n.slice(0, -1)
+    )
     const inputs: EpisodeInput[] = []
     for (const [base, files] of Object.entries(scan)) {
-      if (!base.startsWith(sanitized + ' - ')) continue
-      const tail = base.slice(sanitized.length + 3)
+      const sanitized = prefixes.find((p) => base.startsWith(p))
+      if (sanitized === undefined) continue
+      const tail = base.slice(sanitized.length)
       const m = tail.match(/^(\d+(?:\.\d+)?)/)
       if (!m) continue
       const episodeInt = m[1].replace(/^0+(?=\d)/, '')

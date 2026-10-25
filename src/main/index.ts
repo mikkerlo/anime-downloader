@@ -8,6 +8,7 @@ import {
   safeStorage,
   session
 } from 'electron'
+import { filenameAliases } from '@shared/filename'
 import { EVENT_CHANNELS } from '@shared/ipc/channels'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
@@ -291,11 +292,14 @@ async function maybeBroadcastCleanupPrompt(
 }
 
 async function sumShowFiles(animeName: string): Promise<{ bytes: number; files: number }> {
-  const animeDirName = sanitizeFilename(animeName)
+  const showDirs = coldStorageService
+    .dirsForScan()
+    .flatMap((dir) =>
+      filenameAliases(animeName, sanitizeFilename).map((name) => path.join(dir, name))
+    )
   let bytes = 0
   let files = 0
-  for (const dir of coldStorageService.dirsForScan()) {
-    const showDir = path.join(dir, animeDirName)
+  for (const showDir of showDirs) {
     let entries: fs.Dirent[]
     try {
       entries = await fs.promises.readdir(showDir, { withFileTypes: true })

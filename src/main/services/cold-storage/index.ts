@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import { legacySanitizeFilename } from '@shared/filename'
 import * as fsPromises from 'fs/promises'
 import * as path from 'path'
 import { join } from 'path'
@@ -385,8 +386,9 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
       const candidates = [preferred, a.titles?.ru, a.titles?.romaji, a.title]
       for (const name of candidates) {
         if (!name) continue
-        const key = sanitizeFilename(name)
-        if (!dirNameToId.has(key)) dirNameToId.set(key, id)
+        for (const key of [sanitizeFilename(name), legacySanitizeFilename(name)]) {
+          if (!dirNameToId.has(key)) dirNameToId.set(key, id)
+        }
       }
     }
 
@@ -522,6 +524,25 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
     return { totalBytes, bytesHot: totalHot, bytesCold: totalCold, fileCount: totalFiles, perAnime }
   }
 
+  /** The (folder, file prefix) pairs an episode may sit under: the current name, then the pre-7.11.1 one. */
+  function episodeNameSets(
+    animeName: string,
+    episodeInt: string
+  ): { sanitize: (n: string) => string; animeDirName: string; base: string }[] {
+    const padded = episodeInt.padStart(2, '0')
+    const out: { sanitize: (n: string) => string; animeDirName: string; base: string }[] = []
+    const seen = new Set<string>()
+    for (const sanitize of [sanitizeFilename, legacySanitizeFilename]) {
+      const animeDirName = sanitize(animeName)
+      const base = sanitize(`${animeName} - ${padded}`)
+      const k = `${animeDirName}/${base}`
+      if (seen.has(k)) continue
+      seen.add(k)
+      out.push({ sanitize, animeDirName, base })
+    }
+    return out
+  }
+
   function deleteEpisodeFiles(
     animeName: string,
     episodeInt: string,
@@ -529,11 +550,8 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
     translationId?: number
   ): { bytesDeleted: number } {
     invalidateFileCache(animeName)
-    const animeDirName = sanitizeFilename(animeName)
     const dirsToCheck = dirsForScan()
-
-    const padded = episodeInt.padStart(2, '0')
-    const base = sanitizeFilename(`${animeName} - ${padded}`)
+    const nameSets = episodeNameSets(animeName, episodeInt)
 
     let bytesDeleted = 0
     const trySize = (p: string): number => {
@@ -554,26 +572,27 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
       const legacyKey = `${animeId}:${episodeInt}`
       const meta = episodes[metaKey] || episodes[legacyKey]
       if (meta) {
-        const authorTag = sanitizeFilename(meta.author)
-        const taggedBase = `${base} [${authorTag}]`
-        for (const dir of dirsToCheck) {
-          const animeDir = path.join(dir, animeDirName)
-          for (const ext of EPISODE_ARTIFACT_EXTS) {
-            const taggedPath = path.join(animeDir, `${taggedBase}${ext}`)
-            const tSize = trySize(taggedPath)
-            try {
-              fs.unlinkSync(taggedPath)
-              bytesDeleted += tSize
-            } catch {
-              /* ignore */
-            }
-            const legacyPath = path.join(animeDir, `${base}${ext}`)
-            const lSize = trySize(legacyPath)
-            try {
-              fs.unlinkSync(legacyPath)
-              bytesDeleted += lSize
-            } catch {
-              /* ignore */
+        for (const { sanitize, animeDirName, base } of nameSets) {
+          const taggedBase = `${base} [${sanitize(meta.author)}]`
+          for (const dir of dirsToCheck) {
+            const animeDir = path.join(dir, animeDirName)
+            for (const ext of EPISODE_ARTIFACT_EXTS) {
+              const taggedPath = path.join(animeDir, `${taggedBase}${ext}`)
+              const tSize = trySize(taggedPath)
+              try {
+                fs.unlinkSync(taggedPath)
+                bytesDeleted += tSize
+              } catch {
+                /* ignore */
+              }
+              const legacyPath = path.join(animeDir, `${base}${ext}`)
+              const lSize = trySize(legacyPath)
+              try {
+                fs.unlinkSync(legacyPath)
+                bytesDeleted += lSize
+              } catch {
+                /* ignore */
+              }
             }
           }
         }
@@ -582,24 +601,29 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
         store.set('downloadedEpisodes', episodes)
       }
     } else {
-      for (const dir of dirsToCheck) {
-        const animeDir = path.join(dir, animeDirName)
-        try {
-          const files = fs.readdirSync(animeDir)
-          for (const file of files) {
-            if (file.startsWith(base) && EPISODE_ARTIFACT_EXTS.some((ext) => file.endsWith(ext))) {
-              const fp = path.join(animeDir, file)
-              const sz = trySize(fp)
-              try {
-                fs.unlinkSync(fp)
-                bytesDeleted += sz
-              } catch {
-                /* ignore */
+      for (const { animeDirName, base } of nameSets) {
+        for (const dir of dirsToCheck) {
+          const animeDir = path.join(dir, animeDirName)
+          try {
+            const files = fs.readdirSync(animeDir)
+            for (const file of files) {
+              if (
+                file.startsWith(base) &&
+                EPISODE_ARTIFACT_EXTS.some((ext) => file.endsWith(ext))
+              ) {
+                const fp = path.join(animeDir, file)
+                const sz = trySize(fp)
+                try {
+                  fs.unlinkSync(fp)
+                  bytesDeleted += sz
+                } catch {
+                  /* ignore */
+                }
               }
             }
+          } catch {
+            /* dir doesn't exist */
           }
-        } catch {
-          /* dir doesn't exist */
         }
       }
 
@@ -619,18 +643,17 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
   }
 
   function episodeHasInProgressDownload(animeName: string, episodeInt: string): boolean {
-    const animeDirName = sanitizeFilename(animeName)
-    const padded = episodeInt.padStart(2, '0')
-    const base = sanitizeFilename(`${animeName} - ${padded}`)
-    for (const dir of dirsForScan()) {
-      const animeDir = path.join(dir, animeDirName)
-      try {
-        const files = fs.readdirSync(animeDir)
-        for (const file of files) {
-          if (file.startsWith(base) && file.endsWith('.part')) return true
+    for (const { animeDirName, base } of episodeNameSets(animeName, episodeInt)) {
+      for (const dir of dirsForScan()) {
+        const animeDir = path.join(dir, animeDirName)
+        try {
+          const files = fs.readdirSync(animeDir)
+          for (const file of files) {
+            if (file.startsWith(base) && file.endsWith('.part')) return true
+          }
+        } catch {
+          /* dir missing */
         }
-      } catch {
-        /* dir missing */
       }
     }
     return false
@@ -733,20 +756,22 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
   }
 
   function episodeFileExists(animeName: string, episodeInt: string, author: string): boolean {
-    const animeDirName = sanitizeFilename(animeName)
     const padded = episodeInt.padStart(2, '0')
-    const base = sanitizeFilename(`${animeName} - ${padded}`)
-    const authorTag = sanitizeFilename(author || '')
-    const taggedBase = `${base} [${authorTag}]`
-    for (const dir of allConfiguredRoots()) {
-      const animeDir = path.join(dir, animeDirName)
-      for (const candidate of [
-        `${taggedBase}.mkv`,
-        `${taggedBase}.mp4`,
-        `${base}.mkv`,
-        `${base}.mp4`
-      ]) {
-        if (fs.existsSync(path.join(animeDir, candidate))) return true
+    // The current name, then the one a download from before 7.11.1 carries.
+    for (const sanitize of [sanitizeFilename, legacySanitizeFilename]) {
+      const animeDirName = sanitize(animeName)
+      const base = sanitize(`${animeName} - ${padded}`)
+      const taggedBase = `${base} [${sanitize(author || '')}]`
+      for (const dir of allConfiguredRoots()) {
+        const animeDir = path.join(dir, animeDirName)
+        for (const candidate of [
+          `${taggedBase}.mkv`,
+          `${taggedBase}.mp4`,
+          `${base}.mkv`,
+          `${base}.mp4`
+        ]) {
+          if (fs.existsSync(path.join(animeDir, candidate))) return true
+        }
       }
     }
     return false
@@ -932,27 +957,29 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
       if (!animeName) continue
       if (episodeHasInProgressDownload(animeName, episodeInt)) continue
 
-      const animeDirName = sanitizeFilename(animeName)
-      const padded = episodeInt.padStart(2, '0')
-      const base = sanitizeFilename(`${animeName} - ${padded}`)
       let bytes = 0
       let hasFile = false
-      for (const dir of dirsForScan()) {
-        const animeDir = path.join(dir, animeDirName)
-        try {
-          const files = fs.readdirSync(animeDir)
-          for (const file of files) {
-            if (file.startsWith(base) && EPISODE_ARTIFACT_EXTS.some((ext) => file.endsWith(ext))) {
-              hasFile = true
-              try {
-                bytes += fs.statSync(path.join(animeDir, file)).size
-              } catch {
-                /* ignore */
+      for (const { animeDirName, base } of episodeNameSets(animeName, episodeInt)) {
+        for (const dir of dirsForScan()) {
+          const animeDir = path.join(dir, animeDirName)
+          try {
+            const files = fs.readdirSync(animeDir)
+            for (const file of files) {
+              if (
+                file.startsWith(base) &&
+                EPISODE_ARTIFACT_EXTS.some((ext) => file.endsWith(ext))
+              ) {
+                hasFile = true
+                try {
+                  bytes += fs.statSync(path.join(animeDir, file)).size
+                } catch {
+                  /* ignore */
+                }
               }
             }
+          } catch {
+            /* dir missing */
           }
-        } catch {
-          /* dir missing */
         }
       }
       if (!hasFile) continue

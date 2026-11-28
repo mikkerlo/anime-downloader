@@ -119,6 +119,7 @@ export function createMalTracker(deps: MalTrackerDeps): MalTracker {
       rateUpdatedChannel: deps.channels.rateUpdated,
       ratesRefreshedChannel: deps.channels.ratesRefreshed,
       isOffline: deps.isOffline,
+      generation: deps.generation,
       // "Needs setup" is on the sync status and the accounts state: both go out.
       onNeedsSetupChanged: accountStateChanged,
       // The details read (#706). `onRatesRefreshed` is For You's only (#711):

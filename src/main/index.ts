@@ -410,6 +410,8 @@ const shikimoriSyncService = createShikimoriSyncService({
   // Shikimori's details stay on their own event (#706 § 3), never `tracker:*`.
   animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
   isOffline,
+  // The lifecycle is declared below; this runs at call time (#767).
+  generation: () => trackerLifecycle.generation('shikimori'),
   snapshotsPath: path.join(app.getPath('userData'), 'shikimori-snapshots.json'),
   lookupByMalIds: (malIds) => lookupByMalIds(malIds),
   ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED
@@ -520,6 +522,7 @@ const anilistSync = createAniListSyncService(anilistProvider, {
   rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
   ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED,
   isOffline,
+  generation: () => trackerLifecycle.generation('anilist'),
   onNeedsSetupChanged: () => trackerLifecycle.notifyAccountsChanged(),
   // The details read (#706): a `tracker:get-details` miss for a list title
   // joins the running list prefetch or starts one, and each write it makes is

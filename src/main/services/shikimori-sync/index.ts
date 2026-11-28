@@ -77,6 +77,11 @@ export interface ShikimoriSyncServiceDeps {
    */
   isOffline?: () => boolean
   /**
+   * `lifecycle.generation('shikimori')`, read at call time; a list read joins
+   * only one from the same generation (#767).
+   */
+  generation?: () => number
+  /**
    * Where the calendar and friends-activity snapshots persist (#570), loaded at
    * creation for the signed-in user only. Unset keeps them in memory.
    */
@@ -174,6 +179,7 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
       rateUpdatedChannel: deps.rateUpdatedChannel,
       ratesRefreshedChannel: deps.ratesRefreshedChannel ?? EVENT_CHANNELS.TRACKER_RATES_REFRESHED,
       isOffline: () => deps.isOffline?.() ?? false,
+      generation: deps.generation,
       // A drained edit marks the calendar stale, as a queued one does.
       onRateUpdated: () => invalidateCalendarCache(),
       // A full rate refresh can carry completions made outside the app (e.g.

@@ -38,7 +38,9 @@ async function load(force = false): Promise<void> {
   try {
     const res = await trackersStore.refreshRecommendations(force ? { force: true } : {});
     if (res.trackerId === null) {
-      error.value = 'Connect to Shikimori in Settings to get personalized recommendations.';
+      // Every tracker can be the `forYou` source (#711), as the Friends page names its sources.
+      error.value =
+        'Connect Shikimori, AniList or MyAnimeList in Settings to get personalized recommendations.';
     } else if (
       res.entries === null &&
       res.trackerId !== 'shikimori' &&

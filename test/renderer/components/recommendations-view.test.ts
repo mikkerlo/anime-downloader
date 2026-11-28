@@ -69,11 +69,12 @@ describe('RecommendationsView — the forYou source (#711)', () => {
     expect(w.find('.sub').text()).toBe('· 2 picks')
   })
 
-  it('no source: today’s not-connected state', async () => {
+  it('no source: the not-connected state names every tracker that can be the source', async () => {
+    // As the Friends page's copy (#712): the trackers its row can render.
     stub(null, null)
     const w = await mountView()
     expect(w.find('.empty-state p').text()).toBe(
-      'Connect to Shikimori in Settings to get personalized recommendations.'
+      'Connect Shikimori, AniList or MyAnimeList in Settings to get personalized recommendations.'
     )
     expect(titles(w)).toEqual([])
   })

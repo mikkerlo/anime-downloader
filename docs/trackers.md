@@ -601,9 +601,8 @@ the current primary. The diff engine is pure,
   never on `tracker:accounts-changed` alone; on the mirror-on offer (the store
   sets `openReconcile`); and from "Review differences" on each non-primary
   card. A single-tracker user sees none of it.
-- **The second-tracker flag** still gates a packaged build: its one-line flip
-  in `trackers/flags.ts` waits for #716 (T13d), the last of the slices that
-  must land first (§ The second-tracker flag).
+- **The second-tracker flag** is on in every build since 7.0.0, so a packaged
+  build offers all of the above (§ The second-tracker flag).
 
 ## The IPC surface
 
@@ -862,14 +861,17 @@ vault.
 
 ### The second-tracker flag
 
-#701 (T5b) gates connecting a second tracker until the flag is removed. #708
-(T10) ships the review that removal needs; the one-line flip waits for #716
-(T13d). `secondTrackerEnabled(isPackaged)` (`src/main/trackers/flags.ts`) is
-true unpackaged and false packaged. `index.ts` computes it once and passes the
-one value through `AppDeps.secondTrackerEnabled` and the lifecycle's deps, so a
-test flips it by building deps. It is separate from the AniList and MyAnimeList
-cards' flag (`newTrackerCardsEnabled`, #703), which lifts earlier; the card
-flag must not lift before this one is in.
+#701 (T5b) gates connecting a second tracker behind this flag. #708 (T10)
+shipped the review it waited for, and 7.0.0 turned it on in every build once
+#698 (T4b), #699 (T4c), #704 (T8a), #705 (T8b), #706 (T11a), #714 (T13b) and
+#716 (T13d) had landed. `secondTrackerEnabled(isPackaged)`
+(`src/main/trackers/flags.ts`) is true packaged and unpackaged; the seam stays,
+so turning it back off for packaged builds is `return !isPackaged`. `index.ts`
+computes it once and passes the one value through `AppDeps.secondTrackerEnabled`
+and the lifecycle's deps, so a test flips it by building deps. It is separate
+from the AniList and MyAnimeList cards' flag (`newTrackerCardsEnabled`, #703),
+which turned on in the same release. The rules below are what the flag does
+while it is off.
 
 - **The rule.** While the flag is off, a sign-in for tracker X is refused when
   another tracker Y ≠ X has a user (an expired session counts). A reconnect of
@@ -1419,8 +1421,9 @@ keeps the Anime 365 token) into a Trackers tab right after it
 #703 (T7) adds the AniList card (`AniListConnectForm.vue`) and #702 (T6) the
 MyAnimeList card ([below](#the-mal-card)), in that order under Shikimori's,
 both shown only while the accounts state's `newTrackerCardsEnabled` is true,
-so a Shikimori-only user of a packaged build sees the one card. #701 (T5b)
-adds the multi-account controls below.
+which it is in every build since 7.0.0 (before that, a Shikimori-only user of
+a packaged build saw the one card). #701 (T5b) adds the multi-account controls
+below.
 
 - **States** come from `useTrackersStore` for the card's tracker: the
   account's `user` (Connected, or not connected), and from its
@@ -1600,8 +1603,8 @@ The primary branch is `services/trackers/anilist-primary.ts`.
   error (`isSessionGone`, class `auth`). Every data member takes the session
   first and never re-reads the credential or the user.
 - **The card flag.** `newTrackerCardsEnabled(isPackaged)`
-  (`src/main/trackers/flags.ts`) is true unpackaged and false packaged until
-  #698 (T4b), #699 (T4c) and #704 (T8a) have landed. `index.ts` computes it
+  (`src/main/trackers/flags.ts`) is true packaged and unpackaged since 7.0.0,
+  after #698 (T4b), #699 (T4c) and #704 (T8a) landed. `index.ts` computes it
   once and passes it through `AppDeps` and the lifecycle; the accounts state
   carries it, the renderer shows the AniList card only while it is true, and
   `tracker:begin-auth` / `tracker:complete-auth` refuse AniList and MAL while
@@ -2354,10 +2357,10 @@ friends.
 
 `MalConnectForm.vue`, the MAL body of a `TrackerAccountCard`, shown while
 `TrackerAccountsState.newTrackerCardsEnabled` is true:
-`newTrackerCardsEnabled(app.isPackaged)` (`trackers/flags.ts`), off in packaged
-builds until #698, #699 and #704 have landed (the same flag as AniList's
-card). Main refuses `tracker:begin-auth` and `tracker:complete-auth` for MAL
-while it is off, with no bind and no browser. The body:
+`newTrackerCardsEnabled(app.isPackaged)` (`trackers/flags.ts`), on in every
+build since 7.0.0 (the same flag as AniList's card). Main refuses
+`tracker:begin-auth` and `tracker:complete-auth` for MAL while it is off, with
+no bind and no browser. The body:
 
 1. The setup steps, expanded until a client ID is saved and again on "Needs
    setup": a link to `myanimelist.net/apiconfig/create` and a copy button per
@@ -2378,8 +2381,8 @@ while it is off, with no bind and no browser. The body:
    authorize URL is opened from) and Copy link. Leaving the tab doesn't cancel.
 
 The card shows its body while "Needs setup" too, so a connected account can fix
-its client ID. #701 (T5b)'s second-tracker gate isn't in the card yet: the
-flag doesn't exist on main; T5b adds it.
+its client ID. #701 (T5b)'s second-tracker gate is the generic card's, not
+the MAL body's (§ The second-tracker flag).
 
 ### Verify list (open)
 

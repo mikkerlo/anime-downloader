@@ -136,9 +136,9 @@ export interface AutoDownloadSubscription {
 }
 
 applyApiBaseOverrides(process.env, app.isPackaged)
-// The AniList and MyAnimeList cards (#703/#702): off in a packaged build until the flag lifts.
+// The AniList and MyAnimeList cards (#703/#702): on in every build since 7.0.0.
 const newTrackerCards = newTrackerCardsEnabled(app.isPackaged)
-// Connecting a second tracker (#701): off in a packaged build until #708 removes the flag.
+// Connecting a second tracker (#701): on in every build since 7.0.0.
 const secondTracker = secondTrackerEnabled(app.isPackaged)
 
 const store = openStorageOrExit()

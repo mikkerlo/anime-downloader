@@ -128,14 +128,16 @@ src/renderer/src/
       TrackerAccountCard.vue    A tracker's account: identity, Connected / Session expired / Needs setup chip,
                                 Disconnect, kept changes; the connect body is the tracker's own component
                                 (`tracker-connect-form.ts` has the contract). With 2+ accounts the Primary
-                                radio and badge and the mirror toggle; Connect hidden by the second-tracker flag (#701).
+                                radio and badge and the mirror toggle; Connect hidden while the second-tracker flag
+                                is off (#701; on in every build since 7.0.0).
                                 A sign-in's auth result calls `reviewAfterConnect`; a non-primary card has
                                 "Review differences", and the mirror-on offer opens the review (#708)
       TrackerPrimaryDialog.vue  "Which tracker becomes primary?" after the primary's disconnect left 2+ (#701);
                                 pre-selects the interim primary, no Cancel, closing keeps it
       ShikimoriConnectForm.vue  Shikimori's code paste, on `shikimori:get-auth-url` / `shikimori:exchange-code`
       AniListConnectForm.vue    AniList's Open AniList + token paste, on `tracker:begin-auth` / `tracker:complete-auth`
-                                (#703); the card shows it only while `newTrackerCardsEnabled` is on
+                                (#703); the card shows it only while `newTrackerCardsEnabled` is on (every build
+                                since 7.0.0)
       MalConnectForm.vue        MyAnimeList's body (#702): the guided app setup, client ID + write-only secret,
                                 Test, Connect over the loopback, and the port-busy / paste fallback; behind the
                                 same flag

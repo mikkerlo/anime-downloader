@@ -163,14 +163,13 @@ interface TrackerAccountsState {
   primary: TrackerId | null
   mirror: Partial<Record<TrackerId, boolean>>
   featureSources: Partial<Record<TrackerFeature, TrackerId>>
-  // The AniList and MyAnimeList cards (#703, #702): true in an unpackaged
-  // build, false in a packaged one until the flag lifts. Main always sends it;
-  // a payload without it reads as false.
+  // The AniList and MyAnimeList cards (#703, #702): true in every build since
+  // 7.0.0. Main always sends it; a payload without it reads as false.
   newTrackerCardsEnabled?: boolean
-  // Connecting a second tracker (#701): true in an unpackaged build, false in
-  // a packaged one until the flag's flip (after #716). While false, a card for a
-  // tracker that isn't connected hides its Connect action when another
-  // tracker is. Main always sends it; a payload without it reads as false.
+  // Connecting a second tracker (#701): true in every build since 7.0.0. While
+  // false, a card for a tracker that isn't connected hides its Connect action
+  // when another tracker is. Main always sends it; a payload without it reads
+  // as false.
   secondTrackerEnabled?: boolean
   // The trackers main has a primary write path for (the fan-out's registered
   // writers), in `TrackerId` order: the only ones the primary picker offers.

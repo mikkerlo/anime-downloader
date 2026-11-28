@@ -66,8 +66,8 @@ describe('createAniListEventBridge', () => {
 })
 
 describe('newTrackerCardsEnabled', () => {
-  it('is on in an unpackaged build and off in a packaged one', () => {
+  it('is on in an unpackaged build and in a packaged one (7.0.0)', () => {
     expect(newTrackerCardsEnabled(false)).toBe(true)
-    expect(newTrackerCardsEnabled(true)).toBe(false)
+    expect(newTrackerCardsEnabled(true)).toBe(true)
   })
 })

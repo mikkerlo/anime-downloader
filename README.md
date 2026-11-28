@@ -58,7 +58,7 @@ Anime DL is more than a downloader — it has a built-in player with MKV streami
 
 ### 🔍 Discovery & trackers
 
-- **Two-way tracker sync** of watch status and episode progress with [Shikimori](https://shikimori.one), and with [AniList](https://anilist.co) and [MyAnimeList](https://myanimelist.net) as they roll out to release builds. One tracker is the primary; the others can mirror your changes, and connecting a second one offers a review of where the lists differ.
+- **Two-way tracker sync** of watch status and episode progress with [Shikimori](https://shikimori.one), [AniList](https://anilist.co) and [MyAnimeList](https://myanimelist.net), on their own or together (since 7.0.0). One tracker is the primary; the others can mirror your changes, and connecting a second one offers a review of where the lists differ.
 - **MyAnimeList needs your own API client ID**: create one in your MyAnimeList account's API settings with the redirect URL the MyAnimeList card in Settings → Trackers shows, then paste the client ID into that card. AniList signs in with a token you paste from its authorization page.
 - **Works offline** — edits are queued locally per tracker and synced (with conflict resolution) once you reconnect; one tracker being down never holds up the others.
 - **Auto-download** new episodes for anime you're currently watching.

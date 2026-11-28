@@ -38,7 +38,11 @@ import { createCredentialVault } from '../../src/main/trackers/credential-vault'
 import { createTrackerLifecycle } from '../../src/main/trackers/lifecycle'
 import { createTrackerAuthSessions } from '../../src/main/trackers/auth-session'
 import { createShikimoriProvider } from '../../src/main/trackers/shikimori.provider'
-import { SECOND_TRACKER_REFUSAL, secondTrackerEnabled } from '../../src/main/trackers/flags'
+import {
+  SECOND_TRACKER_REFUSAL,
+  newTrackerCardsEnabled,
+  secondTrackerEnabled
+} from '../../src/main/trackers/flags'
 import { TRACKER_KEYS } from '../../src/main/trackers/keys'
 import { STORE_DEFAULTS } from '../../src/main/store/defaults'
 
@@ -48,7 +52,8 @@ const SHIKI = { id: 11, nickname: 'shiki', avatar: null }
 const ANI = { id: 22, nickname: 'ani', avatar: null }
 const REFUSED = { status: 'error', kind: 'auth', message: SECOND_TRACKER_REFUSAL }
 
-function rig(opts: { enabled: boolean }) {
+function rig(opts: { enabled: boolean; cards?: boolean }) {
+  const cards = opts.cards ?? true
   const store = new InMemoryStorage({
     ...(structuredClone(STORE_DEFAULTS) as Record<string, unknown>),
     installId: 'pc'
@@ -101,7 +106,7 @@ function rig(opts: { enabled: boolean }) {
     cancelAttempt: (id) => auth.cancel(id),
     broadcast,
     accountsChangedChannel: EVENT_CHANNELS.TRACKER_ACCOUNTS_CHANGED,
-    newTrackerCardsEnabled: true,
+    newTrackerCardsEnabled: cards,
     secondTrackerEnabled: opts.enabled,
     hasPrimaryWriter: (id) => fan.hasPrimaryWriter(id)
   })
@@ -127,7 +132,7 @@ function rig(opts: { enabled: boolean }) {
     trackerRates,
     trackerLifecycle: lifecycle,
     trackerAuth: auth,
-    newTrackerCardsEnabled: true,
+    newTrackerCardsEnabled: cards,
     secondTrackerEnabled: opts.enabled,
     lookupByMalIds: vi.fn(async () => ({})),
     maybeBroadcastCleanupPrompt: vi.fn(async () => {}),
@@ -188,9 +193,9 @@ beforeEach(() => {
 })
 
 describe('secondTrackerEnabled(isPackaged)', () => {
-  it('is on unpackaged and off packaged', () => {
+  it('is on unpackaged and packaged (7.0.0)', () => {
     expect(secondTrackerEnabled(false)).toBe(true)
-    expect(secondTrackerEnabled(true)).toBe(false)
+    expect(secondTrackerEnabled(true)).toBe(true)
   })
 
   it('index.ts computes it once and hands the same value to AppDeps and the lifecycle', () => {
@@ -367,6 +372,46 @@ describe('flag on', () => {
     expect(await done).toMatchObject({ status: 'connected' })
     expect(r.store.get('anilistUser')).toEqual(ANI)
     expect(r.commit).toHaveBeenCalledTimes(1)
+  })
+})
+
+// 7.0.0: both flags at a packaged build's values, as `index.ts` computes them
+// from `app.isPackaged === true`.
+describe('a packaged build', () => {
+  const packaged = (): Rig =>
+    rig({ enabled: secondTrackerEnabled(true), cards: newTrackerCardsEnabled(true) })
+
+  it('the accounts state offers the AniList and MyAnimeList cards and second-tracker connect', async () => {
+    const r = packaged()
+    seedUser(r, 'shikimori', SHIKI)
+    const listed = await r.invoke<TrackerAccountsState>(CHANNELS.TRACKER_LIST_ACCOUNTS)
+    expect(listed.newTrackerCardsEnabled).toBe(true)
+    expect(listed.secondTrackerEnabled).toBe(true)
+  })
+
+  it('Shikimori connected: BEGIN AniList opens the browser and the paste commits', async () => {
+    const r = packaged()
+    seedUser(r, 'shikimori', SHIKI)
+    r.fakes.anilist.signIn.accounts.set('tok', ANI)
+
+    const begin = r.invoke<TrackerAuthResult>(CHANNELS.TRACKER_BEGIN_AUTH, 'anilist')
+    await vi.waitFor(() => expect(r.openExternal).toHaveBeenCalledTimes(1))
+    expect(await r.invoke(CHANNELS.TRACKER_COMPLETE_AUTH, 'anilist', 'tok')).toMatchObject({
+      status: 'connected'
+    })
+    expect(await begin).toMatchObject({ status: 'connected' })
+    expect(r.store.get('anilistUser')).toEqual(ANI)
+    expect(r.store.get('shikimoriUser')).toEqual(SHIKI)
+    expect(r.store.get('trackerPrimary')).toBe('shikimori')
+  })
+
+  it('AniList only: the Shikimori connect goes through', async () => {
+    const r = packaged()
+    seedUser(r, 'anilist', ANI)
+    shikimoriSignsInAs('code', SHIKI)
+    expect(await r.invoke(CHANNELS.SHIKIMORI_GET_AUTH_URL)).toMatch(/^https:/)
+    expect(await r.invoke(CHANNELS.SHIKIMORI_EXCHANGE_CODE, 'code')).toEqual(SHIKI)
+    expect(r.store.get('shikimoriUser')).toEqual(SHIKI)
   })
 })
 

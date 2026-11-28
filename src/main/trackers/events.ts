@@ -68,7 +68,11 @@ export function createShikimoriEventBridge(deps: ShikimoriEventBridgeDeps): Broa
 
   return (channel, ...args) => {
     const shape = shapes.get(channel)
-    if (!shape) return deps.broadcast(channel, ...args)
+    // Another tracker's event on `AppDeps.broadcast`, already shaped: never
+    // Shikimori's, whose raw payloads (rows, a row array, the drain status,
+    // `{ length }`) carry no `trackerId`.
+    const shaped = typeof args[0] === 'object' && args[0] !== null && 'trackerId' in args[0]
+    if (!shape || shaped) return deps.broadcast(channel, ...args)
     let payload: unknown
     try {
       payload = shape(args[0])

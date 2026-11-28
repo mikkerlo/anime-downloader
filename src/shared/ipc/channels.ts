@@ -189,6 +189,9 @@ export const CHANNELS = {
   TRACKER_GET_PARKED_QUEUES: 'tracker:get-parked-queues',
   TRACKER_GET_RATE: 'tracker:get-rate',
   TRACKER_GET_RATES: 'tracker:get-rates',
+  // For You from the resolved `forYou` source (#711), `{ force? }`. Shikimori's
+  // branch is `SHIKIMORI_GET_RECOMMENDATIONS`' body, which stays until #717.
+  TRACKER_GET_RECOMMENDATIONS: 'tracker:get-recommendations',
   // The chronology from the resolved `chronology` source (#710).
   TRACKER_GET_RELATED: 'tracker:get-related',
   TRACKER_GET_SYNC_STATUS: 'tracker:get-sync-status',
@@ -362,6 +365,9 @@ export const EVENT_CHANNELS = {
   TRACKER_OFFLINE_QUEUE_CHANGED: 'tracker:offline-queue-changed',
   TRACKER_RATE_UPDATED: 'tracker:rate-updated',
   TRACKER_RATES_REFRESHED: 'tracker:rates-refreshed',
+  // One tracker's For You feed after a background rebuild (#711). Shikimori's
+  // also goes out on `SHIKIMORI_RECOMMENDATIONS_REFRESHED` until #717.
+  TRACKER_RECOMMENDATIONS_REFRESHED: 'tracker:recommendations-refreshed',
   TRACKER_SYNC_STATUS: 'tracker:sync-status',
 
   // Skip detection

@@ -200,6 +200,12 @@ export function createAniListWorld(
     scoreFormat?: AnilistScoreFormat
     /** The `Calendar` operation's media, by AniList id; an id not here is omitted. */
     airing?: Record<number, WorldAiring>
+    /**
+     * Asked first, after injected replies: an answer (or a held promise of
+     * one) for the operations the world doesn't model, e.g. For You's (#711);
+     * undefined falls through to the world.
+     */
+    route?: (call: AniListCall) => AniListReply | Promise<AniListReply> | undefined
   } = {}
 ): AniListWorld {
   const entries = new Map<number, WorldEntry>()
@@ -230,6 +236,8 @@ export function createAniListWorld(
   world.server = createAniListServer((call) => {
     const queue = injected.get(call.operation)
     if (queue && queue.length > 0) return queue.shift()!
+    const extra = opts.route?.(call)
+    if (extra !== undefined) return extra
     const v = call.variables
     switch (call.operation) {
       case 'IdMap':

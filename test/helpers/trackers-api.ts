@@ -16,6 +16,9 @@ export interface TrackersApi {
     onTrackerRatesRefreshed: (cb: (e: TrackerRatesRefreshedEvent) => void) => () => void
     onTrackerSyncStatus: (cb: (e: TrackerSyncStatusEvent) => void) => () => void
     onTrackerFriendsRefreshed: (cb: (e: TrackerFriendsRefreshedEvent) => void) => () => void
+    onTrackerRecommendationsRefreshed: (
+      cb: (e: TrackerRecommendationsRefreshedEvent) => void
+    ) => () => void
   }
   emitAccounts(state: TrackerAccountsState): void
   emitQueueChanged(e: TrackerOfflineQueueChangedEvent): void
@@ -121,7 +124,9 @@ export function trackersApi(
       onTrackerRatesRefreshed: subscribe(refreshed),
       onTrackerSyncStatus: () => () => {},
       // The store's Friends subscription (#712).
-      onTrackerFriendsRefreshed: () => () => {}
+      onTrackerFriendsRefreshed: () => () => {},
+      // The store's For You subscription (#711).
+      onTrackerRecommendationsRefreshed: () => () => {}
     },
     emitAccounts: (s) => {
       for (const cb of [...accounts]) cb(s)

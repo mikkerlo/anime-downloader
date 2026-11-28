@@ -94,11 +94,12 @@ const settingsItem: MenuItem = {
 // a view that can render a connected tracker (`view-sources.ts`).
 function itemVisible(id: LibraryView): boolean {
   switch (id) {
-    // CalendarView reads `featureSource('calendar')` since #709.
+    // CalendarView reads `featureSource('calendar')` since #709, and
+    // RecommendationsView `featureSource('forYou')` since #711.
     case 'calendar':
       return resolvedSourceRenders('calendar', trackersStore.featureSource('calendar'));
     case 'recommendations':
-      return anyConnectedSource('forYou', connected.value);
+      return resolvedSourceRenders('forYou', trackersStore.featureSource('forYou'));
     case 'friends':
       return anyConnectedSource('friends', connected.value);
     default:

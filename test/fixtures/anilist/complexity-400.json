@@ -1,0 +1,4 @@
+{
+  "data": null,
+  "errors": [{ "message": "Max query complexity", "status": 400, "locations": [] }]
+}

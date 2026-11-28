@@ -539,6 +539,15 @@ const api = {
   onTrackerFriendsRefreshed: subscribe<TrackerFriendsRefreshedEvent>(
     EVENT_CHANNELS.TRACKER_FRIENDS_REFRESHED
   ),
+  // For You from the resolved `forYou` source (#711).
+  trackerGetRecommendations: (opts: TrackerGetRecommendationsOptions = {}) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_GET_RECOMMENDATIONS,
+      opts
+    ) as Promise<TrackerRecommendationsResult>,
+  onTrackerRecommendationsRefreshed: subscribe<TrackerRecommendationsRefreshedEvent>(
+    EVENT_CHANNELS.TRACKER_RECOMMENDATIONS_REFRESHED
+  ),
   // Accounts, auth and logout (#695).
   trackerListAccounts: () =>
     ipcRenderer.invoke(CHANNELS.TRACKER_LIST_ACCOUNTS) as Promise<TrackerAccountsState>,

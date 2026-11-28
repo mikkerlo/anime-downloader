@@ -332,6 +332,35 @@ export const useTrackersStore = defineStore('trackers', () => {
     friendsSources.value = res.sources
   }
 
+  // ---- For You (#711) ---------------------------------------------------------
+  // The resolved `forYou` source's feed, from `tracker:get-recommendations`
+  // and `tracker:recommendations-refreshed`. A refreshed event for any other
+  // tracker leaves it alone, and a feed whose tracker is no longer the source
+  // reads as empty. Before the first accounts payload, the reply stands.
+  const recommendationsFeed = ref<{ trackerId: TrackerId; entries: RecommendationEntry[] } | null>(
+    null
+  )
+  const recommendationsTrackerId = computed<TrackerId | null>(() => {
+    const feed = recommendationsFeed.value
+    if (!feed) return null
+    return !accountsLoaded.value || feed.trackerId === featureSource('forYou')
+      ? feed.trackerId
+      : null
+  })
+  const recommendations = computed<RecommendationEntry[]>(() =>
+    recommendationsTrackerId.value ? recommendationsFeed.value!.entries : []
+  )
+
+  // Mount reads without `force`; Refresh passes `force: true`.
+  async function refreshRecommendations(
+    opts: TrackerGetRecommendationsOptions = {}
+  ): Promise<TrackerRecommendationsResult> {
+    const res = await window.api.trackerGetRecommendations(opts)
+    recommendationsFeed.value =
+      res.trackerId === null ? null : { trackerId: res.trackerId, entries: res.entries ?? [] }
+    return res
+  }
+
   function syncStatusFor(id: TrackerId | null): TrackerSyncStatus {
     return (id && syncByTracker.value[id]) || EMPTY_SYNC_STATUS
   }
@@ -366,6 +395,7 @@ export const useTrackersStore = defineStore('trackers', () => {
     queueLengthByTracker.value = without(queueLengthByTracker.value, id)
     friendsByTracker.value = without(friendsByTracker.value, id)
     friendsSources.value = without(friendsSources.value, id)
+    if (recommendationsFeed.value?.trackerId === id) recommendationsFeed.value = null
     const states: typeof rateStates.value = {}
     for (const [malId, byTracker] of Object.entries(rateStates.value)) {
       states[Number(malId)] = without(byTracker, id)
@@ -521,6 +551,11 @@ export const useTrackersStore = defineStore('trackers', () => {
     friendsGen.set(trackerId, (friendsGen.get(trackerId) ?? 0) + 1)
     friendsByTracker.value = { ...friendsByTracker.value, [trackerId]: cards }
   })
+  // Only the current `forYou` source's rebuild replaces the feed.
+  void window.api.onTrackerRecommendationsRefreshed(({ trackerId, entries }) => {
+    if (trackerId !== featureSource('forYou')) return
+    recommendationsFeed.value = { trackerId, entries }
+  })
   // Details aren't the account's, so they land whether or not it is connected.
   void window.api.onTrackerDetailsUpdated(({ trackerId, malId, details }) => {
     detailsByTracker.value = {
@@ -590,6 +625,9 @@ export const useTrackersStore = defineStore('trackers', () => {
     friendsByTracker,
     friendsSources,
     friends,
-    refreshFriends
+    refreshFriends,
+    recommendations,
+    recommendationsTrackerId,
+    refreshRecommendations
   }
 })

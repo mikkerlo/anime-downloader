@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
+import { TRACKER_LABELS } from '@shared/trackers/labels';
 import { useLibraryStore } from '../../stores/library';
-import { useShikimoriStore } from '../../stores/shikimori';
+import { useTrackersStore } from '../../stores/trackers';
 
 const libraryStore = useLibraryStore();
-const shikimoriStore = useShikimoriStore();
-const { recommendations } = storeToRefs(shikimoriStore);
+const trackersStore = useTrackersStore();
+// The resolved `forYou` source's feed (#711); main resolves the source per read.
+const { recommendations, recommendationsTrackerId } = storeToRefs(trackersStore);
+
+// The empty state names the source tracker: for Shikimori, today's copy.
+const sourceLabel = computed(() => TRACKER_LABELS[recommendationsTrackerId.value ?? 'shikimori']);
 
 // The cached feed is one flat list; the `airing` flag marks row membership
 // (assigned in the main process by `splitAiringRow`), so partitioning here is
@@ -25,16 +30,16 @@ const loading = ref(false);
 const error = ref('');
 const loaded = ref(false);
 
-async function load(): Promise<void> {
-  const user = await window.api.shikimoriGetUser();
-  if (!user) {
-    error.value = 'Connect to Shikimori in Settings to get personalized recommendations.';
-    return;
-  }
+// The mount reads the cache-first feed; Refresh passes `force` (#711), which
+// rebuilds an AniList or MyAnimeList feed. Shikimori ignores it.
+async function load(force = false): Promise<void> {
   loading.value = true;
   error.value = '';
   try {
-    await shikimoriStore.refreshRecommendations();
+    const res = await trackersStore.refreshRecommendations(force ? { force: true } : {});
+    if (res.trackerId === null) {
+      error.value = 'Connect to Shikimori in Settings to get personalized recommendations.';
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to load recommendations';
   } finally {
@@ -51,7 +56,7 @@ function scoreLabel(score: number): string {
   return score.toFixed(1);
 }
 
-onMounted(load);
+onMounted(() => load());
 </script>
 
 <template>
@@ -62,7 +67,12 @@ onMounted(load);
         >· {{ recommendations.length }} picks</span
       >
       <div class="topbar-controls">
-        <button class="icon-btn" :disabled="loading" @click="load" title="Refresh recommendations">
+        <button
+          class="icon-btn"
+          :disabled="loading"
+          @click="load(true)"
+          title="Refresh recommendations"
+        >
           <svg
             :class="{ spinning: loading }"
             viewBox="0 0 24 24"
@@ -108,7 +118,7 @@ onMounted(load);
             />
           </svg>
         </div>
-        <p>Rate a few shows on the Shikimori tab and we'll suggest what to watch next.</p>
+        <p>Rate a few shows on the {{ sourceLabel }} tab and we'll suggest what to watch next.</p>
       </div>
       <template v-else>
         <section v-for="section in sections" :key="section.key" class="rec-section">

@@ -27,6 +27,7 @@ let listeners: {
   accountsChanged: Listener<TrackerAccountsState>[]
   detailsUpdated: Listener<TrackerDetailsUpdatedEvent>[]
   friendsRefreshed: Listener<TrackerFriendsRefreshedEvent>[]
+  recommendationsRefreshed: Listener<TrackerRecommendationsRefreshedEvent>[]
 }
 
 let api: {
@@ -35,6 +36,7 @@ let api: {
   trackerGetSyncStatus: ReturnType<typeof vi.fn>
   trackerGetRate: ReturnType<typeof vi.fn>
   trackerGetFriends: ReturnType<typeof vi.fn>
+  trackerGetRecommendations: ReturnType<typeof vi.fn>
 }
 
 function values(episodes: number, status: ShikiUserRateStatus = 'watching'): TrackerRateValues {
@@ -116,6 +118,7 @@ function installApi(opts: {
   rates?: Partial<Record<TrackerId, TrackerRatesSnapshot>>
   statuses?: Partial<Record<TrackerId, TrackerSyncStatus>>
   friends?: TrackerFriendsResult | Promise<TrackerFriendsResult>
+  recommendations?: TrackerRecommendationsResult
 }): void {
   listeners = {
     rateUpdated: [],
@@ -124,7 +127,8 @@ function installApi(opts: {
     queueChanged: [],
     accountsChanged: [],
     detailsUpdated: [],
-    friendsRefreshed: []
+    friendsRefreshed: [],
+    recommendationsRefreshed: []
   }
   api = {
     trackerListAccounts: vi.fn(async () => opts.accounts ?? accountsState([])),
@@ -135,7 +139,10 @@ function installApi(opts: {
       stale: false,
       tag: `${id}:${malId}`
     })),
-    trackerGetFriends: vi.fn(async () => opts.friends ?? { cards: [], sources: {} })
+    trackerGetFriends: vi.fn(async () => opts.friends ?? { cards: [], sources: {} }),
+    trackerGetRecommendations: vi.fn(
+      async () => opts.recommendations ?? { trackerId: null, entries: null }
+    )
   }
   const sub =
     <T>(list: Listener<T>[]) =>
@@ -152,7 +159,8 @@ function installApi(opts: {
       onTrackerOfflineQueueChanged: sub(listeners.queueChanged),
       onTrackerAccountsChanged: sub(listeners.accountsChanged),
       onTrackerDetailsUpdated: sub(listeners.detailsUpdated),
-      onTrackerFriendsRefreshed: sub(listeners.friendsRefreshed)
+      onTrackerFriendsRefreshed: sub(listeners.friendsRefreshed),
+      onTrackerRecommendationsRefreshed: sub(listeners.recommendationsRefreshed)
     }
   }
 }
@@ -165,7 +173,9 @@ const emit = {
   accountsChanged: (e: TrackerAccountsState) => listeners.accountsChanged.forEach((l) => l(e)),
   detailsUpdated: (e: TrackerDetailsUpdatedEvent) => listeners.detailsUpdated.forEach((l) => l(e)),
   friendsRefreshed: (e: TrackerFriendsRefreshedEvent) =>
-    listeners.friendsRefreshed.forEach((l) => l(e))
+    listeners.friendsRefreshed.forEach((l) => l(e)),
+  recommendationsRefreshed: (e: TrackerRecommendationsRefreshedEvent) =>
+    listeners.recommendationsRefreshed.forEach((l) => l(e))
 }
 
 async function makeStore(): Promise<ReturnType<typeof useTrackersStore>> {
@@ -1092,5 +1102,64 @@ describe('useTrackersStore — friends (#712)', () => {
     expect(names(store.friends)).toEqual(['shikimori-1'])
     emit.friendsRefreshed({ trackerId: 'anilist', cards: [card('anilist', 4)] })
     expect(names(store.friends)).toEqual(['shikimori-1'])
+  })
+})
+
+describe('useTrackersStore — For You (#711)', () => {
+  const rec = (malId: number): RecommendationEntry => ({
+    malId,
+    animeId: null,
+    title: `Rec ${malId}`,
+    posterUrl: '',
+    kind: 'tv',
+    communityScore: 7,
+    reason: 'x'
+  })
+  const ids = (entries: RecommendationEntry[]): number[] => entries.map((e) => e.malId)
+  // AniList is the `forYou` source; MAL is connected too.
+  const ANILIST_SOURCE = accountsState([account('anilist', 2), account('mal', 3)], 'anilist')
+
+  it('refreshRecommendations passes the options through and keeps the source’s feed', async () => {
+    installApi({
+      accounts: ANILIST_SOURCE,
+      recommendations: { trackerId: 'anilist', entries: [rec(1)] }
+    })
+    const store = await makeStore()
+    await store.refreshRecommendations({ force: true })
+    expect(api.trackerGetRecommendations).toHaveBeenCalledWith({ force: true })
+    expect(ids(store.recommendations)).toEqual([1])
+    expect(store.recommendationsTrackerId).toBe('anilist')
+  })
+
+  it('a refreshed event for mal while the source is AniList leaves the feed; one for anilist replaces it', async () => {
+    installApi({
+      accounts: ANILIST_SOURCE,
+      recommendations: { trackerId: 'anilist', entries: [rec(1)] }
+    })
+    const store = await makeStore()
+    await store.refreshRecommendations()
+    emit.recommendationsRefreshed({ trackerId: 'mal', entries: [rec(9)] })
+    expect(ids(store.recommendations)).toEqual([1])
+    emit.recommendationsRefreshed({ trackerId: 'anilist', entries: [rec(2), rec(3)] })
+    expect(ids(store.recommendations)).toEqual([2, 3])
+  })
+
+  it('no source: an empty feed and no tracker', async () => {
+    installApi({ recommendations: { trackerId: null, entries: null } })
+    const store = await makeStore()
+    await store.refreshRecommendations()
+    expect(store.recommendations).toEqual([])
+    expect(store.recommendationsTrackerId).toBeNull()
+  })
+
+  it('the source tracker disconnecting drops its feed', async () => {
+    installApi({
+      accounts: ANILIST_SOURCE,
+      recommendations: { trackerId: 'anilist', entries: [rec(1)] }
+    })
+    const store = await makeStore()
+    await store.refreshRecommendations()
+    emit.accountsChanged(accountsState([account('mal', 3)], 'mal'))
+    expect(store.recommendations).toEqual([])
   })
 })

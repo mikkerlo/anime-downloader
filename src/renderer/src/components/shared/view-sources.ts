@@ -3,7 +3,7 @@
 //
 // `VIEW_SOURCES` records which trackers each tracker-backed view can render
 // today. The slice that teaches a view another tracker widens its row: T11b
-// (#709) widened `calendar` and T12 (#712) `friends`; T11d (#711) widens `forYou`.
+// (#709) widened `calendar`, T12 (#712) `friends` and T11d (#711) `forYou`.
 
 import {
   CAPABILITY_MATRIX,
@@ -15,7 +15,7 @@ export type ViewSourceRow = 'calendar' | 'forYou' | 'friends'
 
 export const VIEW_SOURCES: Record<ViewSourceRow, readonly TrackerId[]> = {
   calendar: ['shikimori', 'anilist'],
-  forYou: ['shikimori'],
+  forYou: ['shikimori', 'anilist', 'mal'],
   friends: ['shikimori', 'anilist']
 }
 

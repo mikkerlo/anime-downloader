@@ -94,6 +94,9 @@ import { anilistCalendarSyncHooks, createAniListCalendar } from './trackers/anil
 import { createTrackerFriends } from './services/trackers/friends'
 import { createAniListRelated } from './trackers/anilist/related'
 import { createMalRelated } from './trackers/mal/related'
+import { chainSyncHooks, createTrackerRecommendations } from './trackers/recommendations'
+import { createAniListRecommendationSource } from './trackers/anilist/recommendations'
+import { createMalRecommendationSource } from './trackers/mal/recommendations'
 import { createAniListEventBridge } from './trackers/anilist/events'
 import { createAniListPrimary } from './services/trackers/anilist-primary'
 import { newTrackerCardsEnabled, secondTrackerEnabled } from './trackers/flags'
@@ -442,7 +445,11 @@ const mal = createMalTracker({
   lookupByMalIds: (malIds) => lookupByMalIds(malIds),
   // The details read (#706): a miss fetches the title on demand, and each
   // write is broadcast on this channel. No airing tick: MAL has no airing source.
-  detailsUpdatedChannel: EVENT_CHANNELS.TRACKER_DETAILS_UPDATED
+  detailsUpdatedChannel: EVENT_CHANNELS.TRACKER_DETAILS_UPDATED,
+  // For You (#711): a write clears MAL's feed, a refresh only when the list
+  // moved. `trackerRecommendations` is declared below; these run at call time.
+  onRateUpdated: (id, malId) => trackerRecommendations.syncHooks('mal').onRateUpdated(id, malId),
+  onRatesRefreshed: (id) => trackerRecommendations.syncHooks('mal').onRatesRefreshed(id)
 })
 // AniList (#703): its provider, on the module-level host limiter, and its sync
 // instance, which emits `tracker:*` only through its own bridge. A token
@@ -459,6 +466,21 @@ const anilistProvider = createAniListProvider({
   },
   // Each `anilistAnimeDetails` write goes out as `tracker:details-updated` (#706).
   onDetailsWritten: (malId, details) => anilistSync.broadcastDetails(malId, details)
+})
+// For You from the resolved `forYou` source (#711): AniList's and MAL's
+// builds, and Shikimori's, which its router hands in. The lifecycle and
+// `trackerRates` are declared below; both getters run at call time.
+const trackerRecommendations = createTrackerRecommendations({
+  store,
+  sources: {
+    anilist: createAniListRecommendationSource({ store, provider: anilistProvider }),
+    mal: createMalRecommendationSource({ store, provider: mal.provider })
+  },
+  generation: (id) => trackerLifecycle.generation(id),
+  rateCache: (id) => trackerRates.instance(id)?.rateCache ?? null,
+  lookupByMalIds: (malIds) => lookupByMalIds(malIds),
+  broadcast: broadcastToAll,
+  refreshedChannel: EVENT_CHANNELS.TRACKER_RECOMMENDATIONS_REFRESHED
 })
 // AniList's calendar (#709): `tracker:get-calendar`'s AniList branch. Its
 // snapshot file appears only once an AniList calendar fetch succeeds.
@@ -510,13 +532,17 @@ const anilistSync = createAniListSyncService(anilistProvider, {
   // Every entry written into AniList's rate cache, and every refresh of it,
   // invalidates its calendar (#709). A refresh then ticks auto-download while
   // AniList is the `airing` source (#706); Shikimori's tick stays in
-  // `ipc/shikimori.ipc.ts`.
-  ...anilistCalendarSyncHooks(
-    anilistCalendar,
-    createTickIfAiringSource({
-      store,
-      runTick: () => runAutoDownloadTick('rates-refreshed')
-    })
+  // `ipc/shikimori.ipc.ts`. For You's hooks run after them (#711): a write
+  // clears AniList's feed, a refresh only when the list moved.
+  ...chainSyncHooks(
+    anilistCalendarSyncHooks(
+      anilistCalendar,
+      createTickIfAiringSource({
+        store,
+        runTick: () => runAutoDownloadTick('rates-refreshed')
+      })
+    ),
+    trackerRecommendations.syncHooks('anilist')
   )
 })
 // AniList's primary branch (#703): queue-first, through the instance's drain.
@@ -959,6 +985,7 @@ function registerIpcHandlers(): void {
     malSetup: mal.setup,
     anilistCalendar,
     trackerFriends,
+    trackerRecommendations,
     anilistRelated,
     malRelated,
     lookupByMalIds,

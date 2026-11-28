@@ -240,6 +240,31 @@ type TrackerCalendarResult = ShikiSnapshotResult<CalendarEntry[]> & {
   trackerId: TrackerId | null
 }
 
+// ---- For You (#711) ----------------------------------------------------------
+
+// `tracker:get-recommendations`'s argument. `force` rebuilds an AniList or
+// MyAnimeList feed whatever its cache holds (the Refresh button); Shikimori
+// ignores it.
+interface TrackerGetRecommendationsOptions {
+  force?: boolean
+}
+
+// The resolved `forYou` source's feed. `entries` is null when the source
+// can't build one (signed out, or the build failed or was dropped by a logout)
+// and `[]` when there are no scored titles to seed from. With no account it is
+// `trackerId: null`.
+interface TrackerRecommendationsResult {
+  trackerId: TrackerId | null
+  entries: RecommendationEntry[] | null
+}
+
+// `tracker:recommendations-refreshed`: a background rebuild of one tracker's
+// feed. The trackers store applies it only while that tracker is the source.
+interface TrackerRecommendationsRefreshedEvent {
+  trackerId: TrackerId
+  entries: RecommendationEntry[]
+}
+
 // ---- Friends (#712) ----------------------------------------------------------
 // One merged Friends page: every connected tracker with `getFriends` in the
 // capability matrix (Shikimori and AniList) contributes. People are not

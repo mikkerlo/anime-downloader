@@ -8,6 +8,7 @@ import type { MalSetup } from '../trackers/mal/setup'
 import type { AniListCalendar } from '../trackers/anilist/calendar'
 import type { AniListRelated } from '../trackers/anilist/related'
 import type { MalRelated } from '../trackers/mal/related'
+import type { TrackerRecommendations } from '../trackers/recommendations'
 import type { TrackerRateEntry } from '../trackers/types'
 import type { SmotretApi, AnimeDetail, AnimeSearchResult } from '../smotret-api'
 import type { AnimeCacheService } from '../services/anime-cache'
@@ -163,6 +164,12 @@ export interface AppDeps {
    * and the aliases build a Shikimori-only one.
    */
   trackerFriends?: TrackerFriends
+  /**
+   * For You from the resolved `forYou` source (#711), behind
+   * `tracker:get-recommendations`. The Shikimori router hands it its own
+   * build as the Shikimori branch. Without it the channel has no source.
+   */
+  trackerRecommendations?: TrackerRecommendations
   /** Resolves smotret-anime entries for a batch of MAL ids (poster-enriched). */
   lookupByMalIds: (malIds: number[]) => Promise<Record<number, AnimeSearchResult>>
   /** Emits `cleanup:prompt` when a downloaded show transitions to `completed`. */

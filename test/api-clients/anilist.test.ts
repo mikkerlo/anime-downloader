@@ -536,20 +536,107 @@ describe('capabilities', () => {
     expect(s.calls[0]).toMatchObject({ operation: 'RelatedBatch', variables: { ids: [101, 111] } })
   })
 
-  it('getRecommendations: Media.recommendations, adult ones filtered by displayAdultContent', async () => {
-    serve((call) =>
-      call.operation === 'IdMap'
-        ? { body: { data: { Page: { media: [{ id: 101, idMal: 1 }] } } } }
-        : { body: anilistFixture('recommendations') }
-    )
+  describe('getRecommendations: For You’s seed batch (#711)', () => {
+    const mapped = { anilistIdMap: { '1': { anilistId: 101, at: 1 } } }
+
+    it('one Recommendations request on the mapped media ids, the document pinned', async () => {
+      const s = serve(() => ({ body: anilistFixture('recommendations') }))
+      const { provider } = await createTestAniList({ seed: mapped })
+      const out = await provider.getRecommendations([1])
+      expect(s.calls.map((c) => c.operation)).toEqual(['Recommendations'])
+      expect(s.calls[0].variables).toEqual({ ids: [101] })
+      expect(s.calls[0].token).toBeNull()
+      // The document the fixture answers, against AniList's complexity limit
+      // (#703 Risks): 10 nodes per seed, the seed's and the candidates' edges.
+      const query = s.calls[0].query
+      expect(query).toContain('media(id_in: $ids, type: ANIME)')
+      expect(query).toContain('recommendations(sort: RATING_DESC, perPage: 10)')
+      expect(query).toContain('relations { edges { relationType node { id idMal type } } }')
+      expect(query).toContain('relations { edges { relationType node { idMal type } } }')
+      expect(query).toContain(
+        'id idMal type title { romaji english } coverImage { large } format averageScore genres isAdult'
+      )
+      expect(out).toHaveLength(1)
+      expect(out[0]).toMatchObject({ id: 101, idMal: 1 })
+      expect(out[0].edges.map((e) => e.relationType)).toEqual(['SEQUEL', 'CHARACTER', 'ADAPTATION'])
+      // The adult one (displayAdultContent false), the deleted one, the manga:
+      // left out. The one with no MAL id stays for the source to drop.
+      expect(out[0].recommendations.map((m) => m.id)).toEqual([301, 305])
+    })
+
+    it('an adult recommendation stays with displayAdultContent on', async () => {
+      serve(() => ({ body: anilistFixture('recommendations') }))
+      const { provider } = await createTestAniList({
+        seed: mapped,
+        user: { ...ALICE, displayAdultContent: true }
+      })
+      const out = await provider.getRecommendations([1])
+      expect(out[0].recommendations.map((m) => m.id)).toEqual([301, 302, 305])
+    })
+
+    it('a seed with no positive id-map entry is skipped with no lookup, and nothing is sent', async () => {
+      const s = serve(() => ({ body: anilistFixture('recommendations') }))
+      const warn = vi.fn()
+      const { provider } = await createTestAniList({
+        seed: { anilistIdMap: { '2': { anilistId: null, at: Date.now() } } },
+        provider: { log: { log: () => {}, warn } }
+      })
+      expect(await provider.getRecommendations([1, 2])).toEqual([])
+      expect(s.calls).toEqual([])
+      expect(warn).toHaveBeenCalledTimes(2)
+    })
+
+    it('at the caller’s class: prefetch for a background rebuild', async () => {
+      serve(() => ({ body: anilistFixture('recommendations') }))
+      const t = await createTestAniList({ seed: mapped })
+      const schedule = vi.spyOn(t.limiter, 'schedule')
+      await t.provider.getRecommendations([1], { priority: 'prefetch' })
+      expect(schedule.mock.calls.map(([o]) => o.priority)).toEqual(['prefetch'])
+    })
+
+    it('a complexity refusal splits the batch into two halves, one after the other', async () => {
+      const s = serve((call) =>
+        (call.variables.ids as number[]).length > 4
+          ? { status: 400, body: anilistFixture('complexity-400') }
+          : { body: { data: { Page: { media: [] } } } }
+      )
+      const ids = Array.from({ length: 8 }, (_, i) => i + 1)
+      const { provider } = await createTestAniList({
+        seed: {
+          anilistIdMap: Object.fromEntries(
+            ids.map((m) => [String(m), { anilistId: 100 + m, at: 1 }])
+          )
+        }
+      })
+      await provider.getRecommendations(ids)
+      expect(s.calls.map((c) => c.variables.ids)).toEqual([
+        [101, 102, 103, 104, 105, 106, 107, 108],
+        [101, 102, 103, 104],
+        [105, 106, 107, 108]
+      ])
+    })
+
+    it('any other failure is not split', async () => {
+      const s = serve(() => ({ status: 500, body: { errors: [{ message: 'boom', status: 500 }] } }))
+      const { provider } = await createTestAniList({
+        seed: { anilistIdMap: { '1': { anilistId: 101, at: 1 }, '2': { anilistId: 102, at: 1 } } }
+      })
+      await expect(provider.getRecommendations([1, 2])).rejects.toThrow()
+      expect(s.calls).toHaveLength(1)
+    })
+  })
+
+  it('getAiringPool: RELEASING by popularity, 30, adult titles filtered', async () => {
+    const s = serve(() => ({ body: anilistFixture('airing-pool') }))
     const { provider } = await createTestAniList()
-    const out = (await provider.getRecommendations([1])) as {
-      seedMalId: number
-      recommendations: { mediaRecommendation: { id: number } }[]
-    }[]
-    expect(out).toHaveLength(1)
-    expect(out[0].seedMalId).toBe(1)
-    expect(out[0].recommendations.map((n) => n.mediaRecommendation.id)).toEqual([301])
+    const out = await provider.getAiringPool()
+    expect(s.calls.map((c) => c.operation)).toEqual(['AiringPool'])
+    expect(s.calls[0].query).toContain('Page(perPage: 30)')
+    expect(s.calls[0].query).toContain(
+      'media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC)'
+    )
+    expect(s.calls[0].query).toContain('relations { edges { relationType node { idMal type } } }')
+    expect(out.map((m) => m.id)).toEqual([401])
   })
 
   it('getFriendsRates: Page.mediaList(mediaId, isFollowing) with the AniList id and the session’s token', async () => {

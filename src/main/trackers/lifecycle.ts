@@ -56,11 +56,13 @@ export const USER_SCOPED_STATE: Readonly<
   anilist: [
     { key: 'anilistUserRates', empty: () => [] },
     { key: 'anilistAnimeDetails', empty: () => ({}) },
-    { key: 'anilistFriends', empty: () => [] }
+    { key: 'anilistFriends', empty: () => [] },
+    { key: 'anilistRecommendations', empty: () => [] }
   ],
   mal: [
     { key: 'myanimelistUserRates', empty: () => [] },
-    { key: 'myanimelistAnimeDetails', empty: () => ({}) }
+    { key: 'myanimelistAnimeDetails', empty: () => ({}) },
+    { key: 'myanimelistRecommendations', empty: () => [] }
   ]
 }
 

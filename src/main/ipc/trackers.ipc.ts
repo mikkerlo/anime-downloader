@@ -1,8 +1,8 @@
 // The `tracker:*` account, auth and logout channels (#695), the primary,
 // mirror and feature-source setters (#696), the rate, sync-status and
 // queue channels (#694, epic #688), the details read (#706), the calendar
-// (#709), the chronology (#710), "Copy from primary" (#705) and the merged
-// Friends reads (#712). Each handler validates its arguments, calls the shared
+// (#709), the chronology (#710), "Copy from primary" (#705), the merged
+// Friends reads (#712) and For You (#711). Each handler validates its arguments, calls the shared
 // function its `shikimori:*` alias calls too (in
 // `services/trackers/rates.ts`, or `trackers/lifecycle.ts` for the accounts),
 // and shapes the reply per `trackerId`. This router names none of the
@@ -105,6 +105,14 @@ function featureArg(value: unknown): TrackerFeature {
   return value
 }
 
+function recommendationsOptionsArg(value: unknown): TrackerGetRecommendationsOptions {
+  if (value === undefined || value === null) return {}
+  const force = (value as { force?: unknown }).force
+  if (force === undefined) return {}
+  if (typeof force !== 'boolean') throw new Error(`Invalid force: ${String(force)}`)
+  return { force }
+}
+
 function mirrorOptionsArg(value: unknown): TrackerSetMirrorOptions {
   if (value === undefined || value === null) return {}
   const confirm = (value as { confirm?: unknown }).confirm
@@ -129,7 +137,8 @@ export function register({
   anilistCalendar,
   anilistRelated,
   malRelated,
-  trackerFriends
+  trackerFriends,
+  trackerRecommendations
 }: AppDeps): void {
   // `shikimori:get-calendar`'s body (#709): the same function, so the two
   // channels can't disagree while Shikimori is the `calendar` source.
@@ -393,6 +402,19 @@ export function register({
     async (_event, malId: unknown): Promise<TrackerFriendRates[]> => {
       const id = malIdArg(malId)
       return trackerFriends ? trackerFriends.getRates(id) : []
+    }
+  )
+
+  // For You from the resolved `forYou` source (#711), read at call time
+  // (`trackers/recommendations.ts`). Shikimori's branch is
+  // `shikimori:get-recommendations`' body and ignores `force`.
+  ipcMain.handle(
+    CHANNELS.TRACKER_GET_RECOMMENDATIONS,
+    async (_event, opts?: unknown): Promise<TrackerRecommendationsResult> => {
+      const { force } = recommendationsOptionsArg(opts)
+      return trackerRecommendations
+        ? trackerRecommendations.get({ force })
+        : { trackerId: null, entries: null }
     }
   )
 

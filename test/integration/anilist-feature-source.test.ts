@@ -304,9 +304,10 @@ describe('the AniList construction in src/main/index.ts (source pin)', () => {
     expect(construction).toContain('detailsUpdatedChannel: EVENT_CHANNELS.TRACKER_DETAILS_UPDATED')
     expect(construction).toContain('.requestPrefetch(malId)')
     // Since #709 the tick is the refresh hook's second step, after the AniList
-    // calendar's invalidation (`anilistCalendarSyncHooks`).
+    // calendar's invalidation (`anilistCalendarSyncHooks`); since #711 For
+    // You's cache hooks run after both.
     expect(construction).toContain(
-      "...anilistCalendarSyncHooks(\n    anilistCalendar,\n    createTickIfAiringSource({\n      store,\n      runTick: () => runAutoDownloadTick('rates-refreshed')\n    })\n  )"
+      "...chainSyncHooks(\n    anilistCalendarSyncHooks(\n      anilistCalendar,\n      createTickIfAiringSource({\n        store,\n        runTick: () => runAutoDownloadTick('rates-refreshed')\n      })\n    ),\n    trackerRecommendations.syncHooks('anilist')\n  )"
     )
     expect(construction).not.toMatch(/\n {2}onRatesRefreshed:/)
     expect(construction).not.toMatch(/\n {2}onRateUpdated:/)

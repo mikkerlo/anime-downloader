@@ -472,17 +472,37 @@ describe('the capability reads (public, by id)', () => {
     )
   })
 
-  it('getRecommendations reads each seed’s recommendations', async () => {
+  it('getRecommendations reads each seed’s recommendations and direct relations (#711)', async () => {
     fake.on('GET', /\/v2\/anime\/\d+$/, { json: malFixture('recommendations.json') })
     const r = rig()
-    const recs = (await r.provider.getRecommendations!([5114, 21])) as {
-      malId: number
-      recommendations: unknown[]
-    }[]
+    const recs = await r.provider.getRecommendations([5114, 21])
     expect(fake.calls.map((c) => c.url.pathname)).toEqual([api('/anime/5114'), api('/anime/21')])
-    expect(fake.calls[0].url.searchParams.get('fields')).toBe('recommendations')
+    expect(fake.calls[0].url.searchParams.get('fields')).toBe('recommendations,related_anime')
+    expect(fake.calls[0].url.searchParams.get('nsfw')).toBe('true')
+    // A public read by id: the client header, no token.
+    expect(fake.calls[0].headers.authorization).toBeUndefined()
     expect(recs.map((x) => x.malId)).toEqual([5114, 21])
-    expect(recs[0].recommendations).toHaveLength(2)
+    expect(recs[0].recommendations.map((n) => n.node.id)).toEqual([11061, 1575])
+    expect(recs[0].related.map((e) => e.relation_type)).toEqual([
+      'alternative_version',
+      'side_story',
+      'other'
+    ])
+  })
+
+  it('getAiringRanking reads the airing ranking with genres, mean, media_type and the picture (#711)', async () => {
+    fake.on('GET', api('/anime/ranking'), { json: malFixture('ranking-airing.json') })
+    const r = rig()
+    const nodes = await r.provider.getAiringRanking(30)
+    const url = fake.calls[0].url
+    expect(url.searchParams.get('ranking_type')).toBe('airing')
+    expect(url.searchParams.get('limit')).toBe('30')
+    expect(url.searchParams.get('fields')).toBe('genres,mean,media_type,main_picture')
+    expect(url.searchParams.get('nsfw')).toBe('true')
+    expect(nodes.map((n) => [n.id, n.mean, n.genres?.length])).toEqual([
+      [52991, 9.3, 3],
+      [51009, 8.8, 2]
+    ])
   })
 
   it('getDetails reads synopsis and genres with nsfw=true and caches them in myanimelistAnimeDetails', async () => {

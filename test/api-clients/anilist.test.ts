@@ -549,6 +549,16 @@ describe('capabilities', () => {
     expect(s.calls[0].token).toBe('tok-alice')
   })
 
+  it('getFriendsActivity logs each page’s row count and how many were the viewer’s', async () => {
+    serve(() => ({ body: anilistFixture('activities') }))
+    const log = vi.fn()
+    const { provider } = await createTestAniList({ provider: { log: { log, warn: () => {} } } })
+    await provider.getFriendsActivity(SESSION)
+    expect(log.mock.calls.map((c) => String(c[0]))).toEqual([
+      "[anilist] activity: page 1, 4 rows, 1 the viewer's"
+    ])
+  })
+
   // #712's real-account check: `isFollowing: true` still answers the viewer's
   // own list activity, which the Friends feed badged as a friend's.
   it('the viewer’s own activity and own rate are never a friend’s, even with no follows', async () => {

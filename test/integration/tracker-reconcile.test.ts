@@ -76,11 +76,11 @@ function shikimoriOn(store: StorageService, isOffline: () => boolean) {
   return createShikimoriSyncService({
     store: store as never,
     broadcast: () => {},
-    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
     animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
-    ratesRefreshedChannel: EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED,
+    ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED,
     isOffline
   })
 }

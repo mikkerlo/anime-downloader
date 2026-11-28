@@ -34,7 +34,7 @@ import {
 } from '../helpers/sync-runner'
 import { projectRate } from '../../src/main/lib/sync-state/project'
 import { EVENT_CHANNELS } from '../../src/shared/ipc/channels'
-import { expectQueueTwin, expectRateTwin, onlyTwin } from '../helpers/tracker-events'
+import { expectQueueEvent, expectRateEvent, onlyEvent } from '../helpers/tracker-events'
 import { writeState as realWriteState } from '../../src/main/lib/shared-library/write'
 import {
   createLibrarySyncStep,
@@ -880,10 +880,10 @@ describe('the history records the values', () => {
   })
 })
 
-// The double-emit table (#694), the runner's resolution rows. With `index.ts`'s
+// The emit table (#694, #717), the runner's resolution rows. With `index.ts`'s
 // wiring (`makePc({ bridge })`) each emit goes through the Shikimori bridge.
-describe('the resolution double-emits through the Shikimori bridge (#694)', () => {
-  it('Keep mine: the display patch and the queued resolution, each followed by its twin', async () => {
+describe('the resolution emits through the Shikimori bridge (#694, #717)', () => {
+  it('Keep mine: the display patch and the queued resolution, one event each', async () => {
     const { pc, rec } = await shikimoriSideConflict(true)
     pc.offline.value = true
     pc.broadcast.mockClear()
@@ -891,15 +891,15 @@ describe('the resolution double-emits through the Shikimori bridge (#694)', () =
     await pc.runner.resolve([rec.id], { [rec.id]: keep('local') })
 
     const calls = pc.broadcast.mock.calls
-    const patch = onlyTwin(calls, EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED)
-    expect((patch.legacy as any).rate).toMatchObject({ target_id: MAL, score: 8 })
-    expectRateTwin(patch)
-    const changed = onlyTwin(calls, EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED)
-    expect(changed.legacy).toEqual({ length: 1 })
-    expectQueueTwin(changed, { [MAL]: vals({ score: 8, episodes: 3 }) })
+    const patch = onlyEvent(calls, EVENT_CHANNELS.TRACKER_RATE_UPDATED)
+    expect((patch.raw as any).rate).toMatchObject({ target_id: MAL, score: 8 })
+    expectRateEvent(patch)
+    const changed = onlyEvent(calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    expect(changed.raw).toEqual({ length: 1 })
+    expectQueueEvent(changed, { [MAL]: vals({ score: 8, episodes: 3 }) })
   })
 
-  it("stripQueued (Keep theirs over a queued merge entry): the sync instance's queue change and its twin", async () => {
+  it("stripQueued (Keep theirs over a queued merge entry): the sync instance's queue change, one event", async () => {
     const { pc, rec, libraryId } = await shikimoriSideConflict(true)
     pc.store.set('shikimoriUpdateQueue', [
       {
@@ -921,10 +921,10 @@ describe('the resolution double-emits through the Shikimori bridge (#694)', () =
     await pc.runner.resolve([rec.id], { [rec.id]: keep('shikimori') })
 
     const calls = pc.broadcast.mock.calls
-    expectRateTwin(onlyTwin(calls, EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED))
-    const changed = onlyTwin(calls, EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED)
-    expect(changed.legacy).toEqual({ length: 1 })
-    expectQueueTwin(changed, { [MAL]: vals({ score: 7, episodes: 4 }) })
+    expectRateEvent(onlyEvent(calls, EVENT_CHANNELS.TRACKER_RATE_UPDATED))
+    const changed = onlyEvent(calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    expect(changed.raw).toEqual({ length: 1 })
+    expectQueueEvent(changed, { [MAL]: vals({ score: 7, episodes: 4 }) })
   })
 })
 

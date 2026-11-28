@@ -44,7 +44,7 @@ import { conflictsFileOf } from '../../src/main/services/sync-runner/conflicts'
 import { overlay, pendingFileOf } from '../../src/main/services/sync-runner/pending'
 import type { SyncLogRecord } from '../../src/main/services/sync-runner/log'
 import { EVENT_CHANNELS } from '../../src/shared/ipc/channels'
-import { expectQueueTwin, expectRateTwin, onlyTwin } from '../helpers/tracker-events'
+import { expectQueueEvent, expectRateEvent, onlyEvent } from '../helpers/tracker-events'
 
 const ID = String(ANIME)
 const titleDoc = (title: SyncTitleState, extra: Partial<SyncDoc> = {}) =>
@@ -781,7 +781,7 @@ describe('the raise (owner decision 5)', () => {
     expect(await pending(pc)).toEqual({})
     const cached = (pc.store.get('shikimoriUserRates') as any[])[0].rate
     expect(cached).toMatchObject({ status: 'completed', episodes: 12, rewatches: 0 })
-    expect(pc.broadcast.mock.calls.some(([ch]) => ch === 'shikimori:rate-updated')).toBe(true)
+    expect(pc.broadcast.mock.calls.some(([ch]) => ch === 'tracker:rate-updated')).toBe(true)
     expect(queue(pc)).toEqual([])
     await pc.runner.runAll('manual')
     expect(queue(pc)).toEqual([])
@@ -910,10 +910,8 @@ describe('pending per owner, on top of S0b', () => {
     const router = read('../../src/main/ipc/shikimori.ipc.ts')
     const lifecycle = read('../../src/main/trackers/lifecycle.ts')
 
-    const alias = router.indexOf('CHANNELS.SHIKIMORI_LOGOUT')
-    const aliasBody = router.slice(alias, router.indexOf('ipcMain.handle', alias + 1))
-    expect(aliasBody).toMatch(/trackerLifecycle\.logout\('shikimori'/)
-    expect(aliasBody).not.toMatch(/syncRunner|runAll|runLibrary/)
+    // The `shikimori:logout` alias went in #717; `tracker:logout` is the lifecycle's.
+    expect(router).not.toContain('SHIKIMORI_LOGOUT')
     const logout = lifecycle.slice(
       lifecycle.indexOf('function logout('),
       lifecycle.indexOf('function account(')
@@ -1352,7 +1350,7 @@ describe('"mine" for any connected account (#714): the leg stays the owner’s t
     expect(file.ownerId).toBe(OWNER.id)
     expect(file.rates[MAL].score.value).toBe(8)
     // `mergeQueues` into Shikimori's queue (the kicked drain may already have taken it).
-    expect(pc.broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, {
+    expect(pc.broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, {
       length: 1
     })
     expect(await pc.bases.read(`shikimori-${OWNER.id}`)).not.toBeNull()
@@ -1648,7 +1646,7 @@ describe('Forget, through the S7c hook', () => {
     })
     const cached = (pc.store.get('shikimoriUserRates') as any[])[0].rate
     expect(cached).toMatchObject({ score: 5, episodes: 3, status: 'completed' })
-    expect(pc.broadcast.mock.calls.some(([ch]) => ch === 'shikimori:rate-updated')).toBe(true)
+    expect(pc.broadcast.mock.calls.some(([ch]) => ch === 'tracker:rate-updated')).toBe(true)
     expect(fs.existsSync(path.join(pc.userData, 'sync-bases', `library-${L}.json`))).toBe(false)
     expect(await conflicts(pc)).toEqual([])
     expect(
@@ -2062,11 +2060,11 @@ describe('a re-watch on a claim PC reaches the drive (#645)', () => {
   })
 })
 
-// The double-emit table (#694), two of the runner's rows. With `index.ts`'s
+// The emit table (#694, #717), two of the runner's rows. With `index.ts`'s
 // wiring (`makePc({ bridge })`) each emit goes through the Shikimori bridge, so
-// its `tracker:*` twin follows it, exactly once.
-describe('the runner double-emits through the Shikimori bridge (#694)', () => {
-  it("patchCache: the library leg's display patch, then its tracker:rate-updated twin", async () => {
+// it goes out once, as its shaped `tracker:*` event.
+describe('the runner emits through the Shikimori bridge (#694, #717)', () => {
+  it("patchCache: the library leg's display patch, as one tracker:rate-updated", async () => {
     const { pc } = await ownerSetup({
       base: { score: 6 },
       drive: { score: 8 },
@@ -2079,15 +2077,15 @@ describe('the runner double-emits through the Shikimori bridge (#694)', () => {
 
     await pc.runner.runAll('manual')
 
-    const patch = onlyTwin(pc.broadcast.mock.calls, EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED)
-    expect(patch.legacy).toEqual(
+    const patch = onlyEvent(pc.broadcast.mock.calls, EVENT_CHANNELS.TRACKER_RATE_UPDATED)
+    expect(patch.raw).toEqual(
       (pc.store.get('shikimoriUserRates') as any[]).find((e) => e.rate.target_id === MAL)
     )
-    expect((patch.legacy as any).rate.score).toBe(8)
-    expectRateTwin(patch)
+    expect((patch.raw as any).rate.score).toBe(8)
+    expectRateEvent(patch)
   })
 
-  it("the merge leg: its queue write's offline-queue-changed, then the twin with the overlay", async () => {
+  it("the merge leg: its queue write's offline-queue-changed, with the overlay", async () => {
     const { pc } = await ownerSetup({
       base: { score: 6 },
       drive: { score: 8 },
@@ -2104,12 +2102,9 @@ describe('the runner double-emits through the Shikimori bridge (#694)', () => {
     await pc.runner.runAll('manual')
 
     expect(queue(pc)).toHaveLength(1)
-    const changed = onlyTwin(
-      pc.broadcast.mock.calls,
-      EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED
-    )
-    expect(changed.legacy).toEqual({ length: 1 })
-    expectQueueTwin(changed, { [MAL]: vals({ score: 8 }) })
+    const changed = onlyEvent(pc.broadcast.mock.calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    expect(changed.raw).toEqual({ length: 1 })
+    expectQueueEvent(changed, { [MAL]: vals({ score: 8 }) })
   })
 })
 

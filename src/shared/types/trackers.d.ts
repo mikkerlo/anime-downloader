@@ -22,9 +22,8 @@ type TrackerErrorClass = 'network' | 'auth' | 'config' | 'rate-limit' | 'server'
 
 // ---- The `tracker:*` IPC surface (#694) -------------------------------------
 // Each reply and broadcast names its tracker. `raw` is Shikimori's persisted
-// `shikimoriUserRates` row, present for `trackerId: 'shikimori'` only, for the
-// views that still read `shikiAnime.*`; it goes away with the `shikimori:*`
-// aliases (#717).
+// `shikimoriUserRates` row, present for `trackerId: 'shikimori'` only, for
+// `useShikimoriStore().rates`.
 
 // A rate in the app's values: Shikimori's six statuses, a 0-10 score.
 interface TrackerRateValues {
@@ -85,8 +84,8 @@ interface TrackerRatesSnapshot {
   raw?: ShikiAnimeRateEntry[]
 }
 
-// `tracker:get-sync-status`: Shikimori's `shikimori:get-sync-status` fields
-// plus "Needs setup".
+// `tracker:get-sync-status`: 6.x's `shikimori:get-sync-status` fields plus
+// "Needs setup".
 interface TrackerSyncStatus {
   state: 'idle' | 'syncing'
   queueLength: number
@@ -233,7 +232,7 @@ type TrackerFeature = 'calendar' | 'chronology' | 'forYou' | 'details' | 'airing
 
 // ---- Calendar (#709) ---------------------------------------------------------
 
-// `tracker:get-calendar`: the resolved `calendar` source's calendar, in the
+// `tracker:get-calendar`: the resolved `calendar` source's calendar, in 6.x's
 // `shikimori:get-calendar` shape, and which tracker it came from. With no
 // source (no account, or MyAnimeList only) it is `trackerId: null` and empty.
 type TrackerCalendarResult = ShikiSnapshotResult<CalendarEntry[]> & {

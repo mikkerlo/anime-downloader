@@ -1,6 +1,9 @@
 // Behavior of the Shikimori IPC router around an expired OAuth session (#244).
+// Since #717 the rate, queue, status and logout requests are the `tracker:*`
+// channels with `'shikimori'` (both routers are registered); the behaviour is
+// Shikimori's primary branch, unchanged.
 //
-// The reported bug lives here: `SHIKIMORI_UPDATE_RATE` calls `ensureFreshToken`
+// The reported bug lived in 6.x's `shikimori:update-rate`: it called `ensureFreshToken`
 // inside its `try`, so a dead refresh token surfaced as an opaque
 // `ShikiApiError: Shikimori API error: 400` *and* discarded the edit the user
 // had just made — the queue-and-optimistically-update branch only accepted
@@ -35,6 +38,7 @@ vi.mock('../../src/main/shikimori', async () => {
 })
 
 import { register } from '../../src/main/ipc/shikimori.ipc'
+import { register as registerTrackers } from '../../src/main/ipc/trackers.ipc'
 import type { AppDeps } from '../../src/main/ipc/index'
 import {
   NOT_CONNECTED_MESSAGE,
@@ -99,7 +103,7 @@ function registerRouter(initial: Record<string, unknown> = {}): {
   let realTracker: ReturnType<typeof createShikimoriSyncService>['tracker'] | undefined
   const sync: SyncStub = {
     broadcastSyncStatus: vi.fn(() =>
-      broadcast(EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS, getSyncStatus())
+      broadcast(EVENT_CHANNELS.TRACKER_SYNC_STATUS, getSyncStatus())
     ),
     startSyncTimer: vi.fn(),
     stopSyncTimer: vi.fn(),
@@ -115,9 +119,9 @@ function registerRouter(initial: Record<string, unknown> = {}): {
       const real = createShikimoriSyncService({
         store,
         broadcast,
-        syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-        offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-        rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+        syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+        offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+        rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
         animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED
       } as unknown as Parameters<typeof createShikimoriSyncService>[0])
       realTracker = real.tracker
@@ -129,7 +133,7 @@ function registerRouter(initial: Record<string, unknown> = {}): {
     })()
   }
   const wiring = shikimoriOnlyTrackers(store, { tracker: realTracker! })
-  const funnels = register({
+  const deps = {
     store,
     shikimoriSyncService: sync,
     ...wiring,
@@ -137,7 +141,11 @@ function registerRouter(initial: Record<string, unknown> = {}): {
     maybeBroadcastCleanupPrompt: vi.fn(async () => undefined),
     runAutoDownloadTick: vi.fn(async () => ({})),
     broadcast
-  } as unknown as AppDeps)
+  } as unknown as AppDeps
+  const funnels = register(deps)
+  // Shikimori's rates, queue, status and logout are the `tracker:*` channels
+  // since #717, which removed their `shikimori:*` aliases.
+  registerTrackers(deps)
 
   const handlers = new Map<string, (...args: unknown[]) => unknown>(
     (ipcMain.handle as Mock).mock.calls.map(([channel, handler]) => [channel, handler])
@@ -160,9 +168,22 @@ function cachedRate(malId: number): unknown {
   }
 }
 
-/** `update-rate(malId, episodes, status, score, rewatches)`. */
+/** The panel's edit: 6.x's `update-rate(42, 4, 'watching', 7, 0)`, on `tracker:update-rate`. */
 function updateRate(invoke: (c: string, ...a: unknown[]) => Promise<unknown>): Promise<unknown> {
-  return invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, 42, 4, 'watching', 7, 0)
+  return invoke(CHANNELS.TRACKER_UPDATE_RATE, 42, {
+    episodes: 4,
+    status: 'watching',
+    score: 7,
+    rewatches: 0
+  })
+}
+
+/** `tracker:get-rate('shikimori', malId)`. */
+function getRate(
+  invoke: (c: string, ...a: unknown[]) => Promise<unknown>,
+  malId = 42
+): Promise<unknown> {
+  return invoke(CHANNELS.TRACKER_GET_RATE, 'shikimori', malId)
 }
 
 beforeEach(() => {
@@ -211,7 +232,7 @@ describe('shikimori IPC — update-rate against an expired session', () => {
 
     expect(store.get('shikimoriSessionExpired')).toBe(true)
     expect(broadcast).toHaveBeenCalledWith(
-      EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
+      EVENT_CHANNELS.TRACKER_SYNC_STATUS,
       expect.objectContaining({ sessionExpired: true })
     )
   })
@@ -282,7 +303,7 @@ function markWatched(
   epNum: number,
   malId = 42
 ): Promise<unknown> {
-  return invoke(CHANNELS.SHIKIMORI_MARK_EPISODE_WATCHED, malId, epNum)
+  return invoke(CHANNELS.TRACKER_MARK_EPISODE_WATCHED, malId, epNum)
 }
 
 /**
@@ -304,27 +325,22 @@ function queueOf(store: InMemoryStorage): QueueEntry[] {
 // get-rate used to be network-only, so the detail page lost the user's status
 // whenever the read failed, although the whole list is cached (#570).
 describe('shikimori IPC — get-rate falls back to the cached list (#570)', () => {
+  // `tracker:get-rate`'s reply: the values, and `stale` (#694).
   const STALE_42 = {
-    id: 942,
-    score: 7,
-    status: 'watching',
-    episodes: 3,
-    rewatches: 0,
-    target_id: 42,
-    target_type: 'Anime',
+    values: { score: 7, status: 'watching', episodes: 3, rewatches: 0 },
     stale: true
   }
 
   it("a fetch that rejects TypeError('fetch failed') returns the cached entry, stale", async () => {
     const { invoke } = registerRouter({ shikimoriUserRates: [cachedRate(42)] })
     getUserRate.mockRejectedValue(new TypeError('fetch failed'))
-    expect(await invoke(CHANNELS.SHIKIMORI_GET_RATE, 42)).toEqual(STALE_42)
+    expect(await getRate(invoke)).toMatchObject(STALE_42)
   })
 
   it('an expired session answers from the cache too', async () => {
     const { invoke } = registerRouter({ shikimoriUserRates: [cachedRate(42)] })
     ensureFreshToken.mockRejectedValue(new ShikiAuthError(SESSION_EXPIRED_MESSAGE))
-    expect(await invoke(CHANNELS.SHIKIMORI_GET_RATE, 42)).toEqual(STALE_42)
+    expect(await getRate(invoke)).toMatchObject(STALE_42)
     expect(getUserRate).not.toHaveBeenCalled()
   })
 
@@ -336,38 +352,40 @@ describe('shikimori IPC — get-rate falls back to the cached list (#570)', () =
     }
     const { invoke } = registerRouter({ shikimoriUserRates: [legacy] })
     getUserRate.mockRejectedValue(new TypeError('fetch failed'))
-    expect(await invoke(CHANNELS.SHIKIMORI_GET_RATE, 42)).toMatchObject({
-      id: 5,
-      target_id: 42,
+    expect(await getRate(invoke)).toMatchObject({
+      values: { episodes: 1, status: 'planned' },
       stale: true
     })
   })
 
-  it('a title missing from a non-empty cache returns null', async () => {
+  it('a title missing from a non-empty cache answers no row', async () => {
     const { invoke } = registerRouter({ shikimoriUserRates: [cachedRate(7)] })
     getUserRate.mockRejectedValue(new TypeError('fetch failed'))
-    expect(await invoke(CHANNELS.SHIKIMORI_GET_RATE, 42)).toBeNull()
+    expect(await getRate(invoke)).toMatchObject({ values: null, stale: true })
   })
 
   it('an empty (never loaded) cache rethrows', async () => {
     const { invoke } = registerRouter({ shikimoriUserRates: [] })
     const err = new TypeError('fetch failed')
     getUserRate.mockRejectedValue(err)
-    await expect(invoke(CHANNELS.SHIKIMORI_GET_RATE, 42)).rejects.toBe(err)
+    await expect(getRate(invoke)).rejects.toBe(err)
   })
 
   it('a ShikiApiError(422) still rethrows', async () => {
     const { invoke } = registerRouter({ shikimoriUserRates: [cachedRate(42)] })
     const err = new ShikiApiError('Shikimori API error: 422', 422)
     getUserRate.mockRejectedValue(err)
-    await expect(invoke(CHANNELS.SHIKIMORI_GET_RATE, 42)).rejects.toBe(err)
+    await expect(getRate(invoke)).rejects.toBe(err)
   })
 
   it('a successful read returns the live rate, without stale', async () => {
     const { invoke } = registerRouter({ shikimoriUserRates: [cachedRate(42)] })
     const live = { id: 942, score: 9, status: 'completed', episodes: 12, rewatches: 0 }
     getUserRate.mockResolvedValue(live)
-    expect(await invoke(CHANNELS.SHIKIMORI_GET_RATE, 42)).toEqual(live)
+    expect(await getRate(invoke)).toMatchObject({
+      values: { score: 9, status: 'completed', episodes: 12, rewatches: 0 },
+      stale: false
+    })
   })
 
   it("an account switch during the read rethrows rather than serve the new account's list", async () => {
@@ -377,7 +395,7 @@ describe('shikimori IPC — get-rate falls back to the cached list (#570)', () =
       store.set('shikimoriUser', { id: 8, nickname: 'other' })
       throw err
     })
-    await expect(invoke(CHANNELS.SHIKIMORI_GET_RATE, 42)).rejects.toBe(err)
+    await expect(getRate(invoke)).rejects.toBe(err)
   })
 })
 
@@ -399,7 +417,8 @@ describe('shikimori IPC — mark-episode-watched queues instead of losing the ma
       before: { episodes: 3, status: 'watching', score: 7, rewatches: 0 },
       after: { episodes: 4, status: 'watching', score: 7, rewatches: 0 }
     })
-    expect(result).toMatchObject({ id: 942, episodes: 4, status: 'watching' })
+    // `tracker:mark-episode-watched` replies with the values; the rate id is the queue's.
+    expect(result).toMatchObject({ episodes: 4, status: 'watching' })
     const cached = store.get('shikimoriUserRates') as { rate: { episodes: number } }[]
     expect(cached[0].rate.episodes).toBe(4)
     expect(sync.startSyncTimer).toHaveBeenCalledTimes(1)
@@ -419,7 +438,7 @@ describe('shikimori IPC — mark-episode-watched queues instead of losing the ma
     expect(getUserRate).not.toHaveBeenCalled()
     expect(sync.startSyncTimer).not.toHaveBeenCalled()
     expect(broadcast).toHaveBeenCalledWith(
-      EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
+      EVENT_CHANNELS.TRACKER_SYNC_STATUS,
       expect.objectContaining({ sessionExpired: true, queueLength: 1 })
     )
   })
@@ -437,9 +456,9 @@ describe('shikimori IPC — mark-episode-watched queues instead of losing the ma
       before: { episodes: 0, status: 'planned', score: 0, rewatches: 0 },
       after: { episodes: 1, status: 'watching', score: 0, rewatches: 0 }
     })
-    expect(result).toMatchObject({ id: -1, episodes: 1, status: 'watching' })
+    expect(result).toMatchObject({ episodes: 1, status: 'watching' })
     expect(store.get('shikimoriUserRates')).toEqual([])
-    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, {
+    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, {
       length: 1
     })
   })
@@ -473,9 +492,9 @@ describe('shikimori IPC — mark-episode-watched queues instead of losing the ma
     const drain = createShikimoriSyncService({
       store,
       broadcast: vi.fn(),
-      syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-      offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-      rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+      syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+      offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+      rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
       animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED
     } as unknown as Parameters<typeof createShikimoriSyncService>[0])
     await drain.syncShikimoriQueue()
@@ -617,7 +636,7 @@ describe('shikimori IPC — session lifecycle', () => {
     expect(sync.startSyncTimer).toHaveBeenCalled()
     expect(sync.syncShikimoriQueue).toHaveBeenCalled()
     expect(broadcast).toHaveBeenCalledWith(
-      EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
+      EVENT_CHANNELS.TRACKER_SYNC_STATUS,
       expect.objectContaining({ sessionExpired: false })
     )
   })
@@ -625,7 +644,7 @@ describe('shikimori IPC — session lifecycle', () => {
   it('logout clears the expiry flag, so disconnecting while expired is not sticky', async () => {
     const { invoke, store } = registerRouter({ shikimoriSessionExpired: true })
 
-    await invoke(CHANNELS.SHIKIMORI_LOGOUT)
+    await invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori')
 
     expect(store.get('shikimoriSessionExpired')).toBe(false)
     expect(store.get('shikimoriUser')).toBeNull()
@@ -633,7 +652,7 @@ describe('shikimori IPC — session lifecycle', () => {
     expect(store.get('shikimoriParkedQueues') ?? {}).toEqual({})
 
     const seeded = registerRouter({ shikimoriSessionExpired: true, shikimoriUpdateQueue: seed() })
-    await seeded.invoke(CHANNELS.SHIKIMORI_LOGOUT)
+    await seeded.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori')
     expect(parkedOf(seeded.store)['7'].entries).toEqual(seed())
   })
 })
@@ -706,14 +725,14 @@ describe('shikimori IPC — unsynced changes on logout and account switch (#588)
   ])('logout with %s keeps the queue for its owner', async (_label, opts) => {
     const { invoke, store, broadcast } = registerRouter({ shikimoriUpdateQueue: seed() })
 
-    await invoke(CHANNELS.SHIKIMORI_LOGOUT, opts)
+    await invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori', opts)
 
     const kept = Object.values(parkedOf(store)).flatMap((b) => b.entries)
     expect(queueOf(store).length + kept.length).toBe(3)
     expect(queueOf(store)).toHaveLength(0)
     expect(parkedOf(store)['7'].entries).toEqual(seed())
     expect(parkedOf(store)['7'].nickname).toBe('me')
-    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, {
+    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, {
       length: 0
     })
   })
@@ -721,7 +740,7 @@ describe('shikimori IPC — unsynced changes on logout and account switch (#588)
   it('logout with { pending: discard } drops the queue and parks nothing', async () => {
     const { invoke, store } = registerRouter({ shikimoriUpdateQueue: seed() })
 
-    await invoke(CHANNELS.SHIKIMORI_LOGOUT, { pending: 'discard' })
+    await invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori', { pending: 'discard' })
 
     expect(queueOf(store)).toHaveLength(0)
     expect(parkedOf(store)).toEqual({})
@@ -748,12 +767,12 @@ describe('shikimori IPC — unsynced changes on logout and account switch (#588)
     expect(store.get('shikimoriFriends')).toEqual([])
     expect(sync.abortPrefetch).toHaveBeenCalled()
     expect(sync.clearOfflineSnapshots).toHaveBeenCalled()
-    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, {
+    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, {
       length: 0
     })
 
     await vi.waitFor(() =>
-      expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED, [])
+      expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.TRACKER_RATES_REFRESHED, [])
     )
   })
 
@@ -822,7 +841,7 @@ describe('shikimori IPC — unsynced changes on logout and account switch (#588)
 
     expect(queueOf(store)).toEqual(seed())
     expect(parkedOf(store)).toEqual({})
-    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, {
+    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, {
       length: 3
     })
     expect(sync.syncShikimoriQueue).toHaveBeenCalled()
@@ -868,11 +887,11 @@ describe('shikimori IPC — unsynced changes on logout and account switch (#588)
     expect(queueOf(store)).toHaveLength(0)
     expect(store.get('shikimoriUserRates')).toEqual([bobsEntry])
     // The Trackers card reloads its kept-changes rows on this broadcast's twin.
-    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, {
+    expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, {
       length: 0
     })
     expect(broadcast).not.toHaveBeenCalledWith(
-      EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+      EVENT_CHANNELS.TRACKER_RATE_UPDATED,
       expect.anything()
     )
     expect(parkedOf(store)['7'].entries).toEqual([
@@ -894,18 +913,18 @@ describe('shikimori IPC — unsynced changes on logout and account switch (#588)
       }
     })
 
-    expect(await invoke(CHANNELS.SHIKIMORI_GET_PARKED_QUEUES)).toEqual(
+    expect(await invoke(CHANNELS.TRACKER_GET_PARKED_QUEUES, 'shikimori')).toEqual(
       expect.arrayContaining([
-        { ownerId: 9, nickname: 'nine', count: 3, parkedAt: 5 },
-        { ownerId: 10, nickname: 'ten', count: 1, parkedAt: 6 },
-        { ownerId: null, nickname: '', count: 2, parkedAt: 7 }
+        { trackerId: 'shikimori', ownerId: '9', nickname: 'nine', count: 3, parkedAt: 5 },
+        { trackerId: 'shikimori', ownerId: '10', nickname: 'ten', count: 1, parkedAt: 6 },
+        { trackerId: 'shikimori', ownerId: null, nickname: '', count: 2, parkedAt: 7 }
       ])
     )
 
-    await invoke(CHANNELS.SHIKIMORI_DISCARD_PARKED_QUEUE, 9)
+    await invoke(CHANNELS.TRACKER_DISCARD_PARKED_QUEUE, 'shikimori', '9')
     expect(Object.keys(parkedOf(store)).sort()).toEqual(['10', 'unknown'])
 
-    await invoke(CHANNELS.SHIKIMORI_DISCARD_PARKED_QUEUE, null)
+    await invoke(CHANNELS.TRACKER_DISCARD_PARKED_QUEUE, 'shikimori', null)
     expect(Object.keys(parkedOf(store))).toEqual(['10'])
   })
 })
@@ -947,14 +966,14 @@ describe('shikimori IPC — stale-account results after a switch (#588)', () => 
     )
 
     // Cache-first read: serves A's cache and refreshes it in the background.
-    await invoke(CHANNELS.SHIKIMORI_GET_ANIME_RATES)
+    await invoke(CHANNELS.TRACKER_GET_RATES, 'shikimori')
     await vi.waitFor(() =>
       expect(getUserAnimeRates).toHaveBeenCalledWith('access-token', 7, undefined)
     )
     await switchToB(invoke)
     await vi.waitFor(() =>
       expect(broadcast).toHaveBeenCalledWith(
-        EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED,
+        EVENT_CHANNELS.TRACKER_RATES_REFRESHED,
         expect.anything()
       )
     )
@@ -966,7 +985,7 @@ describe('shikimori IPC — stale-account results after a switch (#588)', () => 
 
     expect(store.get('shikimoriUserRates')).toEqual(bobsCache)
     expect(broadcast).not.toHaveBeenCalledWith(
-      EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED,
+      EVENT_CHANNELS.TRACKER_RATES_REFRESHED,
       expect.anything()
     )
   })
@@ -1002,7 +1021,7 @@ describe('shikimori IPC — stale-account results after a switch (#588)', () => 
 
     expect(store.get('shikimoriUserRates')).toEqual([bobsEntry])
     expect(broadcast).not.toHaveBeenCalledWith(
-      EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+      EVENT_CHANNELS.TRACKER_RATE_UPDATED,
       expect.anything()
     )
   })
@@ -1137,13 +1156,23 @@ describe('shikimori IPC — rate clocks', () => {
     const online = registerRouter({ installId: 'install-a', shikimoriUserRates: [cachedRate(42)] })
     getUserRate.mockResolvedValue(remote())
     updateUserRate.mockResolvedValue(remote({ score: 9 }))
-    await online.invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, 42, 3, 'watching', 9, 0)
+    await online.invoke(CHANNELS.TRACKER_UPDATE_RATE, 42, {
+      episodes: 3,
+      status: 'watching',
+      score: 9,
+      rewatches: 0
+    })
     expect(rateClocks(online.store)).toEqual({ '7:42': { score: clock(9) } })
 
     vi.clearAllMocks()
     const queued = registerRouter({ installId: 'install-a', shikimoriUserRates: [cachedRate(42)] })
     ensureFreshToken.mockRejectedValue(new TypeError('fetch failed'))
-    await queued.invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, 42, 3, 'on_hold', 7, 0)
+    await queued.invoke(CHANNELS.TRACKER_UPDATE_RATE, 42, {
+      episodes: 3,
+      status: 'on_hold',
+      score: 7,
+      rewatches: 0
+    })
     expect(queueOf(queued.store)).toHaveLength(1)
     expect(rateClocks(queued.store)).toEqual({ '7:42': { status: clock('on_hold') } })
   })
@@ -1238,7 +1267,7 @@ describe('shikimori IPC — rate clocks', () => {
     getUserRate.mockRejectedValue(new TypeError('fetch failed'))
     await markWatched(invoke, 4)
 
-    await invoke(CHANNELS.SHIKIMORI_LOGOUT)
+    await invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori')
 
     expect(store.get('shikimoriUserRates')).toEqual([])
     expect(rateClocks(store)).toEqual({ '7:42': { episodes: clock(4) } })
@@ -1246,7 +1275,7 @@ describe('shikimori IPC — rate clocks', () => {
 })
 
 describe('shikimori IPC — the background rate refresh goes through refreshRates (#592)', () => {
-  it('invalidates the recs and broadcasts SHIKIMORI_RATES_REFRESHED with the new entries', async () => {
+  it('invalidates the recs and broadcasts TRACKER_RATES_REFRESHED with the new entries', async () => {
     const { invoke, store, broadcast, sync } = registerRouter({
       shikimoriUserRates: [cachedRate(42)],
       shikimoriRecommendations: [{ malId: 1 }]
@@ -1264,9 +1293,9 @@ describe('shikimori IPC — the background rate refresh goes through refreshRate
       }
     ])
     // A cached list answers at once and refreshes in the background.
-    await invoke(CHANNELS.SHIKIMORI_GET_ANIME_RATES)
+    await invoke(CHANNELS.TRACKER_GET_RATES, 'shikimori')
     await vi.waitFor(() =>
-      expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED, [
+      expect(broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.TRACKER_RATES_REFRESHED, [
         expect.objectContaining({ rate: expect.objectContaining({ target_id: 42, score: 9 }) })
       ])
     )
@@ -1277,49 +1306,43 @@ describe('shikimori IPC — the background rate refresh goes through refreshRate
   })
 })
 
-// The nine handlers are aliases of their `tracker:*` channels (#694): each calls
-// the shared function with 'shikimori' and keeps today's reply shape.
-describe('shikimori IPC — the aliases call the shared tracker functions with shikimori (#694)', () => {
-  it.each([
-    ['SHIKIMORI_GET_RATE', 'readRate', [42], ['shikimori', 42]],
-    ['SHIKIMORI_GET_ANIME_RATES', 'getRates', ['watching'], ['shikimori', 'watching']],
-    [
-      'SHIKIMORI_UPDATE_RATE',
-      'updateRate',
-      [42, 4, 'watching', 7, 0],
-      [42, expect.anything(), 'shikimori']
-    ],
-    ['SHIKIMORI_MARK_EPISODE_WATCHED', 'markEpisodeWatched', [42, 4], [42, 4, 'shikimori']],
-    ['SHIKIMORI_GET_SYNC_STATUS', 'getSyncStatus', [], ['shikimori']],
-    ['SHIKIMORI_GET_OFFLINE_QUEUE_LENGTH', 'getOfflineQueueLength', [], ['shikimori']],
-    ['SHIKIMORI_TRIGGER_SYNC', 'triggerSync', [], ['shikimori']],
-    ['SHIKIMORI_GET_PARKED_QUEUES', 'getParkedQueues', [], ['shikimori']],
-    ['SHIKIMORI_DISCARD_PARKED_QUEUE', 'discardParkedQueue', [9], ['shikimori', '9']]
-  ] as const)('%s → trackerRates.%s', async (channel, fn, args, expected) => {
-    const { invoke, trackerRates } = registerRouter({ shikimoriUserRates: [cachedRate(42)] })
-    const spy = vi
-      .spyOn(trackerRates, fn as keyof TrackerRates)
-      .mockImplementation((() => undefined) as never)
-    await invoke(CHANNELS[channel], ...args).catch(() => undefined)
-    expect(spy).toHaveBeenCalledWith(...expected)
+// #717: the Shikimori router registers no alias any more. Its own channels are
+// the OOB sign-in pair, the user, the profile and the details cache.
+describe('shikimori IPC — the router registers only Shikimori’s own channels (#717)', () => {
+  it('no shikimori:* channel it registers has a tracker:* counterpart', () => {
+    ;(ipcMain.handle as Mock).mockClear()
+    registerRouter()
+    const shikimori = (ipcMain.handle as Mock).mock.calls
+      .map(([channel]) => channel as string)
+      .filter((c) => c.startsWith('shikimori:'))
+      .sort()
+    expect(shikimori).toEqual([
+      'shikimori:exchange-code',
+      'shikimori:get-anime-details',
+      'shikimori:get-auth-url',
+      'shikimori:get-profile',
+      'shikimori:get-user',
+      'shikimori:trigger-detail-prefetch'
+    ])
   })
 
-  it('get-sync-status keeps its five fields: no needsSetup', async () => {
+  it("tracker:get-sync-status('shikimori') carries needsSetup over 6.x's five fields", async () => {
     const { invoke } = registerRouter()
-    expect(await invoke(CHANNELS.SHIKIMORI_GET_SYNC_STATUS)).toEqual({
+    expect(await invoke(CHANNELS.TRACKER_GET_SYNC_STATUS, 'shikimori')).toEqual({
       state: 'idle',
       queueLength: 0,
       lastSyncAt: 0,
       lastSyncError: null,
-      sessionExpired: false
+      sessionExpired: false,
+      needsSetup: false
     })
   })
 })
 
 // Signed out, from the store logout leaves behind (#694): the parked queues go
-// through the store key, never an instance, and every other alias answers as
-// 6.x did. Today's parked-queue case above runs signed in.
-describe('shikimori IPC — the aliases signed out (#694)', () => {
+// through the store key, never an instance, and every other read answers as
+// 6.x's aliases did. Today's parked-queue case above runs signed in.
+describe('shikimori IPC — Shikimori signed out on the tracker:* channels (#694, #717)', () => {
   function signedOut() {
     const h = registerRouter({
       shikimoriUser: null,
@@ -1337,31 +1360,31 @@ describe('shikimori IPC — the aliases signed out (#694)', () => {
 
   it('get-parked-queues lists the bucket logout kept', async () => {
     const { invoke } = signedOut()
-    expect(await invoke(CHANNELS.SHIKIMORI_GET_PARKED_QUEUES)).toEqual([
-      { ownerId: 7, nickname: 'me', count: 3, parkedAt: 5 }
+    expect(await invoke(CHANNELS.TRACKER_GET_PARKED_QUEUES, 'shikimori')).toEqual([
+      { trackerId: 'shikimori', ownerId: '7', nickname: 'me', count: 3, parkedAt: 5 }
     ])
   })
 
   it('discard-parked-queue removes it', async () => {
     const { invoke, store } = signedOut()
-    await invoke(CHANNELS.SHIKIMORI_DISCARD_PARKED_QUEUE, 7)
+    await invoke(CHANNELS.TRACKER_DISCARD_PARKED_QUEUE, 'shikimori', '7')
     expect(parkedOf(store)).toEqual({})
   })
 
   it('trigger-sync resolves without throwing', async () => {
     const { invoke } = signedOut()
-    await expect(invoke(CHANNELS.SHIKIMORI_TRIGGER_SYNC)).resolves.toBeUndefined()
+    await expect(invoke(CHANNELS.TRACKER_TRIGGER_SYNC, 'shikimori')).resolves.toBeUndefined()
   })
 
   it('mark-episode-watched resolves null', async () => {
     const { invoke, store } = signedOut()
-    expect(await invoke(CHANNELS.SHIKIMORI_MARK_EPISODE_WATCHED, 42, 4)).toBeNull()
+    expect(await invoke(CHANNELS.TRACKER_MARK_EPISODE_WATCHED, 42, 4)).toBeNull()
     expect(queueOf(store)).toEqual([])
     expect(getUserRate).not.toHaveBeenCalled()
   })
 
-  it('get-rate rejects with the not-connected error, as today', async () => {
+  it('get-rate rejects with the not-connected error, as 6.x did', async () => {
     const { invoke } = signedOut()
-    await expect(invoke(CHANNELS.SHIKIMORI_GET_RATE, 42)).rejects.toThrow(NOT_CONNECTED_MESSAGE)
+    await expect(getRate(invoke)).rejects.toThrow(NOT_CONNECTED_MESSAGE)
   })
 })

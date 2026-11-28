@@ -40,13 +40,14 @@ vi.mock('../../src/main/shikimori', async () => {
 import { createShikimoriSyncService } from '../../src/main/services/shikimori-sync'
 import { shikimoriOnlyTrackers } from '../helpers/tracker-fan-out'
 import { register } from '../../src/main/ipc/shikimori.ipc'
+import { register as registerTrackers } from '../../src/main/ipc/trackers.ipc'
 import type { AppDeps } from '../../src/main/ipc/index'
 import { ShikiApiError, ShikiAuthError, SESSION_EXPIRED_MESSAGE } from '../../src/main/shikimori'
 
 const CH = {
-  syncStatus: 'shikimori:sync-status',
-  offlineQueueChanged: 'shikimori:offline-queue-changed',
-  rateUpdated: 'shikimori:rate-updated',
+  syncStatus: 'tracker:sync-status',
+  offlineQueueChanged: 'tracker:offline-queue-changed',
+  rateUpdated: 'tracker:rate-updated',
   animeDetailsUpdated: 'shikimori:anime-details-updated'
 }
 
@@ -322,7 +323,7 @@ describe('Shikimori offline queue — kept per owner across accounts (#588)', ()
   function bootApp(initial: Record<string, unknown>) {
     const { store, broadcast, svc } = boot(initial)
     ;(ipcMain.handle as unknown as { mockClear: () => void }).mockClear()
-    register({
+    const deps = {
       store,
       shikimoriSyncService: svc,
       ...shikimoriOnlyTrackers(store as never, svc),
@@ -330,7 +331,10 @@ describe('Shikimori offline queue — kept per owner across accounts (#588)', ()
       maybeBroadcastCleanupPrompt: vi.fn(async () => undefined),
       runAutoDownloadTick: vi.fn(async () => ({})),
       broadcast
-    } as unknown as AppDeps)
+    } as unknown as AppDeps
+    register(deps)
+    // The logout is `tracker:logout` since #717 removed `shikimori:logout`.
+    registerTrackers(deps)
     const handlers = new Map<string, (...args: unknown[]) => unknown>(
       (ipcMain.handle as unknown as { mock: { calls: [string, never][] } }).mock.calls.map(
         ([channel, handler]) => [channel, handler]
@@ -388,7 +392,7 @@ describe('Shikimori offline queue — kept per owner across accounts (#588)', ()
 
   const departures = {
     'A logs out and keeps the changes': async (app: ReturnType<typeof bootApp>) => {
-      await app.invoke(CHANNELS.SHIKIMORI_LOGOUT, { pending: 'keep' })
+      await app.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori', { pending: 'keep' })
       await app.signIn(BOB)
     },
     'A expires and Reconnect signs in as B': async (app: ReturnType<typeof bootApp>) => {
@@ -421,7 +425,7 @@ describe('Shikimori offline queue — kept per owner across accounts (#588)', ()
       expect(Object.keys(app.store.get('shikimoriParkedQueues') as object)).toEqual(['1'])
 
       // Step 3: B leaves, A comes back; every call carries A's id and token.
-      await app.invoke(CHANNELS.SHIKIMORI_LOGOUT, { pending: 'keep' })
+      await app.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori', { pending: 'keep' })
       await app.signIn(ALICE)
       await app.settle()
 
@@ -460,7 +464,7 @@ describe('Shikimori offline queue — kept per owner across accounts (#588)', ()
       const stamped = { ...ALICE_QUEUE[0], firstServerErrorAt: T0, lastServerErrorAt: T0 }
       expect(app.store.get('shikimoriUpdateQueue')).toEqual([stamped])
 
-      await app.invoke(CHANNELS.SHIKIMORI_LOGOUT, { pending: 'keep' })
+      await app.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori', { pending: 'keep' })
       await app.signIn(BOB)
       await vi.waitFor(() => expect(app.svc.getSyncStatus().state).toBe('idle'))
       expect(
@@ -469,7 +473,7 @@ describe('Shikimori offline queue — kept per owner across accounts (#588)', ()
       ).toEqual([stamped])
 
       vi.setSystemTime(T0 + 10 * 60_000)
-      await app.invoke(CHANNELS.SHIKIMORI_LOGOUT, { pending: 'keep' })
+      await app.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori', { pending: 'keep' })
       await app.signIn(ALICE)
       // Let the sign-in's drain run before `waitFor`, which advances the faked
       // clock by its interval on every failed check (#691: the drain reaches

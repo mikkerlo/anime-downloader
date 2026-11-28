@@ -125,11 +125,11 @@ function rig(opts: { seed?: Record<string, unknown> } = {}) {
   const shiki = createShikimoriSyncService({
     store: store as never,
     broadcast,
-    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
     animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
-    ratesRefreshedChannel: EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED,
+    ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED,
     isOffline
   })
   vi.spyOn(shiki, 'startSyncTimer').mockImplementation(() => {})
@@ -972,7 +972,7 @@ describe('tracker:accounts-changed (§6)', () => {
     })
     // As `index.ts` sets the hook.
     shikimori.setOnSessionExpired(() => {
-      r.broadcast(EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS)
+      r.broadcast(EVENT_CHANNELS.TRACKER_SYNC_STATUS)
       r.lifecycle.notifyAccountsChanged()
     })
     vi.stubGlobal(
@@ -1099,7 +1099,8 @@ describe('the Shikimori-only hard constraint (§7)', () => {
     await login(r, 'shikimori', 'code-b', { ...B, avatar: '' })
     expect(Object.keys(r.store.get('shikimoriParkedQueues') as object)).toEqual([String(A.id)])
     await logout(r, 'shikimori')
-    await r.invoke(CHANNELS.SHIKIMORI_LOGOUT)
+    // A second logout, signed out: a no-op since #717 removed `shikimori:logout`.
+    await logout(r, 'shikimori')
 
     expect(set.mock.calls.filter(([k]) => (CHOICE_KEYS as readonly string[]).includes(k))).toEqual(
       []

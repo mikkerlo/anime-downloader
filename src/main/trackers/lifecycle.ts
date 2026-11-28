@@ -1,7 +1,7 @@
 // The account lifecycle per tracker (#695, epic #688): sign-in, account switch
 // and sign-out, with #588's park/restore rules keyed by each tracker's own
-// store keys. Moved out of `SHIKIMORI_EXCHANGE_CODE` / `SHIKIMORI_LOGOUT`
-// (`ipc/shikimori.ipc.ts`), which now delegate here, and shared with the
+// store keys. Moved out of `SHIKIMORI_EXCHANGE_CODE` (`ipc/shikimori.ipc.ts`,
+// which now delegates here) and 6.x's Shikimori logout, and shared with the
 // `tracker:*` account channels. `docs/trackers.md` § Accounts and sign-in
 // describes the rules.
 //
@@ -94,11 +94,6 @@ export type LoginOutcome = { status: 'connected'; user: TrackerUser } | { status
 
 export interface TrackerLogoutRequest {
   pending?: 'keep' | 'discard'
-  /**
-   * The `SHIKIMORI_LOGOUT` alias: clears even when nothing is connected, as
-   * 6.x does. The `tracker:logout` path makes that case a no-op instead.
-   */
-  clearWhenSignedOut?: boolean
 }
 
 export interface TrackerLifecycleDeps {
@@ -147,8 +142,8 @@ export interface TrackerLifecycle {
    * With `attempt` (every `tracker:*` completion), the head of the
    * synchronous block refuses the commit when the attempt is no longer
    * current or a logout bumped the generation since the call began, and
-   * resolves `cancelled` having written nothing. Without one (the
-   * `SHIKIMORI_EXCHANGE_CODE` alias) the login is unguarded, as in 6.x.
+   * resolves `cancelled` having written nothing. Without one
+   * (`SHIKIMORI_EXCHANGE_CODE`) the login is unguarded, as in 6.x.
    * Rejects with what `load` or `vault.encrypt` rejects with, and with
    * `SecondTrackerRefusedError`, having written nothing, when the
    * second-tracker flag is off and another tracker has a user (#701).
@@ -337,7 +332,7 @@ export function createTrackerLifecycle(deps: TrackerLifecycleDeps): TrackerLifec
     const user = userOf(id)
     const connected = user !== null || store.get(keys.credentials) != null
     // Never connected: nothing to clear, no vault, no generation bump.
-    if (!connected && !opts.clearWhenSignedOut) return {}
+    if (!connected) return {}
     const wasPrimary = user !== null && primary() === id
 
     if (user && opts.pending !== 'discard') {

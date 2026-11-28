@@ -6,6 +6,7 @@ import { ipcMain } from 'electron'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 import { CHANNELS } from '../../src/shared/ipc/channels'
 import { register } from '../../src/main/ipc/shikimori.ipc'
+import { register as registerTrackers } from '../../src/main/ipc/trackers.ipc'
 import type { AppDeps } from '../../src/main/ipc/index'
 
 vi.mock('../../src/main/shikimori', async (orig) => ({
@@ -997,12 +998,15 @@ describe('mirrorTargets: where a settled merge result goes (#716)', () => {
   })
 })
 
-describe('the Shikimori handlers own their reply shape (#692 review)', () => {
-  /** The real router on the rig's store and fan-out; returns an invoker. */
+// The `shikimori:update-rate` alias and its synthetic-rate reply went in #717;
+// a write to Shikimori alone is `tracker:update-rate` with `only`, which
+// replies with the written or queued values.
+describe("tracker:update-rate with only: 'shikimori' (#692 review, #717)", () => {
+  /** Both real routers on the rig's store and fan-out; returns an invoker. */
   function router(r: ReturnType<typeof rig>) {
     ;(ipcMain.handle as unknown as Mock).mockClear()
     const trackerRates = createTrackerRates({ store: r.store as never, trackers: r.fan })
-    register({
+    const deps = {
       store: r.store,
       shikimoriSyncService: r.shiki,
       trackers: r.fan,
@@ -1012,43 +1016,37 @@ describe('the Shikimori handlers own their reply shape (#692 review)', () => {
       maybeBroadcastCleanupPrompt: r.cleanup,
       runAutoDownloadTick: vi.fn(async () => ({})),
       broadcast: () => {}
-    } as unknown as AppDeps)
+    } as unknown as AppDeps
+    register(deps)
+    registerTrackers(deps)
     const handlers = new Map<string, (...args: unknown[]) => unknown>(
       (ipcMain.handle as unknown as Mock).mock.calls.map(([c, h]) => [c, h])
     )
     return (channel: string, ...args: unknown[]) => handlers.get(channel)!({}, ...args)
   }
-  const rate = (episodes: number, score = 7) => ({
-    id: 10,
-    score,
-    status: 'watching',
-    episodes,
-    rewatches: 0,
-    target_id: 1,
-    target_type: 'Anime'
-  })
+  const ONLY = { only: 'shikimori' }
 
-  it('update-rate on a non-primary Shikimori replies with the queued copy as a synthetic rate', async () => {
+  it('on a non-primary Shikimori it queues a copy and replies with its values', async () => {
     const r = rig()
     r.primary('anilist')
     r.offline.shikimori = true
     r.shikiCache([1, rv(5)])
     const invoke = router(r)
 
-    const reply = await invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, 1, 8, 'watching', 7, 0)
+    const reply = await invoke(CHANNELS.TRACKER_UPDATE_RATE, 1, rv(8), ONLY)
 
     expect(r.queueOf('shikimori')).toMatchObject([{ via: 'copy', fields: ['episodes'] }])
-    expect(reply).toEqual(rate(8))
+    expect(reply).toEqual(rv(8))
   })
 
-  it('an equal copy replies with the cached rate, never null', async () => {
+  it('an equal copy queues nothing and replies with the values, never null', async () => {
     const r = rig()
     r.primary('anilist')
     r.offline.shikimori = true
     r.shikiCache([1, rv(5)])
     const invoke = router(r)
 
-    expect(await invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, 1, 5, 'watching', 7, 0)).toEqual(rate(5))
+    expect(await invoke(CHANNELS.TRACKER_UPDATE_RATE, 1, rv(5), ONLY)).toEqual(rv(5))
     expect(r.queueOf('shikimori')).toEqual([])
   })
 
@@ -1058,33 +1056,23 @@ describe('the Shikimori handlers own their reply shape (#692 review)', () => {
     r.offline.shikimori = true
     r.shikiCache([1, rv(5)])
     const invoke = router(r)
-    await invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, 1, 8, 'watching', 7, 0)
+    await invoke(CHANNELS.TRACKER_UPDATE_RATE, 1, rv(8), ONLY)
     // A keepQueued: false refresh puts the server's 5 back; the copy stays queued.
     r.shikiCache([1, rv(5)])
 
-    const reply = await invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, 1, 8, 'watching', 7, 0)
+    const reply = await invoke(CHANNELS.TRACKER_UPDATE_RATE, 1, rv(8), ONLY)
 
     expect(r.queueOf('shikimori')).toHaveLength(1)
-    expect(reply).toEqual(rate(8))
+    expect(reply).toEqual(rv(8))
   })
 
-  it('mark-episode-watched on a non-primary Shikimori replies null', async () => {
-    const r = rig()
-    r.primary('anilist')
-    r.shikiCache([1, rv(5)])
-    const invoke = router(r)
-    expect(await invoke(CHANNELS.SHIKIMORI_MARK_EPISODE_WATCHED, 1, 6)).toBeNull()
-  })
-
-  it('as the primary, update-rate still replies with the rate Shikimori returned', async () => {
+  it('as the primary, it sends live and replies with the sent values', async () => {
     const r = rig()
     server.set(1, { episodes: 5, score: 7 })
     r.shikiCache([1, rv(5)])
     const invoke = router(r)
-    // The served rate carries the server's `updated_at`, as `/api/v2/user_rates` does.
-    expect(await invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, 1, 6, 'watching', 7, 0)).toEqual({
-      ...rate(6),
-      updated_at: server.get(1)!.updated_at
-    })
+    expect(await invoke(CHANNELS.TRACKER_UPDATE_RATE, 1, rv(6), ONLY)).toEqual(rv(6))
+    expect(server.get(1)).toMatchObject({ episodes: 6 })
+    expect(r.queueOf('shikimori')).toEqual([])
   })
 })

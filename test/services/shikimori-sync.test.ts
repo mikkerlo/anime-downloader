@@ -28,9 +28,9 @@ import { createShikimoriSyncService } from '../../src/main/services/shikimori-sy
 import { ShikiApiError, ShikiAuthError, SESSION_EXPIRED_MESSAGE } from '../../src/main/shikimori'
 
 const CHANNELS = {
-  syncStatus: 'shikimori:sync-status',
-  offlineQueueChanged: 'shikimori:offline-queue-changed',
-  rateUpdated: 'shikimori:rate-updated',
+  syncStatus: 'tracker:sync-status',
+  offlineQueueChanged: 'tracker:offline-queue-changed',
+  rateUpdated: 'tracker:rate-updated',
   animeDetailsUpdated: 'shikimori:anime-details-updated'
 }
 

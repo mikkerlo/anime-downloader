@@ -30,6 +30,6 @@ export function createRunnerRateRefresh(deps: RunnerRateRefreshDeps): () => Prom
       if ((store.get('shikimoriUser') as shikimori.ShikiUser | null)?.id !== user.id) return
       const entries = buildRateCacheEntries(rows, malMap)
       store.set('shikimoriUserRates', entries)
-      deps.broadcast(EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED, entries)
+      deps.broadcast(EVENT_CHANNELS.TRACKER_RATES_REFRESHED, entries)
     })().catch((err) => log.warn('[sync] the rate refresh failed:', err))
 }

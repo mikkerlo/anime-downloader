@@ -185,7 +185,8 @@ export function makePc(
     /**
      * Wire the Shikimori emitters as `index.ts` does (#694): the real channel
      * names, the runner's trackers from the sync instance, and both services'
-     * broadcast through the bridge. `broadcast` then records both events.
+     * broadcast through the bridge. `broadcast` then records the shaped
+     * `tracker:*` events.
      */
     bridge?: boolean
     /**
@@ -278,11 +279,11 @@ export function makePc(
     broadcast: emit,
     ...(opts.bridge
       ? {
-          syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-          offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-          rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+          syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+          offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+          rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
           animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
-          ratesRefreshedChannel: EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED
+          ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED
         }
       : {
           syncStatusChannel: 's',

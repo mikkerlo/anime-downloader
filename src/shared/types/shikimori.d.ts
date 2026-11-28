@@ -7,18 +7,6 @@ interface ShikiUser {
   avatar: string
 }
 
-interface ShikiLogoutOptions {
-  pending: 'keep' | 'discard'
-}
-
-/** Unsynced changes kept for an account other than the signed-in one. `ownerId` is null for the `'unknown'` bucket. */
-interface ShikiParkedQueueSummary {
-  ownerId: number | null
-  nickname: string
-  count: number
-  parkedAt: number
-}
-
 type ShikiUserRateStatus =
   | 'planned'
   | 'watching'
@@ -36,13 +24,6 @@ interface ShikiUserRate {
   target_id: number
   target_type: string
 }
-
-/**
- * `shikimori:get-rate`. `stale` is set when the value comes from the cached
- * `shikimoriUserRates` list because the app is offline or the fetch failed
- * (#570).
- */
-type ShikiUserRateResult = ShikiUserRate & { stale?: boolean }
 
 interface ShikiAnimeInfo {
   id: number
@@ -143,7 +124,7 @@ interface ShikiFriendRate {
   episodes: number
 }
 
-// Friends page (shikimori:get-friends, #179): per-friend presence + a compact
+// Friends page (Shikimori's cards, #179): per-friend presence + a compact
 // stat block + their current/last watch. `mutual` = shared rated titles with
 // the signed-in user (approximate). Assembled in the main process.
 interface ShikiFriendWatching {
@@ -180,7 +161,7 @@ interface ShikiFriendActivityEntry {
   smotretAnime: AnimeSearchResult | null
 }
 
-// One entry in the "Recommendations" feed (shikimori:get-recommendations, #193).
+// One entry in the "Recommendations" feed (tracker:get-recommendations, #193, #711).
 // Assembled in the main process: ranked locally from the user's taste, then
 // resolved to a smotret-anime id via `lookupByMalIds` (null when not on
 // smotret-anime, so the card renders non-clickable like Calendar/Chronology).
@@ -213,7 +194,8 @@ interface CalendarEntry {
 }
 
 /**
- * `shikimori:get-calendar` / `shikimori:get-friends-activity` (#568). `stale` is
+ * Shikimori's calendar and friends activity (#568, `tracker:get-calendar` /
+ * `tracker:get-friends-activity` since #709 / #712). `stale` is
  * true when `data` is main's snapshot (persisted to disk, #570) because the app
  * is offline or the fetch failed. `fetchedAt` is null only offline with no snapshot, where
  * `data` is empty.

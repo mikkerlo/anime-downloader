@@ -1,5 +1,5 @@
 // Shikimori's primary branch of #692's fan-out writer: `sendRate` / `queueRate`
-// and the bodies of `SHIKIMORI_UPDATE_RATE` / `SHIKIMORI_MARK_EPISODE_WATCHED`,
+// and the bodies of 6.x's `shikimori:update-rate` / `shikimori:mark-episode-watched`,
 // moved here verbatim from `ipc/shikimori.ipc.ts`. A Shikimori-only user's
 // writes are exactly 6.x's: the live read for mark-watched, the live send, the
 // queue on a queueable error, the park on an owner change, the cache patch,
@@ -22,7 +22,7 @@ import {
 import { rateClockKey, stampRateClocks } from '../../store/sync-meta'
 import type { StorageService } from '../../store/types'
 import type { ShikimoriSyncService } from '../shikimori-sync'
-import type { ApplyOutcome, PrimaryWrite, RateChange } from './fan-out'
+import type { PrimaryWrite, RateChange } from './fan-out'
 
 type CachedRateEntry = {
   rate: Record<string, unknown> & {
@@ -60,9 +60,9 @@ export interface ShikimoriPrimaryDeps {
     'invalidateCalendarCache' | 'syncShikimoriQueue' | 'broadcastSyncStatus' | 'startSyncTimer'
   >
   broadcast: (channel: string, ...args: unknown[]) => void
-  /** `EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED`. */
+  /** `EVENT_CHANNELS.TRACKER_RATE_UPDATED`, through the Shikimori bridge. */
   rateUpdatedChannel: string
-  /** `EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED`. */
+  /** `EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED`, through the Shikimori bridge. */
   offlineQueueChangedChannel: string
   maybeBroadcastCleanupPrompt: (
     smotretAnime: unknown,
@@ -279,7 +279,7 @@ export function createShikimoriPrimary(deps: ShikimoriPrimaryDeps): ShikimoriPri
     return synthetic
   }
 
-  // `SHIKIMORI_UPDATE_RATE`'s body. The basis is what the fan-out diffs
+  // 6.x's `shikimori:update-rate` body. The basis is what the fan-out diffs
   // `values` against: the live rate when sent, the cached entry when queued.
   async function updateRate(
     malId: number,
@@ -365,49 +365,4 @@ export function createShikimoriPrimary(deps: ShikimoriPrimaryDeps): ShikimoriPri
     sendRate,
     queueRate
   }
-}
-
-/** The synthetic rate `queueRate` returns for a queued write: `values` under `rateId`. */
-export function syntheticRate(
-  malId: number,
-  rateId: number | null,
-  values: RateValues
-): shikimori.ShikiUserRate {
-  const { episodes, status, score, rewatches } = values
-  return {
-    id: rateId ?? -1,
-    score,
-    status,
-    episodes,
-    rewatches,
-    target_id: malId,
-    target_type: 'Anime'
-  }
-}
-
-/**
- * What a Shikimori rate handler replies with, whichever branch `applyChange`
- * took (#692 review). The primary's own result; for a change queued only (the
- * § 3a copy, when Shikimori is connected but not the primary) the synthetic
- * rate of the queued entry; and when nothing was queued, `onNothing()`.
- */
-export function shikimoriRateReply<T>(
-  malId: number,
-  outcome: ApplyOutcome<shikimori.ShikiUserRate>,
-  onNothing: () => T
-): shikimori.ShikiUserRate | T {
-  if (outcome.kind === 'primary') return outcome.result ?? onNothing()
-  if (outcome.entry) return syntheticRate(malId, outcome.entry.rateId, outcome.entry.after)
-  return onNothing()
-}
-
-/** The signed-in user's cached rate for `malId` as a reply, or null when it has no row. */
-export function cachedShikimoriRate(
-  store: StorageService,
-  malId: number
-): shikimori.ShikiUserRate | null {
-  const entry = (store.get('shikimoriUserRates') as CachedRateEntry[]).find(
-    (e) => e.rate.target_id === malId
-  )
-  return entry ? syntheticRate(malId, cachedBasis(entry).rateId, rateValues(entry.rate)) : null
 }

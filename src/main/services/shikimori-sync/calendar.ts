@@ -1,5 +1,5 @@
-// Shikimori's airing calendar (#568, #709): the body of `shikimori:get-calendar`,
-// shared with `tracker:get-calendar` while Shikimori is the `calendar` source.
+// Shikimori's airing calendar (#568, #709): `tracker:get-calendar`'s branch
+// while Shikimori is the `calendar` source (6.x's `shikimori:get-calendar`).
 // Shikimori's public `/api/calendar`, filtered to the signed-in user's
 // watching / rewatching / planned titles in `shikimoriUserRates`, cached in the
 // sync service's calendar snapshot with the shared TTL and offline rules.

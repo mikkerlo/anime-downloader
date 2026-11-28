@@ -34,6 +34,7 @@ import { register as registerShikimori } from '../../src/main/ipc/shikimori.ipc'
 import type { AppDeps } from '../../src/main/ipc/index'
 import { ShikiApiError } from '../../src/main/shikimori'
 import { createShikimoriSyncService } from '../../src/main/services/shikimori-sync'
+import { createShikimoriCalendar } from '../../src/main/services/shikimori-sync/calendar'
 import { createTrackerFanOut } from '../../src/main/services/trackers/fan-out'
 import { createTrackerRates } from '../../src/main/services/trackers/rates'
 import { createAniListPrimary } from '../../src/main/services/trackers/anilist-primary'
@@ -119,6 +120,7 @@ interface Rig {
   offline: { value: boolean }
   file: string
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
+  shikimoriCalendar: (force?: boolean) => Promise<ShikiSnapshotResult<CalendarEntry[]>>
   get: (force?: boolean) => Promise<TrackerCalendarResult>
   calendarRequests: () => number
   lifecycle: ReturnType<typeof createTrackerLifecycle>
@@ -191,9 +193,9 @@ async function rig(
   const shiki = createShikimoriSyncService({
     store: store as never,
     broadcast: () => {},
-    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
     animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
     isOffline: () => offline.value,
     snapshotsPath: path.join(dir, 'shikimori-snapshots.json')
@@ -258,6 +260,14 @@ async function rig(
     offline,
     file,
     invoke,
+    // 6.x's `shikimori:get-calendar` body on this rig (the alias went in #717).
+    shikimoriCalendar: (force = false) =>
+      createShikimoriCalendar({
+        store: store as never,
+        sync: shiki,
+        lookupByMalIds,
+        isOffline: offlineService.isOffline
+      })(force),
     get: (force = false) =>
       invoke(CHANNELS.TRACKER_GET_CALENDAR, force) as Promise<TrackerCalendarResult>,
     calendarRequests: () => world.server.of('Calendar').length,
@@ -597,10 +607,10 @@ describe('the AniList session and list edges', () => {
 })
 
 describe('the Shikimori branch and the source switch', () => {
-  it('a Shikimori source returns exactly what shikimori:get-calendar returns for the same store', async () => {
+  it('a Shikimori source returns exactly what 6.x’s shikimori:get-calendar body returns for the same store', async () => {
     const a = await rig({ shikimori: true, user: null })
     const b = await rig({ shikimori: true, user: null })
-    const alias = await a.invoke(CHANNELS.SHIKIMORI_GET_CALENDAR, false)
+    const alias = await a.shikimoriCalendar(false)
     const routed = await b.get()
     expect(routed).toEqual({ trackerId: 'shikimori', ...(alias as object) })
     expect(routed.data[0]).toMatchObject({ name: 'Стальной алхимик', userStatus: 'watching' })
@@ -611,7 +621,7 @@ describe('the Shikimori branch and the source switch', () => {
     const b = await rig({ shikimori: true, user: null })
     a.offline.value = true
     b.offline.value = true
-    const alias = await a.invoke(CHANNELS.SHIKIMORI_GET_CALENDAR, false)
+    const alias = await a.shikimoriCalendar(false)
     expect(await b.get()).toEqual({ trackerId: 'shikimori', ...(alias as object) })
     expect(alias).toEqual({ data: [], fetchedAt: null, stale: true })
     expect(getShikiCalendar).not.toHaveBeenCalled()
@@ -621,7 +631,7 @@ describe('the Shikimori branch and the source switch', () => {
     getShikiCalendar.mockRejectedValue(new ShikiApiError('Shikimori API error: 500', 500))
     const r = await rig({ shikimori: true, user: null })
     await expect(r.get()).rejects.toThrow(/500/)
-    await expect(r.invoke(CHANNELS.SHIKIMORI_GET_CALENDAR, false)).rejects.toThrow(/500/)
+    await expect(r.shikimoriCalendar(false)).rejects.toThrow(/500/)
   })
 
   it('Shikimori → AniList → Shikimori within 5 minutes: two independent caches, no refetch on the way back', async () => {

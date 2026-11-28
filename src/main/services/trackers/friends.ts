@@ -5,9 +5,9 @@
 // - A friends source is a connected tracker (`<provider>User` set) with
 //   `getFriends` in the capability matrix (#706): Shikimori and AniList, never
 //   MyAnimeList. Every one contributes; there is no feature source.
-// - Shikimori's three reads are the `shikimori:get-friends*` handlers' bodies,
-//   moved here unchanged: the aliases call `shikimoriCards`,
-//   `shikimoriActivity` and `shikimoriRates`, with today's payloads and throws.
+// - Shikimori's three reads are 6.x's `shikimori:get-friends*` handlers'
+//   bodies, moved here unchanged as `shikimoriCards`, `shikimoriActivity` and
+//   `shikimoriRates`, with their payloads and throws.
 //   `shikimoriFriends` and `shikimori-snapshots.json` keep their shape: `source`
 //   and the URLs are added on the way out, never persisted.
 // - The `tracker:*` reads catch per source: a source that fails is
@@ -47,7 +47,7 @@ import type { ShikimoriProvider } from '../../trackers/shikimori.provider'
 export interface TrackerFriendsChannels {
   /** `shikimori:friends-refreshed`: Shikimori's cards, today's payload. */
   shikimoriFriendsRefreshed: string
-  /** `tracker:friends-refreshed`: `{ trackerId, cards }`. Unset emits only the alias. */
+  /** `tracker:friends-refreshed`: `{ trackerId, cards }`. Unset emits only Shikimori's event. */
   friendsRefreshed?: string
 }
 
@@ -76,11 +76,11 @@ export interface TrackerFriendsDeps {
 }
 
 export interface TrackerFriends {
-  /** `shikimori:get-friends`: cache-first; `null` signed out or when a cold fetch fails. */
+  /** Shikimori's cards: cache-first; `null` signed out or when a cold fetch fails. */
   shikimoriCards(): Promise<ShikiFriendCard[] | null>
-  /** `shikimori:get-friends-activity`: throws when the fetch fails with no snapshot. */
+  /** Shikimori's activity: throws when the fetch fails with no snapshot. */
   shikimoriActivity(): Promise<ShikiSnapshotResult<ShikiFriendActivityEntry[]>>
-  /** `shikimori:get-friends-rates`: throws signed out. */
+  /** Shikimori's friends' rates on one title: throws signed out. */
   shikimoriRates(malId: number): Promise<ShikiFriendRate[]>
   /** The connected friends sources, in `TRACKER_ORDER`. */
   sources(): TrackerId[]
@@ -275,7 +275,7 @@ export function createTrackerFriends(deps: TrackerFriendsDeps): TrackerFriends {
       : { status: 'error', error: messageOf(err) }
   }
 
-  // ---- Shikimori: the alias bodies ------------------------------------------
+  // ---- Shikimori: 6.x's bodies ----------------------------------------------
 
   // Friends page cards (#179): friend list joined with presence + per-friend
   // stats (titles/mean/mutual + current watch). Cache-first like the rate

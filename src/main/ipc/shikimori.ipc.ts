@@ -11,21 +11,10 @@ import {
   type RecommendationCandidate,
   type TasteRate
 } from '../recommendations'
-import { rateFromCacheEntry, type StoredRateEntry } from '../lib/shikimori-rate-cache'
-import { type CalendarEntry, type ShikiSyncStatus } from '../services/shikimori-sync'
-import { createShikimoriCalendar } from '../services/shikimori-sync/calendar'
-import { createShikimoriChronology } from '../services/shikimori-sync/chronology'
-import {
-  cachedShikimoriRate,
-  createShikimoriPrimary,
-  shikimoriRateReply,
-  syntheticRate
-} from '../services/trackers/shikimori-primary'
-import type { TrackerStatus } from '../services/trackers/rates'
+import { createShikimoriPrimary } from '../services/trackers/shikimori-primary'
 import { assertMayConnect } from '../trackers/flags'
 import { isConnected } from '../trackers/primary'
-import { createShikimoriProvider, shikimoriAuthFlow } from '../trackers/shikimori.provider'
-import { createTrackerFriends } from '../services/trackers/friends'
+import { shikimoriAuthFlow } from '../trackers/shikimori.provider'
 import type { AppDeps } from './index'
 
 const SHIKI_BASE = SHIKIMORI_ORIGIN
@@ -41,13 +30,11 @@ export function register({
   maybeBroadcastCleanupPrompt,
   runAutoDownloadTick,
   broadcast,
-  offlineService,
   syncRunner,
   secondTrackerEnabled,
-  trackerFriends,
   trackerRecommendations
 }: AppDeps) {
-  // The shared refresh (#694): the calendar, recs and `SHIKIMORI_RATES_REFRESHED`
+  // The shared refresh (#694): the calendar, recs and `tracker:rates-refreshed`
   // go with the instance's `refreshRates`, and this tail runs after it.
   trackerRates.setRefreshHooks('shikimori', {
     afterBackgroundRefresh() {
@@ -65,20 +52,6 @@ export function register({
   function refreshShikimoriRatesInBackground(): void {
     trackerRates.refreshInBackground('shikimori')
   }
-
-  // The friends reads (#712) live in `services/trackers/friends.ts`, shared
-  // with `tracker:get-friends*`. A router registered without `trackerFriends`
-  // (the tests) gets a Shikimori-only one over its own deps.
-  const friends =
-    trackerFriends ??
-    createTrackerFriends({
-      store,
-      shikimori: { provider: createShikimoriProvider({ store }), sync },
-      lookupByMalIds,
-      isOffline: () => offlineService?.isOffline() ?? false,
-      broadcast,
-      channels: { shikimoriFriendsRefreshed: EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED }
-    })
 
   // Assemble the profile-dashboard payload (#178): identity from the cached
   // user, status-breakdown + score-distribution from the Shikimori stats block,
@@ -197,14 +170,21 @@ export function register({
     return details
   }
 
-  // Every MAL id on the user's list (any status), read from the live rate
-  // cache. Used both at build time and to re-validate the cached feed on read.
+  // Rated on any connected tracker, as MAL ids (#711 § 3, #717): T11d's union,
+  // which AniList's and MyAnimeList's feeds exclude too. Empty for a router
+  // registered without `trackerRecommendations` (Shikimori's list alone then).
+  const ratedOnAnyTracker = (): Set<number> =>
+    trackerRecommendations?.ratedMalIds() ?? new Set<number>()
+
+  // Every MAL id on the user's Shikimori list (any status), read from the
+  // live rate cache, plus the union: what the cached feed is re-validated
+  // against on read.
   function ratedMalIdSet(): Set<number> {
     const rates = store.get('shikimoriUserRates') as {
       rate: { target_id?: number }
       shikiAnime?: { id: number }
     }[]
-    const set = new Set<number>()
+    const set = ratedOnAnyTracker()
     for (const e of rates) {
       const malId = e.rate?.target_id ?? e.shikiAnime?.id
       if (malId) set.add(malId)
@@ -281,8 +261,10 @@ export function register({
     // returns sibling cours as "similar", but a continuation of a show the user
     // has watched is not discovery — it belongs in the Chronology panel. Built
     // up front (before the `/similar` pass) so a candidate is dropped no matter
-    // which seed surfaces it (#193 follow-up).
+    // which seed surfaces it (#193 follow-up). "Already rated" is rated on any
+    // connected tracker (#717); the seeds and the taste stay Shikimori's.
     const excludedIds = new Set<number>(taste.ratedMalIds)
+    for (const malId of ratedOnAnyTracker()) excludedIds.add(malId)
     for (const { malId } of seeds) {
       try {
         const franchise = await shikimori.getFranchise(malId)
@@ -422,8 +404,7 @@ export function register({
     fetchAndCacheShikimoriRecommendations()
       .then((recs) => {
         if (!recs) return
-        broadcast(EVENT_CHANNELS.SHIKIMORI_RECOMMENDATIONS_REFRESHED, recs)
-        // Its `tracker:*` twin (#711), for the trackers store; #717 drops the alias.
+        // For the trackers store (#711), Shikimori's only For You event since #717.
         broadcast(EVENT_CHANNELS.TRACKER_RECOMMENDATIONS_REFRESHED, {
           trackerId: 'shikimori',
           entries: recs
@@ -450,8 +431,7 @@ export function register({
     drain: () => void sync.syncShikimoriQueue(),
     stopTimer: () => sync.stopSyncTimer(),
     broadcastStatus: () => sync.broadcastSyncStatus(),
-    broadcastQueue: (length) =>
-      broadcast(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, { length }),
+    broadcastQueue: (length) => broadcast(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, { length }),
     afterLogin() {
       // The merge on login (#584), after S0b's restore: its Shikimori leg drains first.
       void syncRunner
@@ -467,8 +447,8 @@ export function register({
     store,
     sync,
     broadcast,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
     maybeBroadcastCleanupPrompt,
     invalidateRecommendations,
     refreshRatesInBackground: refreshShikimoriRatesInBackground
@@ -480,9 +460,10 @@ export function register({
   // dashboard fills in its favorite-genres panel without a manual refresh (#183).
   sync.setOnDetailsPrefetched(refreshShikimoriProfileInBackground)
 
-  // The four account aliases (#695) delegate to the tracker lifecycle and
-  // Shikimori's `authFlow`, with today's payloads, until v7.0 (#717). Unlike
-  // `tracker:begin-auth`, none of them refuses while offline.
+  // Shikimori's OOB sign-in pair and its user read (#695) delegate to the
+  // tracker lifecycle and Shikimori's `authFlow`, with 6.x's payloads; the
+  // Settings card's paste-the-code form uses them. Unlike `tracker:begin-auth`,
+  // neither of the pair refuses while offline.
   // The second-tracker flag (#701) refuses here as `tracker:begin-auth` does;
   // the exchange below meets the lifecycle's commit-time check.
   ipcMain.handle(CHANNELS.SHIKIMORI_GET_AUTH_URL, () => {
@@ -503,17 +484,10 @@ export function register({
     return outcome.user as shikimori.ShikiUser
   })
 
-  ipcMain.handle(CHANNELS.SHIKIMORI_LOGOUT, (_event, opts?: ShikiLogoutOptions) => {
-    trackerLifecycle.logout('shikimori', { pending: opts?.pending, clearWhenSignedOut: true })
-  })
-
   // `tracker:list-accounts` carries the same `shikimoriUser` read as its `user`.
   ipcMain.handle(CHANNELS.SHIKIMORI_GET_USER, () => {
     return store.get('shikimoriUser') as shikimori.ShikiUser | null
   })
-
-  // `tracker:get-friends`'s Shikimori half, with today's payload until v7.0 (#717).
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_FRIENDS, () => friends.shikimoriCards())
 
   ipcMain.handle(CHANNELS.SHIKIMORI_GET_PROFILE, async () => {
     if (!store.get('shikimoriUser')) return null
@@ -530,8 +504,7 @@ export function register({
     }
   })
 
-  // `tracker:get-recommendations`' Shikimori branch (#711) is this same body.
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_RECOMMENDATIONS, () => readShikimoriRecommendations())
+  // `tracker:get-recommendations`' Shikimori branch (#711).
   trackerRecommendations?.setShikimoriReader(() => readShikimoriRecommendations())
 
   async function readShikimoriRecommendations(): Promise<RecommendationEntry[] | null> {
@@ -561,64 +534,9 @@ export function register({
     }
   }
 
-  // The nine handlers below are aliases of their `tracker:*` channels until
-  // v7.0 (#717): each calls the shared function in `services/trackers/rates.ts`
-  // with `'shikimori'` and replies in today's shape, signed out included.
-
-  // Offline, or when the live read fails the way a queued write would, the
-  // cached list answers (#570), as `ShikiUserRateResult` with `stale: true`.
-  ipcMain.handle(
-    CHANNELS.SHIKIMORI_GET_RATE,
-    async (_event, malId: number): Promise<ShikiUserRateResult | null> => {
-      const read = await trackerRates.readRate('shikimori', malId)
-      if (!read) return null
-      if (read.stale) return read.row ? rateFromCacheEntry(read.row as StoredRateEntry) : null
-      return (read.entry?.native as shikimori.ShikiUserRate | undefined) ?? null
-    }
-  )
-
-  ipcMain.handle(
-    CHANNELS.SHIKIMORI_UPDATE_RATE,
-    async (
-      _event,
-      malId: number,
-      episodes: number,
-      status: shikimori.ShikiUserRateStatus,
-      score: number,
-      rewatches: number
-    ): Promise<shikimori.ShikiUserRate> => {
-      const values = { episodes, status, score, rewatches }
-      const outcome = await trackerRates.updateRate(malId, values, 'shikimori')
-      // An equal copy queued nothing: `values` already match the projection.
-      return shikimoriRateReply(malId, outcome, () =>
-        syntheticRate(malId, cachedShikimoriRate(store, malId)?.id ?? null, values)
-      )
-    }
-  )
-
-  // The player's auto-mark (#565): the primary's live read and its queue
-  // fallback are Shikimori's primary branch (`services/trackers`).
-  ipcMain.handle(
-    CHANNELS.SHIKIMORI_MARK_EPISODE_WATCHED,
-    async (_event, malId: number, epNum: number): Promise<shikimori.ShikiUserRate | null> => {
-      const outcome = await trackerRates.markEpisodeWatched(malId, epNum, 'shikimori')
-      return outcome ? shikimoriRateReply(malId, outcome, () => null) : null
-    }
-  )
-
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_FRIENDS_RATES, (_event, malId: number) =>
-    friends.shikimoriRates(malId)
-  )
-
-  ipcMain.handle(
-    CHANNELS.SHIKIMORI_GET_ANIME_RATES,
-    async (_event, status?: string) =>
-      (await trackerRates.getRates(
-        'shikimori',
-        (status || undefined) as shikimori.ShikiUserRateStatus | undefined
-      )) ?? []
-  )
-
+  // Shikimori's rates, queue, status, calendar, chronology and friends are on
+  // the `tracker:*` channels (`trackers.ipc.ts`); its `shikimori:*` aliases
+  // went in #717. What stays here is Shikimori's own: the details cache.
   ipcMain.handle(CHANNELS.SHIKIMORI_GET_ANIME_DETAILS, (_event, malId: number) => {
     const cache = store.get('shikimoriAnimeDetails') as Record<
       string,
@@ -637,70 +555,7 @@ export function register({
     void sync.prefetchShikimoriDetails()
   })
 
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_OFFLINE_QUEUE_LENGTH, () =>
-    trackerRates.getOfflineQueueLength('shikimori')
-  )
-
-  // The store key, signed in or not: logout is what fills it (#694).
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_PARKED_QUEUES, (): ShikiParkedQueueSummary[] =>
-    trackerRates.getParkedQueues('shikimori').map((bucket) => ({
-      ...bucket,
-      ownerId: bucket.ownerId === null ? null : Number(bucket.ownerId)
-    }))
-  )
-
-  ipcMain.handle(CHANNELS.SHIKIMORI_DISCARD_PARKED_QUEUE, (_event, ownerId: number | null) =>
-    trackerRates.discardParkedQueue('shikimori', ownerId === null ? null : String(ownerId))
-  )
-
-  // Today's five fields: "Needs setup" is the `tracker:*` status's only.
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_SYNC_STATUS, () =>
-    legacyStatus(trackerRates.getSyncStatus('shikimori'))
-  )
-
-  ipcMain.handle(CHANNELS.SHIKIMORI_TRIGGER_SYNC, () => {
-    trackerRates.triggerSync('shikimori')
-  })
-
-  // Offline (#568) the activity comes from the sync service's snapshot, whatever
-  // its age, before anything that could reach the network; with none, an empty
-  // stale shape. Online a failed fetch falls back to the snapshot the same way.
-  // The body is shared with `tracker:get-friends-activity` (#712).
-  ipcMain.handle(
-    CHANNELS.SHIKIMORI_GET_FRIENDS_ACTIVITY,
-    (): Promise<ShikiSnapshotResult<ShikiFriendActivityEntry[]>> => friends.shikimoriActivity()
-  )
-
-  // The body is shared with `tracker:get-calendar`'s Shikimori branch (#709);
-  // this alias keeps its key and behaviour until v7.0 (#717).
-  const getShikimoriCalendar = createShikimoriCalendar({
-    store,
-    sync,
-    lookupByMalIds,
-    isOffline: () => offlineService?.isOffline() ?? false
-  })
-
-  ipcMain.handle(
-    CHANNELS.SHIKIMORI_GET_CALENDAR,
-    (_event, force = false): Promise<ShikiSnapshotResult<CalendarEntry[]>> =>
-      getShikimoriCalendar(force)
-  )
-
-  // The body is shared with `tracker:get-related`'s Shikimori branch (#710);
-  // this alias keeps its key and behaviour (statuses from `shikimoriUserRates`)
-  // until v7.0 (#717).
-  const getShikimoriRelated = createShikimoriChronology({ store, lookupByMalIds })
-
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_RELATED, (_event, malId: number) =>
-    getShikimoriRelated(malId)
-  )
-
   // The rate funnels, for a caller that writes with `stamp: false` and supplies
   // its own clocks (the Shared Library merge, #584).
   return { sendRate: primary.sendRate, queueRate: primary.queueRate }
-}
-
-function legacyStatus(status: TrackerStatus): ShikiSyncStatus {
-  const { state, queueLength, lastSyncAt, lastSyncError, sessionExpired } = status
-  return { state, queueLength, lastSyncAt, lastSyncError, sessionExpired }
 }

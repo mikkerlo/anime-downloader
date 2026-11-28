@@ -119,7 +119,7 @@ export interface AppDeps {
   trackers: TrackerFanOut
   /**
    * The reads and writes behind the `tracker:*` rate, status and queue channels
-   * (#694), shared with their `shikimori:*` aliases.
+   * (#694).
    */
   trackerRates: TrackerRates
   /**
@@ -160,9 +160,8 @@ export interface AppDeps {
   /** MyAnimeList's chronology walk and its 1-hour cache, `tracker:get-related`'s MAL branch (#710). */
   malRelated?: MalRelated
   /**
-   * The merged Friends reads (#712), behind `tracker:get-friends*` and their
-   * `shikimori:*` aliases. Without it the `tracker:*` reads have no sources
-   * and the aliases build a Shikimori-only one.
+   * The merged Friends reads (#712), behind `tracker:get-friends*`. Without it
+   * the `tracker:*` reads have no sources.
    */
   trackerFriends?: TrackerFriends
   /**
@@ -188,8 +187,8 @@ export interface AppDeps {
   runAutoDownloadTick: (reason: AutoDlReason) => Promise<AutoDlTickResult>
   /**
    * Fan-out broadcaster to every renderer window: `index.ts`'s `broadcastToAll`
-   * through the Shikimori bridge (#694), which double-emits the four Shikimori
-   * rate, queue and status broadcasts as `tracker:*`.
+   * through the Shikimori bridge (#694), which shapes Shikimori's raw payloads
+   * on the four `tracker:*` rate, queue and status channels.
    */
   broadcast: (channel: string, ...args: unknown[]) => void
   /**

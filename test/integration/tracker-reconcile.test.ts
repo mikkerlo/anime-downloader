@@ -502,8 +502,12 @@ describe('the real AniList provider', () => {
     ...over
   })
 
-  async function anilistRig(entries: WorldEntry[], repeatShift?: number) {
-    world = createAniListWorld({ entries })
+  async function anilistRig(
+    entries: WorldEntry[],
+    repeatShift?: number,
+    worldOpts: Pick<Parameters<typeof createAniListWorld>[0] & {}, 'statusRules' | 'episodes'> = {}
+  ) {
+    world = createAniListWorld({ entries, ...worldOpts })
     const t = await createTestAniList({
       user: { ...ALICE, scoreFormat: 'POINT_100' },
       seed: shikimoriSeed(),
@@ -571,6 +575,68 @@ describe('the real AniList provider', () => {
       expect((await r.reconcile.start('anilist')).rows).toEqual([])
     }
   )
+
+  // BAKI on 2026-11-28 (#764, #765): AniList COMPLETED/12, Shikimori
+  // rewatching/12, "Shikimori wins" queues a status-only winner.
+  const baki = async (
+    statusRules: NonNullable<Parameters<typeof anilistRig>[2]>['statusRules']
+  ) => {
+    const r = await anilistRig(
+      [entry({ status: 'COMPLETED', progress: 12, repeat: 0, score: 0 })],
+      undefined,
+      { statusRules, episodes: { 101: 26 } }
+    )
+    shikimoriHas(r.t.store, [TITLE, rv({ status: 'rewatching', episodes: 12 })])
+    const state = await r.reconcile.start('anilist')
+    expect(state.rows.map((x) => [x.malId, x.category, x.fields])).toEqual([
+      [TITLE, 'differs', ['status']]
+    ])
+    // The review's own list read; a re-read after the apply would add one.
+    const listReads = r.world.server.of('MediaListCollection').length
+    r.reconcile.apply('anilist', [decisionFor(state, TITLE, 'primary')])
+    await vi.waitFor(() => {
+      const t = r.reconcile.get('anilist')!.targets.find((x) => x.trackerId === 'anilist')!
+      expect(t.sent + t.failed).toBe(1)
+    })
+    await vi.waitFor(() => expect(r.t.store.get(ANILIST_KEYS.updateQueue)).toEqual([]))
+    return { ...r, listReads }
+  }
+
+  it('the BAKI replay: Shikimori wins a status-only rewatching, AniList keeps 12, and a re-review is clean (#765)', async () => {
+    const r = await baki(true)
+    expect(r.world.entries.get(101)).toMatchObject({ status: 'REPEATING', progress: 12, repeat: 0 })
+    expect(r.reconcile.get('anilist')!.targets).toEqual([
+      expect.objectContaining({ trackerId: 'anilist', sent: 1, failed: 0 })
+    ])
+    r.reconcile.cancel('anilist')
+    expect((await r.reconcile.start('anilist')).rows).toEqual([])
+  })
+
+  it('the BAKI replay with a rewrite the correction can’t undo: 0 of 1 sent, 1 failed, and the row comes back with the error (#765)', async () => {
+    const r = await baki({ overrideExplicit: true, refuseCorrection: true })
+    expect(r.world.entries.get(101)).toMatchObject({ status: 'REPEATING', progress: 0 })
+    const state = r.reconcile.get('anilist')!
+    expect(state.targets).toEqual([
+      expect.objectContaining({ trackerId: 'anilist', sent: 0, failed: 1, total: 1 })
+    ])
+    expect(state.rows).toEqual([
+      expect.objectContaining({
+        malId: TITLE,
+        category: 'differs',
+        fields: ['episodes'],
+        returned: true,
+        error: 'AniList changed episodes from 12 to 0 after the write'
+      })
+    ])
+    expect(r.anilist.getSyncStatus().lastSyncError).toBe(
+      'AniList changed episodes from 12 to 0 after the write'
+    )
+    // The cache already holds the returned entry, so the row needs no list
+    // re-read: not after the page settles, and not on a resumed review.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    await r.reconcile.start('anilist')
+    expect(r.world.server.of('MediaListCollection')).toHaveLength(r.listReads)
+  })
 
   it('remove: DeleteMediaListEntry takes the list-entry id at reconcile; a 404 counts as success and clears the cache', async () => {
     const r = await anilistRig([entry({ id: 4242, status: 'DROPPED', repeat: 0 })])

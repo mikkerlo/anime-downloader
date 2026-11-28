@@ -249,6 +249,18 @@ describe('the sheet', () => {
     expect(rowEl(w, 'mal:1').find('.value.diff').text()).toBe('6 ep')
     expect(applyButton(w).text()).toBe('Apply (0 writes)')
   })
+
+  it('a winner AniList rewrote comes back with the drain’s message (#765)', async () => {
+    const w = await open()
+    const error = 'AniList changed episodes from 12 to 0 after the write'
+    state = stateOf({
+      rows: [row(1, 'differs', { returned: true, error }), ...ROWS.slice(1)]
+    })
+    progress!({ trackerId: 'anilist', phase: 'apply', done: 0, total: 1, etaMs: null })
+    await flushPromises()
+    expect(rowEl(w, 'mal:1').find('[data-testid="reconcile-row-error"]').text()).toBe(error)
+    expect(rowEl(w, 'mal:1').find('[data-testid="reconcile-returned"]').exists()).toBe(true)
+  })
 })
 
 describe('progress', () => {

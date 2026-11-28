@@ -698,7 +698,7 @@ syncRunner = createSyncRunner({
       sync: anilistSync as unknown as TrackerSyncService<unknown, unknown>,
       provider: anilistProvider
     },
-    { sync: mal.sync as TrackerSyncService<unknown, unknown>, provider: mal.provider as never }
+    { sync: mal.sync as TrackerSyncService<unknown, unknown>, provider: mal.provider }
   ],
   isOffline,
   onOnline: (listener) => {

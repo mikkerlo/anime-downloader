@@ -176,9 +176,15 @@ export const FOLLOWING = `query Following($userId: Int!, $page: Int) {
   }
 }`
 
-export const FRIENDS_ACTIVITY = `query FriendsActivity($page: Int) {
+/**
+ * `userId_not` (#756) asks AniList to leave out the viewer's own rows, which
+ * `isFollowing: true` alone still returns. Live AniList honours it next to
+ * `isFollowing` (`docs/trackers.md` § Verify tasks settled, 2026-11-28).
+ */
+export const FRIENDS_ACTIVITY = `query FriendsActivity($page: Int, $userId: Int) {
   Page(page: $page, perPage: ${PAGE_SIZE}) {
-    activities(isFollowing: true, type_in: [ANIME_LIST], sort: ID_DESC) {
+    pageInfo { hasNextPage }
+    activities(isFollowing: true, type_in: [ANIME_LIST], userId_not: $userId, sort: ID_DESC) {
       ... on ListActivity {
         id
         status

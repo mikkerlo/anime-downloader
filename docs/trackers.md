@@ -1522,8 +1522,9 @@ a title not on AniList throws; a mark-watched for one is null.
     id map, `score(format: POINT_100)`; a title the map knows isn't on AniList
     is `[]` with no request. No adult filter: the user is on that title.
   - **`getFriendsActivity(session)`**: **one page of 50** of
-    `Page.activities(isFollowing: true, type_in: [ANIME_LIST])`, adult media
-    dropped unless `displayAdultContent`. Each page logs its row count and how
+    `Page.activities(isFollowing: true, type_in: [ANIME_LIST], userId_not:
+    $userId)` with the session's user id, adult media dropped unless
+    `displayAdultContent`. `userId_not` is an open Verify (below). Each page logs its row count and how
     many of those rows were the viewer's (`[anilist] activity: page n, …`).
   - `isFollowing: true` also answers the viewer's own rows (seen on a real
     account with no follows), so both reads drop rows whose `user.id` is the
@@ -1613,6 +1614,13 @@ conservative default named in each:
   argument anywhere; if the probe finds a filter, the disabling argument goes
   into `ID_MAP_LOOKUP`, and the calendar query sends the token when one is
   present, with one token-less retry after a 401 (#709).
+- **Whether `Page.activities` takes `userId_not` next to `isFollowing: true`**
+  (#756). The schema lists the argument; live AniList may honour it (no viewer
+  rows on the page), ignore it (the viewer's rows still come back), or reject
+  it with a validation 400, which would fail the whole AniList feed. The
+  `[anilist] activity: page n, …` log line tells the three apart. Default:
+  `FRIENDS_ACTIVITY` passes it, and the client-side viewer filter stays. If the
+  check finds it ignored or rejected, the argument is dropped.
 
 ### Verify tasks settled
 

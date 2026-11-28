@@ -543,10 +543,23 @@ describe('capabilities', () => {
     // `progress` is a string, a range kept as given.
     expect(out[1].progress).toBe('1 - 3')
     expect(s.calls).toHaveLength(1)
-    expect(s.calls[0].variables).toEqual({ page: 1 })
+    expect(s.calls[0].variables).toEqual({ page: 1, userId: ALICE.id })
     expect(s.calls[0].query).toContain('activities(isFollowing: true, type_in: [ANIME_LIST]')
     expect(s.calls[0].query).toContain('perPage: 50')
     expect(s.calls[0].token).toBe('tok-alice')
+  })
+
+  // #756's Verify decides whether this argument stays: if live AniList rejects
+  // or ignores `userId_not`, the argument and this test go.
+  it('the request excludes the viewer server-side', async () => {
+    const s = serve(() => ({ body: anilistFixture('activities') }))
+    const { provider } = await createTestAniList()
+    await provider.getFriendsActivity(SESSION)
+    const call = s.of('FriendsActivity')[0]
+    expect(call.variables).toEqual({ page: 1, userId: ALICE.id })
+    expect(call.query).toContain('query FriendsActivity($page: Int, $userId: Int)')
+    expect(call.query).toContain('type_in: [ANIME_LIST], userId_not: $userId')
+    expect(variableTypeError(call.query)).toBeNull()
   })
 
   it('getFriendsActivity logs each page’s row count and how many were the viewer’s', async () => {

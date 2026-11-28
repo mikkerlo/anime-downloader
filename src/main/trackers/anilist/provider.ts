@@ -1087,7 +1087,11 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
             } | null)[]
           | null
       }
-    }>(Q.FRIENDS_ACTIVITY, { page: 1 }, { priority: 'interactive', token: session.token })
+    }>(
+      Q.FRIENDS_ACTIVITY,
+      { page: 1, userId: session.userId },
+      { priority: 'interactive', token: session.token }
+    )
     const rows = data?.Page?.activities ?? []
     const viewerRows = rows.filter((a) => a && !notViewer(session, a)).length
     log.log(`[anilist] activity: page 1, ${rows.length} rows, ${viewerRows} the viewer's`)

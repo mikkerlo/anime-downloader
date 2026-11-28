@@ -1403,57 +1403,62 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
     const rates = await pending.load(owner)
     const fields = rates[String(e.malId)]
     let changed = false
-    if (e.outcome === 'dropped') {
-      const scope = (Object.keys(e.provenance ?? {}) as SyncRateField[]).filter((f) => fields?.[f])
-      const held: SyncRateField[] = []
-      for (const f of scope) {
-        const p = fields![f]!
-        p.drops = (p.drops ?? 0) + 1
-        changed = true
-        if (p.drops >= DROPS_TO_CONFLICT) held.push(f)
-      }
-      if (held.length > 0) {
-        const id = animeIdOfMal(side, e.ownerId, e.malId)
-        const records = await conflictStore.read(owner.provider)
-        const r = reconcileLeg(
-          records,
-          {
-            ownerScope: scopeOf(owner),
-            party: side.id,
-            inScope: () => false,
-            conflicts: held.map((f) => ({
-              animeId: id ?? `mal:${e.malId}`,
-              fieldPath: `rate.${f}` as SyncConflictFieldPath,
-              reason: side.rejectedReason,
-              local: fields![f]!.value,
-              party: serverValueOf(side, e.ownerId, e.malId, f, fields![f]!),
-              base: null
-            })),
-            runId: `settle-${e.malId}`
-          },
-          makeId
-        )
-        await conflictStore.write(owner.provider, r.records)
-        await syncLog.append(
-          side.id === 'shikimori'
-            ? {
-                kind: 'shikimori-rejected',
-                at: now(),
-                malId: e.malId,
-                fields: held,
-                error: e.error ?? ''
-              }
-            : {
-                kind: 'tracker-rejected',
-                tracker: side.id,
-                at: now(),
-                malId: e.malId,
-                fields: held,
-                error: e.error ?? ''
-              }
-        )
-      }
-    } else if (side.id === 'shikimori' ? e.rate : true) {
+    // A dropped item counts a drop on each merge field it carried. A merge
+    // field the server rewrote after the write (#765) stays pending and counts
+    // one too, so a rewrite that repeats on every merge ends as a conflict.
+    const counted =
+      e.outcome === 'dropped'
+        ? (Object.keys(e.provenance ?? {}) as SyncRateField[])
+        : (e.adjustedByServer ?? []).map((a) => a.field).filter((f) => e.provenance?.[f])
+    const held: SyncRateField[] = []
+    for (const f of counted.filter((f) => fields?.[f])) {
+      const p = fields![f]!
+      p.drops = (p.drops ?? 0) + 1
+      changed = true
+      if (p.drops >= DROPS_TO_CONFLICT) held.push(f)
+    }
+    if (held.length > 0) {
+      const id = animeIdOfMal(side, e.ownerId, e.malId)
+      const records = await conflictStore.read(owner.provider)
+      const r = reconcileLeg(
+        records,
+        {
+          ownerScope: scopeOf(owner),
+          party: side.id,
+          inScope: () => false,
+          conflicts: held.map((f) => ({
+            animeId: id ?? `mal:${e.malId}`,
+            fieldPath: `rate.${f}` as SyncConflictFieldPath,
+            reason: side.rejectedReason,
+            local: fields![f]!.value,
+            party: serverValueOf(side, e.ownerId, e.malId, f, fields![f]!),
+            base: null
+          })),
+          runId: `settle-${e.malId}`
+        },
+        makeId
+      )
+      await conflictStore.write(owner.provider, r.records)
+      await syncLog.append(
+        side.id === 'shikimori'
+          ? {
+              kind: 'shikimori-rejected',
+              at: now(),
+              malId: e.malId,
+              fields: held,
+              error: e.error ?? ''
+            }
+          : {
+              kind: 'tracker-rejected',
+              tracker: side.id,
+              at: now(),
+              malId: e.malId,
+              fields: held,
+              error: e.error ?? ''
+            }
+      )
+    }
+    if (e.outcome !== 'dropped' && (side.id === 'shikimori' ? e.rate : true)) {
       // Shikimori's settled rate; another tracker's `after` on the fields it applied.
       const values =
         side.id === 'shikimori'

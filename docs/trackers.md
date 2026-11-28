@@ -37,8 +37,8 @@ unknown>`. `TSession` is the provider's session, `TNative` its list row, and
   never re-reads its credentials or its user inside a data member. That is what
   keeps an in-flight item on the old account after an account switch (#588): if
   a member re-read the store, a switch mid-drain would send A's item with B's
-  token. The drain reads the owner once (`services/trackers/sync.ts:475`) and
-  takes its session once (`services/trackers/sync.ts:486`), and keeps both for
+  token. The drain reads the owner once (`services/trackers/sync.ts:489`) and
+  takes its session once (`services/trackers/sync.ts:500`), and keeps both for
   the run.
 - **Capabilities** are optional members, and `TrackerCapabilities` says which a
   provider has: `getAiringInfo`, `getCalendar`, `getRelated`,
@@ -148,23 +148,23 @@ an API error as a network error.
 ### What each class implies
 
 The drain ([the sync service](#the-sync-service), #691) implements this table,
-reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:607-608`):
+reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:667-668`):
 
 | Class | The drain | The queue entry | Also |
 |---|---|---|---|
 | `network` | aborts | kept | |
-| `auth` | aborts | kept | on an `auth()` failure: stop the timer when the session is gone (Shikimori: `instanceof ShikiAuthError`, `services/trackers/sync.ts:507`); after an account switch, the failure belongs to the previous account and is ignored, and the drain re-kicks (`services/trackers/sync.ts:491-494`) |
+| `auth` | aborts | kept | on an `auth()` failure: stop the timer when the session is gone (Shikimori: `instanceof ShikiAuthError`, `services/trackers/sync.ts:521`); after an account switch, the failure belongs to the previous account and is ignored, and the drain re-kicks (`services/trackers/sync.ts:505-508`) |
 | `rate-limit` | aborts | kept | |
 | `server` | continues with the next item | kept; dropped once that item has seen 24 h of server errors | |
 | `item` | continues with the next item | dropped immediately | |
 | `config` | aborts | kept | sets the tracker's "Needs setup" state |
 
 - For Shikimori this is the 6.x drain, decision for decision. `network`, `auth`
-  (401/403) and `rate-limit` (429) abort (`services/trackers/sync.ts:612-627`).
+  (401/403) and `rate-limit` (429) abort (`services/trackers/sync.ts:672-687`).
   A 5xx keeps the item and moves on until `recordConsumedServerError`
-  (`services/trackers/sync.ts:335-359`) reports that item's 24 h window has
-  expired, and then drops it (`services/trackers/sync.ts:629-647`). Anything
-  else drops (`services/trackers/sync.ts:649-651`). Shikimori never produces
+  (`services/trackers/sync.ts:349-373`) reports that item's 24 h window has
+  expired, and then drops it (`services/trackers/sync.ts:689-707`). Anything
+  else drops (`services/trackers/sync.ts:709-711`). Shikimori never produces
   `config`.
 - `item` is the only class that drops on the first error; `server` drops only
   after the 24 h window.
@@ -173,19 +173,19 @@ reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:607-608`):
   `<Tracker> rate limit — will retry`, a kept `server` item writes `<Tracker>
   server error — will retry`, and `network` writes nothing.
 - **The `auth()` failure path** (the token step,
-  `services/trackers/sync.ts:487-509`). A failure there has no item, so whatever
+  `services/trackers/sync.ts:501-523`). A failure there has no item, so whatever
   its class it aborts the run and leaves the queue untouched. In order:
   1. The account-switch check runs first, for every class: if the owner changed
      since the drain started, the error is dropped silently, with no
      `lastSyncError` and no timer change, and the drain re-kicks
-     (`services/trackers/sync.ts:491-494`).
+     (`services/trackers/sync.ts:505-508`).
   2. Otherwise `lastSyncError` is set only for a failure that is not
-     `network`-class (`services/trackers/sync.ts:497-500`).
-  3. A `config`-class failure sets "Needs setup" (`services/trackers/sync.ts:502`),
+     `network`-class (`services/trackers/sync.ts:511-514`).
+  3. A `config`-class failure sets "Needs setup" (`services/trackers/sync.ts:516`),
      so MyAnimeList's `invalid_client` on refresh parks the queue instead of
      refreshing again on every tick.
   4. The timer stops only when the session is gone (the provider's
-     `isSessionGone`, `services/trackers/sync.ts:507`). For Shikimori that is
+     `isSessionGone`, `services/trackers/sync.ts:521`). For Shikimori that is
      `instanceof ShikiAuthError`, which is narrower than the `auth` class: a
      plain `ShikiApiError(403)` from the refresh endpoint classifies as `auth`
      but leaves the timer running, as in 6.x.
@@ -198,7 +198,7 @@ Each classifier lives beside its adapter, not in `errors.ts`: it needs
 
 - **Shikimori** (`src/main/trackers/shikimori.errors.ts`) mirrors the 6.x
   drain's branches in their order, which the generic drain now applies through
-  the class (`services/trackers/sync.ts:605-653`); the first matching row wins,
+  the class (`services/trackers/sync.ts:665-713`); the first matching row wins,
   and it never returns `config`:
   1. `network`: `isNetworkError`, which is false for any `ShikiApiError`, even
      one whose `cause` carries a network code.
@@ -565,7 +565,9 @@ the current primary. The diff engine is pure,
 - **Progress and the ETA.** `tracker:reconcile-progress` reports the read phase
   and each target's apply phase ("N of M sent"). Only a target whose limiter
   exposes a rate gets an ETA: AniList's remaining items × 2 requests ÷ its
-  current limit. Shikimori and MAL targets report `etaMs: null`.
+  current limit. Shikimori and MAL targets report `etaMs: null`. A winner
+  AniList rewrites gets a corrective write (#765), so a finished rewatch
+  costs 3 requests and the ETA undercounts it.
 - **Failure isolation.** A target's paused drain (rate limit, session expired,
   "Needs setup", offline) pauses only that target's pages; the review state
   names the reason per target, and the other target's winners still drain.
@@ -577,6 +579,10 @@ the current primary. The diff engine is pure,
   showed, and the next page or start re-reads the list again. A re-read that
   finds the pair equal (the server holds the winner's value after all) ends
   the row, and it counts as sent. A new decision for the row retries it.
+  A winner the server rewrote after the write (#765, the drain's
+  `adjustedByServer`) counts as not sent the same way and returns with the
+  drain's error, whatever its outcome; the cache already holds the returned
+  entry, so no list re-read is needed for its row.
 - **Remove** is a direct `deleteEntry` on the reviewed tracker, at the
   `reconcile` class, made only while online and never on Shikimori or into a
   queue. A 404 is success (both providers say so), and success drops the
@@ -1687,17 +1693,34 @@ The primary branch is `services/trackers/anilist-primary.ts`.
   reaches the drain's `console.warn` as the error's `cause`.
 - **`upsertEntry`** sends `SaveMediaListEntry(mediaId, …)` with only the
   changed fields: `status`, `progress` for `episodes`, `scoreRaw = appScore ×
-  10` for `score` (never `score`), and `repeat` for `rewatches`. With nothing
-  changed it writes nothing and reads the entry back. It returns the entry with
-  `getEntry`'s selection, which the drain adopts: the stored POINT_100 score
-  and the list-entry `id` (the `remoteId` T10's `deleteEntry` needs).
+  10` for `score` (never `score`), and `repeat` for `rewatches`. A status
+  write also sends `progress` and `repeat` (#765), never `scoreRaw`: AniList
+  rewrites both on a status change it gets without them, and a status-only
+  `REPEATING` reset progress to 0 on the 2026-11-28 run. `REPEATING →
+  COMPLETED` overrides even explicit values (progress to the media's episode
+  count, `repeat + 1`), so when a status write's returned `progress` or
+  `repeat` differs from what was sent, `upsertEntry` sends one status-less
+  `SaveMediaListEntry` with just the fields that came back different, at the
+  same priority, and returns that write's entry. A status-less write keeps
+  what it sends. With nothing changed it writes nothing and reads the entry
+  back. It returns the entry with `getEntry`'s selection, which the drain
+  adopts: the stored POINT_100 score and the list-entry `id` (the `remoteId`
+  T10's `deleteEntry` needs). The provider's `readbackFields` are `episodes`
+  and `rewatches`: the drain compares them on that entry (see
+  `onItemSettled`).
+- **Known side effects, not avoidable from the API.** `REPEATING →
+  COMPLETED` posts a "rewatched" activity on the profile, and a write with
+  `status: COMPLETED` fills a null `completedAt`. The corrective write can
+  post a "watched episode N" activity of its own. The app doesn't read, send
+  or compare dates.
 - **`deleteEntry`** sends `DeleteMediaListEntry(id)` with the list-entry id; a
   404 means already gone and counts as success.
 - **The rewatch count** is translated on every read and write, so the cache,
   the mirrors and T10 all see the app's count-at-start (`nextWatchedRate`).
   `ANILIST_REPEAT_SHIFT` is the shift on a `REPEATING` entry: 0 (the identity)
-  until the verify task below decides it. Under a shift of 1, a status write
-  into or out of `rewatching` also sends `repeat`.
+  until the verify task below decides it. Every status write sends `repeat`
+  (#765), at any shift, so under a shift of 1 a write into or out of
+  `rewatching` moves the native count even when the app's doesn't change.
 
 ### Statuses, scores and lossy scales
 
@@ -1720,7 +1743,8 @@ every user change to an AniList primary is queued through the instance's
 `enqueue` (the append, the cache patch and the broadcasts in one step) and the
 drain sends it, where Shikimori's branch sends live. AniList allows 30 requests
 a minute, and a live send would spend two on every edit (the `MediaList` read
-and the write); the drain sends only the changed fields through the limiter.
+and the write); the drain sends only the changed fields through the limiter,
+and a status change also carries `progress` and `repeat` (#765).
 The entry is field-scoped (`fields`, no `via`): the fields that differ from
 AniList's projection. So the drain's drift check keeps a progress the server
 has moved past, and a mark-watched never lowers it. With no row, cached or
@@ -1882,7 +1906,20 @@ conservative default named in each:
   token"}` (settled below). Default: an `Invalid token` message is `auth`
   whatever its status.
 - **Whether `repeat` counts a rewatch at its start.** Default:
-  `ANILIST_REPEAT_SHIFT = 0`. The round-trip test runs both shifts.
+  `ANILIST_REPEAT_SHIFT = 0`. The round-trip test runs both shifts. Evidence
+  from 2026-11-28 (#764, one account): `REPEATING → COMPLETED` adds 1 to
+  `repeat` on AniList's side, even with an explicit `repeat` sent, which
+  reads as count-at-completion. Under shift 0 the corrective write (#765)
+  puts the app's count back, so AniList's count stays equal to the app's.
+- **Whether explicit `progress`/`repeat` hold against AniList's status
+  rules** (#765). Live on 2026-11-28 (one account): they hold for `→
+  REPEATING`, and are overridden for `REPEATING → COMPLETED`. The corrective
+  write covers the second; a BAKI-shaped re-run on #764 confirms whether it
+  fires in practice.
+- **Whether MyAnimeList or Shikimori apply status rules on their side**
+  (#765). No evidence either way. MyAnimeList's form doesn't send
+  `num_watched_episodes` with a status change; Shikimori always gets all four
+  fields. Neither declares `readbackFields`, so their drains don't compare.
 - **Whether `Page.media` filters adult titles implicitly** for a viewer with
   `displayAdultContent: false` and unauthenticated. Default: no `isAdult`
   argument anywhere; if the probe finds a filter, the disabling argument goes
@@ -2453,11 +2490,11 @@ The drift check compares `episodes`, `status`, `score` and `rewatches` (`rewatch
 
 **Field-scoped merge entries (#584).** `QueuedShikimoriUpdate` has three optional fields: `fields` (the fields a Shared Library merge entry means to change), `resolvedFields` (S10 #585's explicit resolutions) and `origin: { kind: 'sync-merge', provenance: { [field]: { libraryId } | { resolution, libraryIds } } }`. On drift a scoped entry is decided per field: `after[f]` where the server still has `before[f]`, the server's value where it moved, and the server's value for every field outside `fields`, so a server change made between the merge's read and the drain is never overwritten. `resolvedFields` always write `after[f]`; every other field follows the scoped rule, or today's whole-rate policy for an unscoped (user) entry. `consolidateQueue` keeps the first `before`, unions `resolvedFields`, unions `fields` while every entry is scoped (one unscoped entry makes the item unscoped), and keeps provenance per field. Since #692 a later entry with no provenance for a field that changes that field's value clears its provenance on a via-free item, so a user edit over a merge value no longer counts toward the library's `drops`; an entry carrying `via` (written only once a second tracker is connected) forms its own item ([Consolidation and the drop match](#consolidation-and-the-drop-match)). `stripProvenance(entries, libraryId)` removes a forgotten library's fields from the live queue and the parked buckets. S0b parks and restores these entries verbatim.
 
-**`onItemSettled(listener) → unsubscribe`** (multi-listener) reports every consumed item: `{ ownerId, malId, consumedQueuedAts, outcome: 'applied' | 'created' | 'partial' | 'server-won' | 'dropped', rate, fieldsApplied, fieldsKeptByServer, after, provenance?, error? }`. A scoped entry's fields are its own; an unscoped one's are all four. `dropped` is a 4xx (or a 5xx past its window). **`drainNow()`** waits for a drain in flight, then drains once; the merge's Shikimori leg runs after it. **`withQueueLock(fn)`** waits for a drain in flight and keeps a new one from starting until `fn` settles (a drain asked for meanwhile runs right after); Forget strips the queues under it.
+**`onItemSettled(listener) → unsubscribe`** (multi-listener) reports every consumed item: `{ ownerId, malId, consumedQueuedAts, outcome: 'applied' | 'created' | 'partial' | 'server-won' | 'dropped', rate, fieldsApplied, fieldsKeptByServer, after, provenance?, via?, error?, adjustedByServer? }`. A scoped entry's fields are its own; an unscoped one's are all four. `dropped` is a 4xx (or a 5xx past its window). **A server rewrite (#765):** for a provider with `readbackFields` (AniList's `episodes` and `rewatches`), the drain compares the entry the write returned with what it sent (on a create, only the fields the create sent). Each field that came back different is in `adjustedByServer` as `{ field, sent, got }`, `error` names them (`AniList changed episodes from 12 to 0 after the write`), and a moved intended field is in `fieldsKeptByServer`, never `fieldsApplied`. The outcome follows the usual rule over what is left, so **`applied` + `error` + `adjustedByServer` is a valid combination**: the intended fields held and an unintended one moved (BAKI: `status` applied, `episodes` moved). A consumer must not read `applied` as clean. The item is still consumed (a retry would get the same rewrite), the cache takes the returned entry, `lastSyncError` gets the first such message and keeps it through the end-of-drain clear (the drain still sets `lastSyncAt`), and the next drain with no rewrite clears it. The reconcile review counts such a winner as not sent and returns its row with the error; the Shared Library leg counts a drop on each moved field that's in `provenance`, so a rewrite that repeats ends as a conflict. **`drainNow()`** waits for a drain in flight, then drains once; the merge's Shikimori leg runs after it. **`withQueueLock(fn)`** waits for a drain in flight and keeps a new one from starting until `fn` settles (a drain asked for meanwhile runs right after); Forget strips the queues under it.
 
 An in-memory mutex (`syncInProgress`) prevents overlapping drains. Items are processed sequentially, and `tracker:rate-updated` is broadcast on both "applied" and "reconciled to server" paths so the UI stays consistent regardless of which branch fired. [Shikimori › The drain](./shikimori.md#the-drain) has Shikimori's pacing and its error classes.
 
-A 5xx is often specific to one item, so unlike a 429 it does not stop the drain: one item that keeps answering 500 must not block every item behind it. The 5xx clock lives on the item's **newest** consumed entry (largest `queuedAt`), so a fresh edit to an item that is already failing starts a full window of its own. On each 5xx, `firstServerErrorAt` is set to now when the entry has no clock yet, or when more than 1 h has passed since `lastServerErrorAt` (the app was closed, offline or signed out); otherwise the item expires once `now - firstServerErrorAt >= 24 h`. `lastServerErrorAt` is then set to now. So only a continuous run of failed attempts, at the 60 s tick, can expire an edit, and a gap can only extend how long it is kept. The stamp is written where `dropConsumedEntries` would remove the entry: the live queue while the drain's owner is current, that owner's parked bucket otherwise. The clock persists with the entry, survives park and restore, and goes away with it when the item later succeeds or reconciles. A retry after a write that landed but answered 5xx is safe because the drift check sees the committed value and reconciles instead of writing again. A drain in which any item was kept on a 5xx leaves `lastSyncAt` alone and keeps the retry message, as the 401/403/429 stops do; an expiry drop on its own does not.
+A 5xx is often specific to one item, so unlike a 429 it does not stop the drain: one item that keeps answering 500 must not block every item behind it. The 5xx clock lives on the item's **newest** consumed entry (largest `queuedAt`), so a fresh edit to an item that is already failing starts a full window of its own. On each 5xx, `firstServerErrorAt` is set to now when the entry has no clock yet, or when more than 1 h has passed since `lastServerErrorAt` (the app was closed, offline or signed out); otherwise the item expires once `now - firstServerErrorAt >= 24 h`. `lastServerErrorAt` is then set to now. So only a continuous run of failed attempts, at the 60 s tick, can expire an edit, and a gap can only extend how long it is kept. The stamp is written where `dropConsumedEntries` would remove the entry: the live queue while the drain's owner is current, that owner's parked bucket otherwise. The clock persists with the entry, survives park and restore, and goes away with it when the item later succeeds or reconciles. A retry after a write that landed but answered 5xx is safe because the drift check sees the committed value and reconciles instead of writing again. A drain in which any item was kept on a 5xx leaves `lastSyncAt` alone and keeps the retry message, as the 401/403/429 stops do; an expiry drop on its own does not. A server rewrite (#765) sets `lastSyncAt` and keeps its message.
 
 ### Offline snapshots (#568)
 

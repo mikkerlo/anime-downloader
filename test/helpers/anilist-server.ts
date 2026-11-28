@@ -11,6 +11,22 @@
 //   score format's step) and `DeleteMediaListEntry`, with per-operation error
 //   injection. The drain tests use it.
 //
+// The world's opt-in `statusRules` (#765) are modelled from the 2026-11-28
+// live observation (#764), one account, one run. A `SaveMediaListEntry` with
+// `status` changes other fields on AniList's side:
+//
+// - entering `REPEATING` with no `progress` in the save sets progress 0. With
+//   `overrideExplicit` it does so even when `progress` is sent: the unobserved
+//   branch, kept to exercise the corrective write. Live, an explicit
+//   `progress` held;
+// - `REPEATING → COMPLETED` sets progress to the media's episode count and
+//   `repeat + 1`, whatever the save sends, and posts a "rewatched" activity;
+// - `status: COMPLETED` fills a null `completedAt`.
+//
+// A save without `status` keeps exactly what it sends. With `refuseCorrection`
+// (also unobserved) it keeps neither `progress` nor `repeat`, so a corrective
+// write fails and the drain's error path runs.
+//
 // Every reply carries `X-RateLimit-Limit: 60000` unless it sets its own, so
 // the limiter's spacing is 1 ms and real-timer tests aren't paced at 2 s.
 // A document that passes a nullable variable (or nothing) where the schema
@@ -160,7 +176,18 @@ export interface WorldEntry {
   progress: number
   repeat: number
   updatedAt: number
+  /** Filled by `statusRules`; never selected, as the app never selects it. */
+  completedAt?: { year: number; month: number; day: number } | null
 }
+
+/** A profile activity `statusRules` posts. */
+export interface WorldActivity {
+  mediaId: number
+  kind: 'rewatched'
+}
+
+/** AniList's side effects of a status write (#765): see the header. */
+export type WorldStatusRules = boolean | { overrideExplicit?: boolean; refuseCorrection?: boolean }
 
 export interface AniListWorld {
   server: AniListServer
@@ -173,7 +200,12 @@ export interface AniListWorld {
   inject(operation: string, ...replies: AniListReply[]): void
   /** `SaveMediaListEntry` variables, in order. */
   saves(): Record<string, unknown>[]
+  /** What `statusRules` posted to the profile, in order. */
+  activities: WorldActivity[]
 }
+
+/** The date `statusRules` fills `completedAt` with (the observation's). */
+export const WORLD_COMPLETED_AT = { year: 2026, month: 11, day: 28 }
 
 const rateOf = (e: WorldEntry) => ({
   id: e.id,
@@ -206,6 +238,10 @@ export function createAniListWorld(
      * undefined falls through to the world.
      */
     route?: (call: AniListCall) => AniListReply | Promise<AniListReply> | undefined
+    /** AniList's side effects of a status write (#765), off by default. */
+    statusRules?: WorldStatusRules
+    /** Each media's episode count, by AniList id: 12 when not given. */
+    episodes?: Record<number, number>
   } = {}
 ): AniListWorld {
   const entries = new Map<number, WorldEntry>()
@@ -225,8 +261,16 @@ export function createAniListWorld(
     inject(operation, ...replies) {
       injected.set(operation, [...(injected.get(operation) ?? []), ...replies])
     },
-    saves: () => world.server.of('SaveMediaListEntry').map((c) => c.variables)
+    saves: () => world.server.of('SaveMediaListEntry').map((c) => c.variables),
+    activities: []
   }
+  const episodesOf = (mediaId: number): number => opts.episodes?.[mediaId] ?? 12
+  const rules = opts.statusRules
+    ? {
+        overrideExplicit: opts.statusRules !== true && !!opts.statusRules.overrideExplicit,
+        refuseCorrection: opts.statusRules !== true && !!opts.statusRules.refuseCorrection
+      }
+    : null
 
   const malOf = (mediaId: number): number | null => {
     for (const [mal, ids] of media) if (ids.includes(mediaId)) return mal
@@ -251,7 +295,7 @@ export function createAniListWorld(
             ...(call.operation === 'IdMap'
               ? {}
               : {
-                  episodes: 12,
+                  episodes: episodesOf(id),
                   status: 'RELEASING',
                   nextAiringEpisode: { episode: 5 },
                   description: `About #${mal}`,
@@ -281,11 +325,26 @@ export function createAniListWorld(
             repeat: 0,
             updatedAt: 0
           } as WorldEntry)
+        const from = e.status
+        const fromRepeat = e.repeat
+        // `refuseCorrection`: a status-less save keeps neither progress nor repeat.
+        const takes = !(rules?.refuseCorrection && v.status === undefined)
         if (v.status !== undefined) e.status = v.status as string
-        if (v.progress !== undefined) e.progress = v.progress as number
+        if (v.progress !== undefined && takes) e.progress = v.progress as number
         if (v.scoreRaw !== undefined)
           e.score = anilistQuantize(v.scoreRaw as number, world.scoreFormat)
-        if (v.repeat !== undefined) e.repeat = v.repeat as number
+        if (v.repeat !== undefined && takes) e.repeat = v.repeat as number
+        if (rules && v.status !== undefined) {
+          if (e.status === 'REPEATING' && from !== 'REPEATING') {
+            if (v.progress === undefined || rules.overrideExplicit) e.progress = 0
+          }
+          if (e.status === 'COMPLETED' && from === 'REPEATING') {
+            e.progress = episodesOf(mediaId)
+            e.repeat = fromRepeat + 1
+            world.activities.push({ mediaId, kind: 'rewatched' })
+          }
+          if (e.status === 'COMPLETED' && !e.completedAt) e.completedAt = { ...WORLD_COMPLETED_AT }
+        }
         e.updatedAt = ++clock
         entries.set(mediaId, e)
         return { body: { data: { SaveMediaListEntry: rateOf(e) } } }
@@ -306,7 +365,7 @@ export function createAniListWorld(
             title: { romaji: `#${e.idMal}`, english: null },
             coverImage: { large: `https://s4.anilist.co/cover/${e.mediaId}.jpg` },
             format: 'TV',
-            episodes: 12,
+            episodes: episodesOf(e.mediaId),
             status: 'FINISHED',
             nextAiringEpisode: null
           }

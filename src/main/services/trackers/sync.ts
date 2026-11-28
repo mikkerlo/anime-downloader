@@ -66,6 +66,19 @@ export interface TrackerItemSettled<TRate> {
   /** The item's `via` (#692), when its entries carry one. */
   via?: QueueVia
   error?: string
+  /**
+   * The provider's `readbackFields` the server returned different from what
+   * was sent (#765), with `error` naming them. None is in `fieldsApplied`; the
+   * outcome can still be `applied` when none was intended.
+   */
+  adjustedByServer?: ServerAdjustment[]
+}
+
+/** One field the server rewrote after a write (#765): the value sent and the one returned. */
+export interface ServerAdjustment {
+  field: SyncRateField
+  sent: number | string
+  got: number | string
 }
 
 /** `fetchAndCacheRates`'s options: `keepQueued`, and what the list read takes (#708). */
@@ -242,6 +255,7 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
   const label = TRACKER_LABELS[trackerId]
   const log = `[${trackerId} sync]`
   const codec = provider.rateCache
+  const readback = provider.readbackFields ?? []
 
   let syncInProgress = false
   let syncTimer: NodeJS.Timeout | null = null
@@ -520,6 +534,27 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
     let aborted = false
     let ownerChanged = false
     let hadServerError = false
+    // The first server rewrite's message (#765): it outlives the drain's clear.
+    let readbackError: string | null = null
+
+    // The `readbackFields` among `checked` that `got` doesn't hold as sent.
+    const readBack = (
+      sent: RateFieldValues,
+      got: RateFieldValues,
+      checked: readonly SyncRateField[]
+    ): ServerAdjustment[] =>
+      checked
+        .filter((f) => got[f] !== sent[f])
+        .map((f) => ({ field: f, sent: sent[f], got: got[f] }))
+    const reportAdjusted = (malId: number, adjusted: ServerAdjustment[]): string | undefined => {
+      if (adjusted.length === 0) return undefined
+      const moved = adjusted.map((a) => `${a.field} from ${a.sent} to ${a.got}`).join(' and ')
+      const message = `${label} changed ${moved} after the write`
+      console.warn(`${log} the server rewrote item`, malId, 'after the write:', adjusted)
+      if (currentUserId() === ownerId) lastSyncError = message
+      readbackError ??= message
+      return message
+    }
 
     for (const item of work) {
       // A logout or account switch since the drain started: the rest of this
@@ -533,9 +568,13 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
         outcome: TrackerItemSettled<TRate>['outcome'],
         rate: TRate | null,
         sent: RateFieldValues | null,
-        error?: string
+        error?: string,
+        adjusted: ServerAdjustment[] = []
       ): void => {
-        const applied = sent ? intended.filter((f) => sent[f] === item.after[f]) : []
+        const moved = new Set(adjusted.map((a) => a.field))
+        const applied = sent
+          ? intended.filter((f) => sent[f] === item.after[f] && !moved.has(f))
+          : []
         settled.emit({
           ownerId,
           malId: item.malId,
@@ -547,7 +586,8 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
           after: { ...item.after },
           ...(item.origin ? { provenance: { ...item.origin.provenance } } : {}),
           ...(item.via ? { via: item.via } : {}),
-          ...(error !== undefined ? { error } : {})
+          ...(error !== undefined ? { error } : {}),
+          ...(adjusted.length > 0 ? { adjustedByServer: adjusted } : {})
         })
       }
       // A reconcile winner (#708) runs at the limiter's `reconcile` class, below
@@ -570,7 +610,20 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
           )
           reconcileCacheFromRate(ownerId, item.malId, created)
           dropConsumedEntries(ownerId, item.malId, item.consumedQueuedAts, item.via)
-          settle('created', created.native, item.after)
+          // Only what the create sent: the intended fields, and with a status
+          // the readback fields it carries.
+          const adjusted = readBack(
+            item.after,
+            created.values,
+            readback.filter((f) => intended.includes(f) || intended.includes('status'))
+          )
+          settle(
+            'created',
+            created.native,
+            item.after,
+            reportAdjusted(item.malId, adjusted),
+            adjusted
+          )
         } else {
           const now = current.values
           // `rewatches` is part of the drift check (#584): a rewatches-only drift is drift.
@@ -591,7 +644,12 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
           }
           reconcileCacheFromRate(ownerId, item.malId, rate)
           dropConsumedEntries(ownerId, item.malId, item.consumedQueuedAts, item.via)
-          const applied = intended.filter((f) => sent[f] === item.after[f])
+          // The entry the write returned, not only what was sent (#765): a
+          // field the server moved is its own, reported, and still consumed
+          // (a retry would get the same rewrite).
+          const adjusted = readBack(sent, rate.values, readback)
+          const moved = new Set(adjusted.map((a) => a.field))
+          const applied = intended.filter((f) => sent[f] === item.after[f] && !moved.has(f))
           settle(
             applied.length === intended.length
               ? 'applied'
@@ -599,7 +657,9 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
                 ? 'server-won'
                 : 'partial',
             rate.native,
-            sent
+            sent,
+            reportAdjusted(item.malId, adjusted),
+            adjusted
           )
         }
       } catch (err) {
@@ -659,10 +719,11 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
     if (currentUserId() !== ownerId) ownerChanged = true
     syncInProgress = false
     // An owner change is not a sync result, so it leaves the last one standing.
-    // A kept 5xx item is not synced, so it keeps its retry message.
+    // A kept 5xx item is not synced, so it keeps its retry message. A server
+    // rewrite (#765) is synced, consumed, and still the drain's error.
     if (!aborted && !ownerChanged && !hadServerError) {
       lastSyncAt = Date.now()
-      lastSyncError = null
+      lastSyncError = readbackError
     }
     adjustSyncTimer()
     broadcastSyncStatus()

@@ -8,7 +8,8 @@
 //   its presence check; every data member takes the session and never re-reads
 //   the credential or the user (#588).
 // - Reads are `score(format: POINT_100)`; writes send `scoreRaw`, and only the
-//   changed fields. The user's `scoreFormat` only gives the scale's precision.
+//   changed fields, except that a status write also carries `progress` and
+//   `repeat` (#765). The user's `scoreFormat` only gives the scale's precision.
 // - `native` is the `MediaList` row as read; the cache codec writes
 //   `anilistUserRates` from it, never from the normalized fields.
 
@@ -782,12 +783,15 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     const mediaId = await mediaIdFor(ref.malId, priority)
     const changed = new Set(changedFields)
     const vars: Record<string, unknown> = { mediaId }
-    if (changed.has('status')) vars.status = anilistStatusFromApp(values.status)
-    if (changed.has('episodes')) vars.progress = values.episodes
+    // A status write always carries `progress` and `repeat` (#765): AniList
+    // rewrites both on a status change it gets without them (a status-only
+    // `REPEATING` resets progress to 0). Never `scoreRaw`, which a lossy scale
+    // would rewrite.
+    const statusWrite = changed.has('status')
+    if (statusWrite) vars.status = anilistStatusFromApp(values.status)
+    if (statusWrite || changed.has('episodes')) vars.progress = values.episodes
     if (changed.has('score')) vars.scoreRaw = anilistRawFromAppScore(values.score)
-    // Under a non-zero shift a status write into or out of `rewatching` moves
-    // the native count even when the app's doesn't change.
-    if (changed.has('rewatches') || (shift !== 0 && changed.has('status'))) {
+    if (statusWrite || changed.has('rewatches')) {
       vars.repeat = nativeRepeat(values.rewatches, values.status, shift)
     }
     if (Object.keys(vars).length === 1) {
@@ -799,12 +803,24 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
       vars.scoreRaw = anilistRawFromAppScore(values.score)
       vars.repeat = nativeRepeat(values.rewatches, values.status, shift)
     }
-    const data = await client.request<{ SaveMediaListEntry: AniListRate }>(
-      Q.SAVE_MEDIA_LIST_ENTRY,
-      vars,
-      { priority, token: session.token }
-    )
-    return toEntry(ref.malId, data.SaveMediaListEntry)
+    const save = async (v: Record<string, unknown>): Promise<AniListRate> =>
+      (
+        await client.request<{ SaveMediaListEntry: AniListRate }>(Q.SAVE_MEDIA_LIST_ENTRY, v, {
+          priority,
+          token: session.token
+        })
+      ).SaveMediaListEntry
+    let rate = await save(vars)
+    // `REPEATING → COMPLETED` overrides even an explicit `progress`/`repeat`
+    // (the 2026-11-28 live check, #765): one status-less write puts back what
+    // came back different. A status-less write keeps exactly what it sends.
+    if (vars.status !== undefined) {
+      const fix: Record<string, unknown> = {}
+      if ((rate.progress ?? 0) !== vars.progress) fix.progress = vars.progress
+      if ((rate.repeat ?? 0) !== vars.repeat) fix.repeat = vars.repeat
+      if (Object.keys(fix).length > 0) rate = await save({ mediaId, ...fix })
+    }
+    return toEntry(ref.malId, rate)
   }
 
   async function deleteEntry(
@@ -1298,6 +1314,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     getFriendsActivity,
     prefetchDetails,
     requestPrefetch,
+    readbackFields: ['episodes', 'rewatches'],
     abortPrefetch: () => prefetchController?.abort(),
     markRatesFetched: () => void (ratesFetched = now()),
     ratesFetchedAt: () => ratesFetched,

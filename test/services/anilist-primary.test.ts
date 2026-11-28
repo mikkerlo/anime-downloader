@@ -122,6 +122,20 @@ describe('AniList as the primary', () => {
     expect(queue(r.t)).toEqual([])
   })
 
+  it('a status-only set queues ["status"] and drains with progress and repeat, never scoreRaw (#765)', async () => {
+    const r = await primaryRig()
+    await r.sync.refreshRates({ keepQueued: false })
+    await r.fan.applyChange(
+      1,
+      { kind: 'set', values: v(7, 9, 'on_hold') },
+      { target: 'anilist', cause: 'user' }
+    )
+    expect(queue(r.t)).toEqual([expect.objectContaining({ fields: ['status'] })])
+    await r.sync.drainNow()
+    expect(r.world.saves()).toEqual([{ mediaId: 101, status: 'PAUSED', progress: 7, repeat: 0 }])
+    expect(r.world.entries.get(101)).toMatchObject({ status: 'PAUSED', progress: 7, score: 90 })
+  })
+
   it('without the writer the fan-out refuses: "AniList has no primary write path" (the mutation control)', async () => {
     const r = await primaryRig({ writer: false })
     await expect(

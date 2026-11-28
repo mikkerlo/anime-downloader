@@ -48,6 +48,7 @@ import { ANILIST_KEYS, MYANIMELIST_KEYS } from '../../src/main/trackers/keys'
 import { conflictsFileOf } from '../../src/main/services/sync-runner/conflicts'
 import { overlay, pendingFileOf } from '../../src/main/services/sync-runner/pending'
 import type { SyncLogRecord } from '../../src/main/services/sync-runner/log'
+import type { TrackerItemSettled } from '../../src/main/services/trackers/sync'
 import { EVENT_CHANNELS } from '../../src/shared/ipc/channels'
 import { expectQueueEvent, expectRateEvent, onlyEvent } from '../helpers/tracker-events'
 
@@ -2217,7 +2218,7 @@ const TRACKER_CASES: TrackerCase[] = [
     keys: ANILIST_KEYS,
     remote: (malId) => ANILIST_MEDIA_IDS[malId] * 10,
     hasUnmapped: true,
-    pc: (opts = {}) => makePc({ ...opts, anilist: { user: ANILIST_USER } }),
+    pc: (opts = {}) => makePc({ ...opts, anilist: { user: ANILIST_USER, ...opts.anilist } }),
     tracker: (pc) => pc.anilist!
   },
   {
@@ -2228,7 +2229,7 @@ const TRACKER_CASES: TrackerCase[] = [
     keys: MYANIMELIST_KEYS,
     remote: (malId) => malId,
     hasUnmapped: false,
-    pc: (opts = {}) => makePc({ ...opts, mal: { user: MAL_USER } }),
+    pc: (opts = {}) => makePc({ ...opts, mal: { user: MAL_USER, ...opts.mal } }),
     tracker: (pc) => pc.mal!
   }
 ]
@@ -2285,6 +2286,8 @@ describe.each(TRACKER_CASES)('an $label-owned library: the owner tracker’s leg
     cache?: RateV
     serverAt?: number
     store?: Record<string, unknown>
+    /** Members laid over the tracker's fake provider. */
+    provider?: Record<string, unknown>
   }) {
     const serverAt = o.serverAt ?? T0
     const lib = await makeLibrary({
@@ -2292,7 +2295,8 @@ describe.each(TRACKER_CASES)('an $label-owned library: the owner tracker’s leg
       doc: titleDoc({ rate: r(o.drive, T0 + 500) })
     })
     const pc = tc.pc({
-      store: { [tc.keys.userRates]: [cacheRow(MAL, ANIME, o.cache ?? o.server, T0)], ...o.store }
+      store: { [tc.keys.userRates]: [cacheRow(MAL, ANIME, o.cache ?? o.server, T0)], ...o.store },
+      ...(o.provider ? { [tc.id]: { provider: o.provider } } : {})
     })
     fakeOf(pc).set(MAL, vals(o.server) as never, { at: serverAt })
     await pc.attach(lib.root)
@@ -2562,6 +2566,62 @@ describe.each(TRACKER_CASES)('an $label-owned library: the owner tracker’s leg
     await pc.runner.runAll('manual')
     expect(trackerQueue(pc)).toEqual([])
     vs.mockRestore()
+  })
+
+  it('a merge field the server rewrites after the write stays pending and counts a drop; three become a held conflict (#765)', async () => {
+    const { pc, libraryId } = await setup({
+      base: { episodes: 6 },
+      drive: { episodes: 6 },
+      server: { episodes: 6 },
+      trackerBase: { episodes: 6 },
+      provider: { readbackFields: ['episodes', 'rewatches'] }
+    })
+    seedTrackerPending(pc, { [MAL]: { episodes: pend(9, T0 + 10, libraryId, [6, T0]) } })
+    // The server takes the write, then answers with its own episodes.
+    fakeOf(pc).rewriteOnUpsert = () => ({ episodes: 2 })
+    const settled: TrackerItemSettled<unknown>[] = []
+    syncOf(pc).onItemSettled((e) => settled.push(e))
+    for (let i = 0; i < 3; i++) {
+      pc.store.set(tc.keys.updateQueue, [
+        {
+          malId: MAL,
+          rateId: REMOTE,
+          before: vals({ episodes: i === 0 ? 6 : 2 }),
+          after: vals({ episodes: 9 }),
+          queuedAt: 10 + i,
+          fields: ['episodes'],
+          origin: { kind: 'sync-merge', provenance: { episodes: { libraryId } } }
+        }
+      ])
+      await syncOf(pc).syncQueue()
+      await pc.runner.quiesce()
+      expect(settled.at(-1)).toMatchObject({
+        fieldsApplied: [],
+        adjustedByServer: [{ field: 'episodes', sent: 9, got: 2 }]
+      })
+      if (i === 0) {
+        expect((await trackerPending(pc))[MAL].episodes).toMatchObject({ value: 9, drops: 1 })
+        expect(await trackerConflicts(pc)).toEqual([])
+        // The base never records the value the server didn't keep.
+        expect((await trackerBase(pc))!.episodes.value).toBe(6)
+      }
+    }
+    expect(await trackerConflicts(pc)).toEqual([
+      expect.objectContaining({
+        fieldPath: 'rate.episodes',
+        parties: expect.objectContaining({ local: 9 })
+      })
+    ])
+    expect((await trackerPending(pc))[MAL].episodes).toMatchObject({ value: 9, drops: 3 })
+    const log = await pc.runner.syncLog.read(new Date(pc.clock.t).toISOString().slice(0, 7))
+    expect(log.filter((e) => e.kind === 'tracker-rejected')).toEqual([
+      expect.objectContaining({
+        tracker: tc.id,
+        malId: MAL,
+        fields: ['episodes'],
+        error: `${tc.label} changed episodes from 9 to 2 after the write`
+      })
+    ])
   })
 
   it('Forget reverts a dropped field from the tracker’s base and cache, and leaves a colliding shikimori-<id> alone', async () => {

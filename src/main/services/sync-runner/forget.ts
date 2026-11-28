@@ -33,9 +33,14 @@ export interface ForgetHookDeps {
   /**
    * Every tracker's queues are stripped, each under its own lock (#692 § 6).
    * With its cache read and patch, a stripped live mirror entry's fields go
-   * back in its cache too (#716 § 5).
+   * back in its cache too (#716 § 5). A tracker whose live queue or parked
+   * buckets Forget wrote broadcasts its queue change once, after its cache
+   * reverts (#761).
    */
-  trackers: (Pick<TrackerSyncService<unknown, unknown>, 'trackerId' | 'keys' | 'withQueueLock'> &
+  trackers: (Pick<
+    TrackerSyncService<unknown, unknown>,
+    'trackerId' | 'keys' | 'withQueueLock' | 'broadcastQueueChanged'
+  > &
     Partial<Pick<TrackerSyncService<unknown, unknown>, 'cachedRate' | 'patchCachedRate'>>)[]
   bases: SyncBaseStore
   pending: PendingStore
@@ -106,8 +111,12 @@ export function createForgetHook(deps: ForgetHookDeps): ForgetHook {
   // when queued, so the helper's revert puts its fields back there, one patch
   // per row with the current row's other fields; parked buckets get no cache
   // write. Returns the live fields a later `via` survivor carries, for the
-  // owner revert.
-  function stripTracker(t: ForgetHookDeps['trackers'][number], libraryId: string): Set<string> {
+  // owner revert, and whether the live queue or a parked bucket was written,
+  // for the queue broadcast (#761).
+  function stripTracker(
+    t: ForgetHookDeps['trackers'][number],
+    libraryId: string
+  ): { keep: Set<string>; changed: boolean } {
     const { keys } = t
     const live = store.get<QueuedShikimoriUpdate[] | undefined>(keys.updateQueue) ?? []
     const slots = stripProvenanceSlots(live, libraryId)
@@ -124,7 +133,8 @@ export function createForgetHook(deps: ForgetHookDeps): ForgetHook {
           }
         : {}
     )
-    if (JSON.stringify(nextLive) !== JSON.stringify(live)) store.set(keys.updateQueue, nextLive)
+    const liveChanged = JSON.stringify(nextLive) !== JSON.stringify(live)
+    if (liveChanged) store.set(keys.updateQueue, nextLive)
     for (const [malId, fields] of reverts) {
       const cached = t.cachedRate!(malId)
       if (cached) t.patchCachedRate!(userId!, malId, { ...cached.values, ...fields } as RateValues)
@@ -135,19 +145,23 @@ export function createForgetHook(deps: ForgetHookDeps): ForgetHook {
       const entries = revertAndRebase(stripProvenanceSlots(bucket.entries, libraryId)).queue
       if (entries.length > 0) nextParked[owner] = { ...bucket, entries }
     }
-    if (JSON.stringify(nextParked) !== JSON.stringify(parked)) {
-      store.set(keys.parkedQueues, nextParked)
-    }
-    return keptByLaterVia(slots)
+    const parkedChanged = JSON.stringify(nextParked) !== JSON.stringify(parked)
+    if (parkedChanged) store.set(keys.parkedQueues, nextParked)
+    return { keep: keptByLaterVia(slots), changed: liveChanged || parkedChanged }
   }
 
   async function onForgotten(libraryId: string): Promise<void> {
     await deps.locked(async () => {
       for (const t of deps.trackers) {
         await t.withQueueLock(async () => {
-          const keep = stripTracker(t, libraryId)
-          // Each tracker's own owners' pending fields revert through it (#715).
-          await revertOwners(t.trackerId, libraryId, keep)
+          const { keep, changed } = stripTracker(t, libraryId)
+          try {
+            // Each tracker's own owners' pending fields revert through it (#715).
+            await revertOwners(t.trackerId, libraryId, keep)
+          } finally {
+            // After every cache revert: the rate update before the queue change (#761).
+            if (changed) t.broadcastQueueChanged()
+          }
         })
       }
       await deps.bases.remove(`library-${libraryId}`)

@@ -422,7 +422,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     const listed = new Set(rows.map((x) => x.malId))
     for (const [malId, failure] of h.rowErrors) {
       const d = failure.decision
-      if (!d || listed.has(malId)) continue
+      if (!d || listed.has(malId) || !h.runners.get(failure.target)?.dropped) continue
       rows.push({
         key: `mal:${malId}`,
         malId,

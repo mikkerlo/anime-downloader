@@ -892,6 +892,20 @@ describe('a dropped reconcile item is not sent (#758)', () => {
     ])
   })
 
+  it('once the re-read lands and the server holds the winner’s value, no stale rebuilt row remains (#758)', async () => {
+    const r = make()
+    await primaryWinsDrops(r, () => {
+      r.alFake.fail('item', { member: 'upsertEntry', times: 1 })
+      r.alFake.fail('network', { member: 'listEntries', times: 1 })
+    })
+    expect(r.reconcile.get('anilist')!.rows.map((x) => x.malId)).toEqual([1])
+    // The title reached 5 on AniList meanwhile (a 5xx write that landed, or an edit elsewhere).
+    r.alFake.set(1, { episodes: 5 })
+    const resumed = await r.reconcile.start('anilist')
+    expect(r.anilist.cachedRate(1)!.values.episodes).toBe(5)
+    expect(resumed.rows).toEqual([])
+  })
+
   it('a retry of the dropped row leaves the not-sent count, and it can then be sent', async () => {
     const r = make()
     await primaryWinsDrops(r, () => r.alFake.fail('item', { member: 'upsertEntry', times: 1 }))

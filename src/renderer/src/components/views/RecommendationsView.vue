@@ -39,6 +39,14 @@ async function load(force = false): Promise<void> {
     const res = await trackersStore.refreshRecommendations(force ? { force: true } : {});
     if (res.trackerId === null) {
       error.value = 'Connect to Shikimori in Settings to get personalized recommendations.';
+    } else if (
+      res.entries === null &&
+      res.trackerId !== 'shikimori' &&
+      recommendations.value.length === 0
+    ) {
+      // A failed or dropped AniList / MyAnimeList build with nothing on screen
+      // is an error, not an empty list. Shikimori's null keeps today's state.
+      error.value = `Couldn't load recommendations from ${TRACKER_LABELS[res.trackerId]}. Try Refresh.`;
     }
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to load recommendations';

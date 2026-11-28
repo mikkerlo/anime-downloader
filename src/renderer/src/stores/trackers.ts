@@ -356,8 +356,10 @@ export const useTrackersStore = defineStore('trackers', () => {
     opts: TrackerGetRecommendationsOptions = {}
   ): Promise<TrackerRecommendationsResult> {
     const res = await window.api.trackerGetRecommendations(opts)
-    recommendationsFeed.value =
-      res.trackerId === null ? null : { trackerId: res.trackerId, entries: res.entries ?? [] }
+    if (res.trackerId === null) recommendationsFeed.value = null
+    // A failed or dropped build (null) keeps the feed already shown for that tracker.
+    else if (res.entries !== null || recommendationsFeed.value?.trackerId !== res.trackerId)
+      recommendationsFeed.value = { trackerId: res.trackerId, entries: res.entries ?? [] }
     return res
   }
 

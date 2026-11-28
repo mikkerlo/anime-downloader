@@ -93,6 +93,30 @@ describe('RecommendationsView — the forYou source (#711)', () => {
     )
   })
 
+  it('a failed AniList or MAL build with nothing shown reads as an error, not an empty list; Shikimori keeps today’s copy', async () => {
+    stub('anilist', null)
+    let w = await mountView()
+    expect(w.find('.empty-state p').text()).toBe(
+      "Couldn't load recommendations from AniList. Try Refresh."
+    )
+    w.unmount()
+    setActivePinia(createPinia())
+    stub('shikimori', null)
+    w = await mountView()
+    expect(w.find('.empty-state p').text()).toBe(
+      "Rate a few shows on the Shikimori tab and we'll suggest what to watch next."
+    )
+  })
+
+  it('a failed Refresh keeps the feed on screen', async () => {
+    stub('mal', [rec(5114)])
+    const w = await mountView()
+    getRecommendations.mockResolvedValueOnce({ trackerId: 'mal', entries: null })
+    await w.find('button.icon-btn').trigger('click')
+    await flushPromises()
+    expect(titles(w)).toEqual(['Title 5114'])
+  })
+
   it('mount reads without force; Refresh passes force: true', async () => {
     stub('anilist', [rec(1)])
     const w = await mountView()

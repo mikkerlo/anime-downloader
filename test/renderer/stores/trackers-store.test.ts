@@ -1144,6 +1144,25 @@ describe('useTrackersStore — For You (#711)', () => {
     expect(ids(store.recommendations)).toEqual([2, 3])
   })
 
+  it('a null reply (a failed or dropped build) keeps the feed shown for that tracker (review r4727685175)', async () => {
+    installApi({
+      accounts: ANILIST_SOURCE,
+      recommendations: { trackerId: 'anilist', entries: [rec(1), rec(2)] }
+    })
+    const store = await makeStore()
+    await store.refreshRecommendations()
+    api.trackerGetRecommendations.mockResolvedValueOnce({ trackerId: 'anilist', entries: null })
+    const res = await store.refreshRecommendations({ force: true })
+    expect(res.entries).toBeNull()
+    expect(ids(store.recommendations)).toEqual([1, 2])
+    // A null for a tracker with nothing shown yet is an empty feed.
+    api.trackerGetRecommendations.mockResolvedValueOnce({ trackerId: 'mal', entries: null })
+    emit.accountsChanged(accountsState([account('mal', 3)], 'mal'))
+    await store.refreshRecommendations()
+    expect(store.recommendations).toEqual([])
+    expect(store.recommendationsTrackerId).toBe('mal')
+  })
+
   it('no source: an empty feed and no tracker', async () => {
     installApi({ recommendations: { trackerId: null, entries: null } })
     const store = await makeStore()

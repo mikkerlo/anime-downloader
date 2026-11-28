@@ -1,0 +1,893 @@
+// The reconcile review's service (#708): `createTrackerReconcile` over the
+// real Shikimori sync service and primary branch (`fake-shikimori.ts`), and
+// AniList and MyAnimeList generic sync instances over `fake-tracker.ts`, on
+// the real fan-out. AniList's `hasTitle` and the review's lookups use the real
+// id map over a stub client. The rows: the queue entry's key set, `before`
+// from the target's projection, the enqueue-time recompute (the data-loss
+// case), consolidation, discard and Forget, paging, the id-map lookups, the
+// priority class, failure isolation, "remove" and "resumable".
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+vi.mock('../../src/main/shikimori', async (orig) => ({
+  ...(await orig<typeof import('../../src/main/shikimori')>()),
+  ...(await import('../helpers/fake-shikimori')).fakeApi
+}))
+
+import { EVENT_CHANNELS } from '../../src/shared/ipc/channels'
+import { InMemoryStorage } from '../helpers/in-memory-storage'
+import { T0, fakeApi, iso, server } from '../helpers/fake-shikimori'
+import { ANILIST_MEDIA_IDS, createFakeTracker, type FakeTracker } from '../helpers/fake-tracker'
+import { testRateCodec } from '../helpers/test-rate-codec'
+import { createShikimoriSyncService } from '../../src/main/services/shikimori-sync'
+import {
+  createTrackerSyncService,
+  type TrackerItemSettled,
+  type TrackerSyncService
+} from '../../src/main/services/trackers/sync'
+import { createTrackerFanOut } from '../../src/main/services/trackers/fan-out'
+import { createShikimoriPrimary } from '../../src/main/services/trackers/shikimori-primary'
+import {
+  createTrackerReconcile,
+  type TrackerReconcileDeps
+} from '../../src/main/services/trackers/reconcile'
+import { createAniListIdMap } from '../../src/main/trackers/anilist/id-map'
+import { ANILIST_KEYS, MYANIMELIST_KEYS, SHIKIMORI_KEYS } from '../../src/main/trackers/keys'
+import { TrackerApiError } from '../../src/main/trackers/errors'
+import type { TrackerCallOptions, TrackerRef } from '../../src/main/trackers/types'
+import { stripProvenance, type QueuedTrackerUpdate } from '../../src/main/lib/shikimori-queue'
+import type { RateValues } from '../../src/main/lib/shikimori-rate'
+import type { ReconcileDecision } from '../../src/main/lib/tracker-reconcile-diff'
+
+type Svc = TrackerSyncService<unknown, unknown>
+
+const SHIKI_USER = { id: 7, nickname: 'me', avatar: '' }
+const AL_USER = { id: 1, nickname: 'al', avatar: null }
+// The fakes' sessions are user 1 (`fake-tracker.ts`), so both accounts are too.
+const MAL_USER = { id: 1, nickname: 'mal', avatar: null }
+const KEYS = { shikimori: SHIKIMORI_KEYS, anilist: ANILIST_KEYS, mal: MYANIMELIST_KEYS }
+const PROGRESS = EVENT_CHANNELS.TRACKER_RECONCILE_PROGRESS
+
+const rv = (over: Partial<RateValues> = {}): RateValues => ({
+  episodes: 5,
+  status: 'watching',
+  score: 8,
+  rewatches: 0,
+  ...over
+})
+
+const shikiRow = (malId: number, v: RateValues) => ({
+  rate: { id: malId * 10, target_id: malId, ...v, updated_at: iso(T0) },
+  shikiAnime: { id: malId, name: `#${malId}` },
+  smotretAnime: null
+})
+
+interface ProviderCall {
+  trackerId: TrackerId
+  member: 'getEntry' | 'upsertEntry'
+  malId: number
+  priority: TrackerCallOptions['priority'] | undefined
+}
+
+function rig(opts: { pageSize?: number; mal?: boolean } = {}) {
+  const store = new InMemoryStorage({
+    installId: 'pc',
+    shikimoriUser: SHIKI_USER,
+    shikimoriCredentials: { access_token: 'a', refresh_token: 'r', token_type: 'Bearer' },
+    shikimoriUserRates: [],
+    shikimoriUpdateQueue: [],
+    shikimoriParkedQueues: {},
+    shikimoriAnimeDetails: {},
+    shikimoriRecommendations: [],
+    shikimoriSessionExpired: false,
+    anilistCredentials: { v: 1, enc: 'plain', data: 'blob' },
+    anilistUser: { ...AL_USER, scoreFormat: 'POINT_100' },
+    anilistUserRates: [],
+    anilistUpdateQueue: [],
+    anilistParkedQueues: {},
+    anilistSessionExpired: false,
+    anilistIdMap: {},
+    myanimelistCredentials: opts.mal ? { v: 1, enc: 'plain', data: 'blob' } : null,
+    myanimelistUser: opts.mal ? MAL_USER : null,
+    myanimelistUserRates: [],
+    myanimelistUpdateQueue: [],
+    myanimelistParkedQueues: {},
+    myanimelistSessionExpired: false,
+    trackerPrimary: 'shikimori',
+    trackerMirror: {},
+    syncMeta: { titles: {}, rates: {} }
+  })
+  const broadcast = vi.fn()
+  const offline = { value: false }
+  const isOffline = () => offline.value
+  const shiki = createShikimoriSyncService({
+    store: store as never,
+    broadcast,
+    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
+    ratesRefreshedChannel: EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED,
+    isOffline
+  })
+
+  // The `idMal_in` lookup: answers the fake's media ids, records each chunk and its class.
+  const lookups: { ids: number[]; priority: string }[] = []
+  const lookup = { fail: null as Error | null }
+  const idMap = createAniListIdMap({
+    store: store as never,
+    client: {
+      request: async (_q: string, vars: Record<string, unknown>, o: { priority: string }) => {
+        const ids = vars.ids as number[]
+        lookups.push({ ids, priority: o.priority })
+        if (lookup.fail) throw lookup.fail
+        return {
+          Page: {
+            media: ids.flatMap((m) =>
+              ANILIST_MEDIA_IDS[m] ? [{ id: ANILIST_MEDIA_IDS[m], idMal: m }] : []
+            )
+          }
+        }
+      }
+    } as never
+  })
+
+  const calls: ProviderCall[] = []
+  const generic = <P extends 'anilist' | 'mal'>(id: P, fake: FakeTracker<P>): Svc =>
+    createTrackerSyncService(
+      {
+        ...fake.provider,
+        getEntry: (s: never, ref: TrackerRef, o?: TrackerCallOptions) => {
+          calls.push({ trackerId: id, member: 'getEntry', malId: ref.malId, priority: o?.priority })
+          return fake.provider.getEntry(s, ref)
+        },
+        upsertEntry: (
+          s: never,
+          ref: TrackerRef,
+          v: RateValues,
+          f: readonly SyncRateField[],
+          o?: TrackerCallOptions
+        ) => {
+          calls.push({
+            trackerId: id,
+            member: 'upsertEntry',
+            malId: ref.malId,
+            priority: o?.priority
+          })
+          return fake.provider.upsertEntry(s, ref, v, f)
+        },
+        rateCache: testRateCodec(id),
+        isSessionGone: (err: unknown) => err instanceof TrackerApiError && err.status === 401,
+        ...(id === 'anilist' ? { hasTitle: (malId: number) => idMap.known(malId) !== null } : {})
+      } as never,
+      KEYS[id],
+      {
+        store: store as never,
+        broadcast,
+        syncStatusChannel: `${id}:status`,
+        offlineQueueChangedChannel: `${id}:queue`,
+        rateUpdatedChannel: `${id}:rate`,
+        ratesRefreshedChannel: `${id}:refreshed`,
+        isOffline
+      }
+    ) as Svc
+  const alFake = createFakeTracker('anilist')
+  const malFake = createFakeTracker('mal')
+  const anilist = generic('anilist', alFake)
+  const mal = generic('mal', malFake)
+  const fan = createTrackerFanOut({
+    store: store as never,
+    trackers: [{ sync: shiki.tracker as Svc }, { sync: anilist }, { sync: mal }],
+    log: { warn: () => {} }
+  })
+  const primary = createShikimoriPrimary({
+    store: store as never,
+    sync: shiki,
+    broadcast,
+    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
+    maybeBroadcastCleanupPrompt: vi.fn(async () => {}),
+    invalidateRecommendations: () => shiki.invalidateRecommendations(),
+    refreshRatesInBackground: vi.fn()
+  })
+  fan.setPrimaryWriter('shikimori', primary.write)
+
+  const removed: { trackerId: TrackerId; ref: TrackerRef }[] = []
+  const removeFail = { value: null as Error | null }
+  const deps = (): TrackerReconcileDeps => ({
+    store: store as never,
+    trackers: fan,
+    broadcast,
+    progressChannel: PROGRESS,
+    isOffline,
+    idMap: {
+      trackerId: 'anilist',
+      known: (m) => idMap.known(m),
+      resolve: (ids) => idMap.resolve(ids, { priority: 'reconcile' })
+    },
+    removers: {
+      anilist: async (ref) => {
+        removed.push({ trackerId: 'anilist', ref })
+        if (removeFail.value) throw removeFail.value
+        alFake.rows.delete(ref.malId)
+      },
+      mal: async (ref) => {
+        removed.push({ trackerId: 'mal', ref })
+        malFake.rows.delete(ref.malId)
+      }
+    },
+    rateLimits: { anilist: () => 30 },
+    pageSize: opts.pageSize,
+    log: { warn: () => {} }
+  })
+  let reconcile = createTrackerReconcile(deps())
+
+  const queueOf = (id: TrackerId) => store.get(KEYS[id].updateQueue) as QueuedTrackerUpdate[]
+  const settled: { trackerId: TrackerId; e: TrackerItemSettled<unknown> }[] = []
+  for (const s of fan.syncServices()) {
+    s.onItemSettled((e) => settled.push({ trackerId: s.trackerId, e }))
+  }
+
+  return {
+    store,
+    broadcast,
+    offline,
+    shiki: shiki.tracker as Svc,
+    anilist,
+    mal,
+    alFake,
+    malFake,
+    fan,
+    idMap,
+    lookups,
+    lookup,
+    calls,
+    removed,
+    removeFail,
+    settled,
+    queueOf,
+    get reconcile() {
+      return reconcile
+    },
+    /** A new service on the same store: an app restart, as far as the review knows. */
+    restart() {
+      reconcile = createTrackerReconcile(deps())
+    },
+    /** Shikimori's cache and server both hold `rows`. */
+    shikiHas(...rows: [number, RateValues][]) {
+      store.set(
+        SHIKIMORI_KEYS.userRates,
+        rows.map(([m, v]) => shikiRow(m, v))
+      )
+      for (const [m, v] of rows) server.set(m, v)
+    },
+    /** That tracker's server holds `rows`; the review's list read caches them. */
+    has(id: 'anilist' | 'mal', ...rows: [number, RateValues, { scoreRaw?: number }?][]) {
+      const fake = id === 'anilist' ? alFake : malFake
+      for (const [m, v, o] of rows) fake.set(m, v, o)
+    },
+    userEdit: (malId: number, values: RateValues) =>
+      fan.applyChange(malId, { kind: 'set', values }, { target: 'shikimori', cause: 'user' }),
+    progress: () =>
+      broadcast.mock.calls
+        .filter(([c]) => c === PROGRESS)
+        .map(([, e]) => e as TrackerReconcileProgressEvent),
+    stopTimers() {
+      for (const t of fan.syncServices()) t.stopSyncTimer()
+    }
+  }
+}
+
+type Rig = ReturnType<typeof rig>
+
+const decide = (
+  r: Rig,
+  id: TrackerId,
+  malId: number,
+  choice: TrackerReconcileChoice
+): ReconcileDecision => {
+  const row = r.reconcile.get(id)!.rows.find((x) => x.malId === malId)!
+  const winner = choice === 'primary' || choice === 'add-to-other' ? row.primary : row.other
+  return { malId, choice, fields: [...row.fields], values: { ...winner! } }
+}
+
+/** Every drain and page played out: the drain sleeps 250 ms between items, the timer is 60 s. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 8; i++) await vi.advanceTimersByTimeAsync(20_000)
+}
+
+const rowsOf = (r: Rig, id: TrackerId) =>
+  r.reconcile.get(id)!.rows.map((x) => [x.malId, x.category, x.fields])
+
+let current: Rig | null = null
+const make = (opts?: Parameters<typeof rig>[0]): Rig => (current = rig(opts))
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(T0 + 5_000_000)
+  server.reset()
+  fakeApi.ensureFreshToken.mockReset().mockResolvedValue('tok')
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+afterEach(() => {
+  current?.stopTimers()
+  current = null
+  vi.clearAllMocks()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe('the queue entry: via, fields, no origin', () => {
+  it('a "primary wins" entry in anilistUpdateQueue is exactly { malId, rateId, before, after, queuedAt, fields, via }', async () => {
+    const r = make()
+    r.shikiHas([1, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })])
+    r.offline.value = false
+    await r.reconcile.start('anilist')
+    expect(rowsOf(r, 'anilist')).toEqual([[1, 'differs', ['episodes']]])
+
+    r.offline.value = true
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'primary')])
+    await vi.advanceTimersByTimeAsync(0)
+
+    const queue = r.queueOf('anilist')
+    expect(queue).toHaveLength(1)
+    expect(Object.keys(queue[0]).sort()).toEqual(
+      ['after', 'before', 'fields', 'malId', 'queuedAt', 'rateId', 'via'].sort()
+    )
+    expect(queue[0]).toMatchObject({
+      malId: 1,
+      before: rv({ episodes: 3 }),
+      after: rv({ episodes: 5 }),
+      fields: ['episodes'],
+      via: 'reconcile'
+    })
+    expect(queue[0]).not.toHaveProperty('origin')
+  })
+
+  it('a Shikimori-targeted winner ("AniList wins") has the same key set and never carries origin', async () => {
+    const r = make()
+    r.shikiHas([1, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'other')])
+    await vi.advanceTimersByTimeAsync(0)
+    const queue = r.queueOf('shikimori')
+    expect(queue).toHaveLength(1)
+    expect(Object.keys(queue[0]).sort()).toEqual(
+      ['after', 'before', 'fields', 'malId', 'queuedAt', 'rateId', 'via'].sort()
+    )
+    expect(queue[0]).toMatchObject({
+      fields: ['episodes'],
+      via: 'reconcile',
+      after: { episodes: 3 }
+    })
+    expect(queue[0]).not.toHaveProperty('origin')
+    expect(r.queueOf('anilist')).toEqual([])
+  })
+
+  it('an add sends every intended field; an empty changedFields makes no call and queues nothing', async () => {
+    const r = make()
+    r.shikiHas([1, rv()], [2, rv({ status: 'completed', episodes: 12 })])
+    r.has('anilist', [1, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    const stale = decide(r, 'anilist', 1, 'primary')
+    r.offline.value = true
+    // The pair stops differing before its page: nothing is left to send.
+    await r.fan.applyChange(
+      1,
+      { kind: 'set', values: rv(), fields: ['episodes'] },
+      { target: 'anilist', cause: 'mirror' }
+    )
+    r.reconcile.apply('anilist', [stale, decide(r, 'anilist', 2, 'add-to-other')])
+    await vi.advanceTimersByTimeAsync(0)
+    const queue = r.queueOf('anilist')
+    expect(queue.map((q) => [q.malId, q.via, q.fields])).toEqual([
+      [1, 'mirror', ['episodes']],
+      [2, 'reconcile', ['episodes', 'status', 'score', 'rewatches']]
+    ])
+    expect(queue[1].before).toEqual({ episodes: 0, status: 'planned', score: 0, rewatches: 0 })
+  })
+
+  it('before is the target’s projection, a queued after included: a queued user edit, then a winner', async () => {
+    const r = make()
+    r.shikiHas([1, rv()])
+    r.has('anilist', [1, rv({ episodes: 3, score: 6 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    // The user's own AniList edit, queued and not drained: its score is in the projection.
+    await r.fan.applyChange(
+      1,
+      { kind: 'set', values: rv({ episodes: 3, score: 7 }) },
+      {
+        target: 'anilist',
+        cause: 'user'
+      }
+    )
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'primary')])
+    await vi.advanceTimersByTimeAsync(0)
+    const winner = r.queueOf('anilist').find((q) => q.via === 'reconcile')!
+    expect(winner.before).toEqual(rv({ episodes: 3, score: 7 }))
+  })
+})
+
+describe('the enqueue-time recompute (the data-loss case)', () => {
+  it('primary wins on episodes at 5, then the user watches ep 6 (mirrored and drained): AniList never gets 5', async () => {
+    const r = make()
+    r.shikiHas([1, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    const decided = decide(r, 'anilist', 1, 'primary')
+    expect(decided.values.episodes).toBe(5)
+
+    await r.userEdit(1, rv({ episodes: 6 }))
+    await settle()
+    expect(r.alFake.rows.get(1)!.values.episodes).toBe(6)
+    const sentBefore = r.alFake.upserts.length
+
+    r.reconcile.apply('anilist', [decided])
+    await settle()
+
+    expect(r.alFake.upserts.slice(sentBefore)).toEqual([])
+    expect(r.alFake.upserts.map((u) => u.values.episodes)).not.toContain(5)
+    expect(r.alFake.rows.get(1)!.values.episodes).toBe(6)
+    expect(server.get(1)!.episodes).toBe(6)
+    // Both sides agree now, so the row is gone rather than shown again.
+    expect(r.reconcile.get('anilist')!.rows).toEqual([])
+  })
+
+  it('a decided field whose winner moved while the pair still differs returns the row to undecided, with the fresh values', async () => {
+    const r = make()
+    r.shikiHas([1, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    const decided = decide(r, 'anilist', 1, 'primary')
+    // The user edits the primary with the mirror off: AniList keeps 3.
+    r.store.set('trackerMirror', { anilist: false })
+    await r.userEdit(1, rv({ episodes: 6 }))
+    await settle()
+
+    r.reconcile.apply('anilist', [decided])
+    await settle()
+    expect(r.alFake.upserts).toEqual([])
+    const row = r.reconcile.get('anilist')!.rows[0]
+    expect(row).toMatchObject({
+      malId: 1,
+      category: 'differs',
+      returned: true,
+      primary: rv({ episodes: 6 }),
+      other: rv({ episodes: 3 })
+    })
+    expect(row.decision).toBeUndefined()
+  })
+
+  it('the "<new> wins" mirror image: a user edit on the primary after the decision survives the apply', async () => {
+    const r = make()
+    r.shikiHas([1, rv({ episodes: 5 })])
+    r.has('anilist', [1, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    const decided = decide(r, 'anilist', 1, 'other')
+    expect(decided.values.episodes).toBe(3)
+    // The user's edit on the primary, mirrored to AniList and drained: the winner moved to 6.
+    await r.userEdit(1, rv({ episodes: 6 }))
+    await settle()
+    expect(server.get(1)!.episodes).toBe(6)
+    expect(r.alFake.rows.get(1)!.values.episodes).toBe(6)
+    const shikiWrites = fakeApi.updateUserRate.mock.calls.length
+
+    r.reconcile.apply('anilist', [decided])
+    await settle()
+    expect(fakeApi.updateUserRate.mock.calls.length).toBe(shikiWrites)
+    expect(server.get(1)!.episodes).toBe(6)
+    expect(r.queueOf('shikimori')).toEqual([])
+    expect(r.reconcile.get('anilist')!.rows).toEqual([])
+  })
+
+  it('a decided field whose pair no longer differs is dropped; the entry’s other decided fields are still queued', async () => {
+    const r = make()
+    r.shikiHas([1, rv({ episodes: 5, score: 9 })])
+    r.has('anilist', [1, rv({ episodes: 3, score: 6 })])
+    await r.reconcile.start('anilist')
+    const decided = decide(r, 'anilist', 1, 'primary')
+    expect(decided.fields).toEqual(['episodes', 'score'])
+    r.offline.value = true
+    // AniList's episodes reach 5 on their own (a mirror of another edit).
+    await r.fan.applyChange(
+      1,
+      { kind: 'set', values: rv({ episodes: 5, score: 6 }), fields: ['episodes'] },
+      { target: 'anilist', cause: 'mirror' }
+    )
+    r.reconcile.apply('anilist', [decided])
+    await vi.advanceTimersByTimeAsync(0)
+    const winner = r.queueOf('anilist').find((q) => q.via === 'reconcile')!
+    expect(winner.fields).toEqual(['score'])
+    expect(winner.after).toEqual(rv({ episodes: 5, score: 9 }))
+  })
+})
+
+describe('the edge of the projection: field-scoped entries keep a site edit made after the page was queued', () => {
+  it('primary wins on episodes; the user then changes the score on AniList’s site: the drain writes episodes and keeps the site’s score', async () => {
+    const r = make()
+    r.shikiHas([1, rv({ episodes: 5, score: 6 })])
+    r.has('anilist', [1, rv({ episodes: 3, score: 6 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'primary')])
+    await vi.advanceTimersByTimeAsync(0)
+    const queued = r.queueOf('anilist')[0]
+    // On the website, after the page was queued.
+    r.alFake.set(1, { score: 9 })
+    r.offline.value = false
+    await settle()
+    expect(r.alFake.rows.get(1)!.values).toMatchObject({ episodes: 5, score: 9 })
+    expect(queued).toMatchObject({ fields: ['episodes'] })
+  })
+})
+
+describe('T2b’s rules on real reconcile entries', () => {
+  it('consolidation: a user edit queued during the review and a winner for one title stay two work items, each settled with its own via', async () => {
+    const r = make()
+    r.shikiHas([1, rv()])
+    r.has('anilist', [1, rv({ episodes: 3, score: 6 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'primary')])
+    await vi.advanceTimersByTimeAsync(0)
+    // The user's edit on the primary, mirrored to AniList behind the winner.
+    await r.userEdit(1, rv({ episodes: 7 }))
+    expect(r.queueOf('anilist').map((q) => q.via ?? null)).toEqual(['reconcile', 'mirror'])
+    r.offline.value = false
+    await settle()
+    const vias = r.settled.filter((s) => s.trackerId === 'anilist').map((s) => s.e.via)
+    expect(vias).toEqual(['reconcile', 'mirror'])
+    expect(r.alFake.rows.get(1)!.values.episodes).toBe(7)
+  })
+
+  it('discardQueue(anilist) keeps the reconcile winners', async () => {
+    const r = make()
+    r.shikiHas([1, rv()], [2, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'primary')])
+    await vi.advanceTimersByTimeAsync(0)
+    await r.userEdit(2, rv({ episodes: 7 }))
+    expect(r.queueOf('anilist').map((q) => q.via)).toEqual(['reconcile', 'mirror'])
+    expect(await r.fan.discardQueue('anilist')).toBe(1)
+    expect(r.queueOf('anilist').map((q) => [q.malId, q.via])).toEqual([[1, 'reconcile']])
+  })
+
+  it('Forget for a library leaves reconcile winners untouched and doesn’t throw on them', async () => {
+    const r = make()
+    r.shikiHas([1, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'other')])
+    await vi.advanceTimersByTimeAsync(0)
+    const queue = r.queueOf('shikimori')
+    expect(queue).toHaveLength(1)
+    expect(stripProvenance(queue, 'lib-1')).toEqual(queue)
+  })
+
+  it('a reconcile write never fans out again: "AniList wins" reaches Shikimori only, not MyAnimeList', async () => {
+    const r = make({ mal: true })
+    r.shikiHas([1, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'other')])
+    await settle()
+    expect(server.get(1)!.episodes).toBe(3)
+    expect(r.queueOf('mal')).toEqual([])
+    expect(r.malFake.upserts).toEqual([])
+  })
+})
+
+describe('paging', () => {
+  it('60 winners in pages of 25: at most 25 queued at once, the next page only after the previous settled', async () => {
+    const r = make({ mal: true })
+    const titles = Array.from({ length: 60 }, (_, i) => 100 + i)
+    r.shikiHas(...titles.map((m): [number, RateValues] => [m, rv({ episodes: m % 12 })]))
+    await r.reconcile.start('mal')
+    const decisions = titles.map((m) => decide(r, 'mal', m, 'add-to-other'))
+    let peak = 0
+    r.broadcast.mockImplementation((channel: string) => {
+      if (channel === 'mal:queue') peak = Math.max(peak, r.queueOf('mal').length)
+    })
+    r.offline.value = true
+    r.reconcile.apply('mal', decisions)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(r.queueOf('mal')).toHaveLength(25)
+    expect(r.reconcile.get('mal')!.targets).toEqual([
+      {
+        trackerId: 'mal',
+        sent: 0,
+        total: 60,
+        etaMs: null,
+        error: 'Offline: sends once you reconnect'
+      }
+    ])
+    r.offline.value = false
+    await settle()
+    await settle()
+    expect(peak).toBe(25)
+    expect(r.malFake.upserts).toHaveLength(60)
+    expect(r.queueOf('mal')).toEqual([])
+    expect(r.reconcile.get('mal')!.targets[0]).toMatchObject({ sent: 60, total: 60 })
+    const applied = r.progress().filter((e) => e.phase === 'apply')
+    expect(applied.at(-1)).toMatchObject({ trackerId: 'mal', target: 'mal', done: 60, total: 60 })
+    expect(applied.every((e) => e.etaMs === null)).toBe(true)
+  })
+
+  it('a user edit queued behind a page is sent once that page settles, before the next page is queued', async () => {
+    const r = make({ mal: true, pageSize: 2 })
+    r.shikiHas([1, rv()], [2, rv()], [3, rv()], [4, rv()], [5, rv({ episodes: 1 })])
+    r.has('mal', [5, rv({ episodes: 1 })])
+    await r.reconcile.start('mal')
+    r.offline.value = true
+    r.reconcile.apply(
+      'mal',
+      [1, 2, 3, 4].map((m) => decide(r, 'mal', m, 'add-to-other'))
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(r.queueOf('mal').map((q) => q.malId)).toEqual([1, 2])
+    // The user's edit while page 1 is queued: mirrored to MAL behind it.
+    await r.userEdit(5, rv({ episodes: 2 }))
+    expect(r.queueOf('mal').map((q) => q.malId)).toEqual([1, 2, 5])
+    r.offline.value = false
+    await settle()
+    expect(r.malFake.upserts.map((u) => u.ref.malId)).toEqual([1, 2, 5, 3, 4])
+  })
+
+  it('an AniList target’s ETA: remaining items × 2 requests ÷ the limiter’s rate', async () => {
+    const r = make()
+    r.shikiHas([1, rv()], [2, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })], [2, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    r.reconcile.apply(
+      'anilist',
+      [1, 2].map((m) => decide(r, 'anilist', m, 'primary'))
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    // 2 items × 2 requests at 30/min: 8 s.
+    expect(r.reconcile.get('anilist')!.targets[0]).toMatchObject({
+      trackerId: 'anilist',
+      sent: 0,
+      total: 2,
+      etaMs: 8_000
+    })
+  })
+})
+
+describe('the id-map lookups in the read phase', () => {
+  it('AniList as the new tracker: unseeded primary titles are looked up at reconcile, in chunks of 50, counted in the read progress', async () => {
+    const r = make()
+    // 1–3 are on AniList (mapped by the fake's media ids); 1000–1119 are not.
+    const unseeded = [2, 3, ...Array.from({ length: 118 }, (_, i) => 1000 + i)]
+    r.shikiHas(...[1, ...unseeded].map((m): [number, RateValues] => [m, rv()]))
+    r.has('anilist', [1, rv()])
+    const state = await r.reconcile.start('anilist')
+    expect(r.lookups.map((l) => [l.ids.length, l.priority])).toEqual([
+      [50, 'reconcile'],
+      [50, 'reconcile'],
+      [20, 'reconcile']
+    ])
+    const read = r.progress().filter((e) => e.phase === 'read')
+    expect(read.at(-1)).toMatchObject({ trackerId: 'anilist', done: 4, total: 4, etaMs: null })
+    expect(state.phase).toBe('ready')
+    const byCategory = (c: string) => state.rows.filter((x) => x.category === c).length
+    expect(byCategory('only-primary')).toBe(2)
+    expect(byCategory('unmatched')).toBe(118)
+    expect(state.rows.find((x) => x.malId === 1000)).toMatchObject({ reason: 'not-on-anilist' })
+  })
+
+  it('a lookup that fails with network leaves its rows retryable; a second start looks them up again', async () => {
+    const r = make()
+    r.shikiHas([2, rv()], [5000, rv()])
+    r.lookup.fail = new TypeError('fetch failed')
+    const first = await r.reconcile.start('anilist')
+    expect(first.rows.map((x) => [x.malId, x.category, x.error])).toEqual([
+      [2, 'pending-lookup', 'fetch failed'],
+      [5000, 'pending-lookup', 'fetch failed']
+    ])
+    expect(r.store.get('anilistIdMap')).toEqual({})
+
+    r.lookup.fail = null
+    const second = await r.reconcile.start('anilist')
+    expect(r.lookups).toHaveLength(2)
+    expect(second.rows.map((x) => [x.malId, x.category])).toEqual([
+      [2, 'only-primary'],
+      [5000, 'unmatched']
+    ])
+  })
+})
+
+describe('priority: reconcile items run at the limiter’s reconcile class', () => {
+  it('the drain sends a via: reconcile item’s getEntry and upsertEntry at reconcile; a user item’s carry no class', async () => {
+    const r = make()
+    r.shikiHas([1, rv()], [2, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })], [2, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'primary')])
+    await vi.advanceTimersByTimeAsync(0)
+    await r.userEdit(2, rv({ episodes: 4 }))
+    r.offline.value = false
+    await settle()
+    expect(r.calls.filter((c) => c.trackerId === 'anilist')).toEqual([
+      { trackerId: 'anilist', member: 'getEntry', malId: 1, priority: 'reconcile' },
+      { trackerId: 'anilist', member: 'upsertEntry', malId: 1, priority: 'reconcile' },
+      { trackerId: 'anilist', member: 'getEntry', malId: 2, priority: undefined },
+      { trackerId: 'anilist', member: 'upsertEntry', malId: 2, priority: undefined }
+    ])
+  })
+})
+
+describe('failure isolation', () => {
+  it.each([['rate-limit-429'], ['auth']] as const)(
+    'an AniList %s pauses only the AniList pages; the Shikimori winners still drain',
+    async (reply) => {
+      const r = make()
+      r.shikiHas([1, rv()], [2, rv()])
+      r.has('anilist', [1, rv({ episodes: 3 })], [2, rv({ episodes: 2 })])
+      await r.reconcile.start('anilist')
+      r.alFake.fail(reply, { times: 50 })
+      r.reconcile.apply('anilist', [
+        decide(r, 'anilist', 1, 'primary'),
+        decide(r, 'anilist', 2, 'other')
+      ])
+      await settle()
+      expect(server.get(2)!.episodes).toBe(2)
+      expect(r.queueOf('shikimori')).toEqual([])
+      expect(r.queueOf('anilist').map((q) => [q.malId, q.via])).toEqual([[1, 'reconcile']])
+      const targets = r.reconcile.get('anilist')!.targets
+      expect(targets.find((t) => t.trackerId === 'shikimori')).toMatchObject({
+        sent: 1,
+        total: 1,
+        error: null
+      })
+      const al = targets.find((t) => t.trackerId === 'anilist')!
+      expect(al).toMatchObject({ sent: 0, total: 1 })
+      expect(al.error).toBeTruthy()
+    }
+  )
+})
+
+describe('remove', () => {
+  async function onlyOnAniList(r: Rig): Promise<void> {
+    r.shikiHas([2, rv()])
+    r.has('anilist', [2, rv()], [1, rv({ status: 'dropped' })])
+    await r.reconcile.start('anilist')
+    expect(rowsOf(r, 'anilist')).toEqual([[1, 'only-other', []]])
+  }
+
+  it('calls deleteEntry with the AniList list-entry id, writes no queue, and drops the cached entry', async () => {
+    const r = make()
+    await onlyOnAniList(r)
+    expect(r.reconcile.get('anilist')!.canRemove).toBe(true)
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await settle()
+    expect(r.removed).toEqual([
+      { trackerId: 'anilist', ref: { malId: 1, remoteId: ANILIST_MEDIA_IDS[1] * 10 } }
+    ])
+    for (const id of ['shikimori', 'anilist', 'mal'] as const) expect(r.queueOf(id)).toEqual([])
+    expect(r.anilist.cachedRate(1)).toBeNull()
+    expect(r.fan.projection('anilist', 1)).toBeNull()
+    expect(r.reconcile.get('anilist')!.rows).toEqual([])
+    r.reconcile.cancel('anilist')
+    expect((await r.reconcile.start('anilist')).rows).toEqual([])
+  })
+
+  it('is refused offline: the row stays with its error, and nothing is called', async () => {
+    const r = make()
+    await onlyOnAniList(r)
+    r.offline.value = true
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await settle()
+    expect(r.removed).toEqual([])
+    expect(r.reconcile.get('anilist')!.rows[0]).toMatchObject({
+      malId: 1,
+      category: 'only-other',
+      error: expect.stringContaining('offline')
+    })
+  })
+
+  it('a failed remove stays pending with its error and can be retried', async () => {
+    const r = make()
+    await onlyOnAniList(r)
+    r.removeFail.value = new Error('AniList API error: 500')
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await settle()
+    expect(r.reconcile.get('anilist')!.rows[0]).toMatchObject({ error: 'AniList API error: 500' })
+    expect(r.anilist.cachedRate(1)).not.toBeNull()
+    r.removeFail.value = null
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await settle()
+    expect(r.anilist.cachedRate(1)).toBeNull()
+  })
+
+  it('is refused on Shikimori: the review of Shikimori against an AniList primary can’t remove', async () => {
+    const r = make()
+    r.store.set('trackerPrimary', 'anilist')
+    r.shikiHas([1, rv()])
+    r.has('anilist', [2, rv()])
+    const state = await r.reconcile.start('shikimori')
+    expect(state.canRemove).toBe(false)
+    expect(() => r.reconcile.apply('shikimori', [decide(r, 'shikimori', 1, 'remove')])).toThrow(
+      /isn't available/
+    )
+    expect(r.removed).toEqual([])
+  })
+})
+
+describe('resumable', () => {
+  it('decide, skip one, apply a page, cancel, restart, re-run: applied titles stay gone; undecided and skipped ones come back; no store key', async () => {
+    const r = make({ mal: true, pageSize: 2 })
+    r.shikiHas([1, rv()], [2, rv()], [3, rv()], [4, rv()], [5, rv()])
+    // Every key the review's run writes must already exist: it adds none.
+    const fresh: string[] = []
+    const set = r.store.set.bind(r.store)
+    r.store.set = (key: string, value: unknown) => {
+      if (!r.store.has(key)) fresh.push(key)
+      set(key, value)
+    }
+    await r.reconcile.start('mal')
+    // 1, 2: applied. 3: skipped (never sent). 4, 5: undecided.
+    r.reconcile.apply(
+      'mal',
+      [1, 2].map((m) => decide(r, 'mal', m, 'add-to-other'))
+    )
+    await settle()
+    expect(r.malFake.upserts.map((u) => u.ref.malId)).toEqual([1, 2])
+    r.reconcile.cancel('mal')
+    expect(r.reconcile.get('mal')).toBeNull()
+
+    r.restart()
+    const again = await r.reconcile.start('mal')
+    expect(again.rows.map((x) => [x.malId, x.category])).toEqual([
+      [3, 'only-primary'],
+      [4, 'only-primary'],
+      [5, 'only-primary']
+    ])
+    expect(fresh).toEqual([])
+  })
+
+  it('closing keeps the held review: a second start resumes it, decisions and applied counts included, without re-reading', async () => {
+    const r = make({ mal: true })
+    r.shikiHas([1, rv()], [2, rv()])
+    expect((await r.reconcile.start('mal')).readError).toBeNull()
+    r.offline.value = true
+    r.reconcile.apply('mal', [decide(r, 'mal', 1, 'add-to-other')])
+    await vi.advanceTimersByTimeAsync(0)
+    const listReads = r.progress().filter((e) => e.phase === 'read').length
+    const resumed = await r.reconcile.start('mal')
+    expect(r.progress().filter((e) => e.phase === 'read').length).toBe(listReads)
+    expect(resumed.targets).toEqual([
+      {
+        trackerId: 'mal',
+        sent: 0,
+        total: 1,
+        etaMs: null,
+        error: 'Offline: sends once you reconnect'
+      }
+    ])
+  })
+
+  it('a primary change ends the held review', async () => {
+    const r = make({ mal: true })
+    r.shikiHas([1, rv()])
+    await r.reconcile.start('mal')
+    r.store.set('trackerPrimary', 'anilist')
+    expect(r.reconcile.get('mal')).toBeNull()
+  })
+})
+
+describe('refusals', () => {
+  it('start refuses the primary and a tracker that isn’t connected; apply refuses with no review', async () => {
+    const r = make()
+    await expect(r.reconcile.start('shikimori')).rejects.toThrow('Shikimori is the primary')
+    await expect(r.reconcile.start('mal')).rejects.toThrow("MyAnimeList isn't connected")
+    expect(() => r.reconcile.apply('anilist', [])).toThrow('No AniList review is open')
+  })
+})

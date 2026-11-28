@@ -1,8 +1,9 @@
 // The `tracker:*` account, auth and logout channels (#695), the primary,
 // mirror and feature-source setters (#696), the rate, sync-status and
 // queue channels (#694, epic #688), the details read (#706), the calendar
-// (#709), the chronology (#710), "Copy from primary" (#705) and the merged
-// Friends reads (#712). Each handler validates its arguments, calls the shared
+// (#709), the chronology (#710), "Copy from primary" (#705), the merged
+// Friends reads (#712) and the reconcile review (#708). Each handler
+// validates its arguments, calls the shared
 // function its `shikimori:*` alias calls too (in
 // `services/trackers/rates.ts`, or `trackers/lifecycle.ts` for the accounts),
 // and shapes the reply per `trackerId`. This router names none of the
@@ -16,6 +17,7 @@ import { STATUS_ORDER } from '../lib/shikimori-rate'
 import { isTrackerId } from '../services/trackers/rates'
 import { isFeatureKey } from '@shared/trackers/feature-source'
 import type { ApplyOutcome } from '../services/trackers/fan-out'
+import type { ReconcileDecision } from '../lib/tracker-reconcile-diff'
 import { AniListUnmappedError } from '../trackers/anilist/errors'
 import { storedAnilistMediaId } from '../trackers/anilist/id-map'
 import { getClientConfig, setClientConfig } from '../trackers/client-config'
@@ -100,6 +102,34 @@ function logoutArg(value: unknown): TrackerLogoutOptions {
   return { pending }
 }
 
+const RECONCILE_CHOICES: readonly TrackerReconcileChoice[] = [
+  'primary',
+  'other',
+  'add-to-other',
+  'add-to-primary',
+  'remove'
+]
+const RATE_FIELD_NAMES: readonly SyncRateField[] = ['episodes', 'status', 'score', 'rewatches']
+
+function decisionsArg(value: unknown): ReconcileDecision[] {
+  if (!Array.isArray(value)) throw new Error('Invalid decisions')
+  return value.map((raw): ReconcileDecision => {
+    const d = (raw ?? {}) as Record<string, unknown>
+    const choice = d.choice as TrackerReconcileChoice
+    if (!RECONCILE_CHOICES.includes(choice)) throw new Error(`Invalid choice: ${String(d.choice)}`)
+    const fields = Array.isArray(d.fields) ? d.fields : []
+    for (const f of fields) {
+      if (!RATE_FIELD_NAMES.includes(f as SyncRateField)) throw new Error(`Invalid field: ${f}`)
+    }
+    return {
+      malId: malIdArg(d.malId),
+      choice,
+      fields: fields as SyncRateField[],
+      values: rateValuesArg(d.values)
+    }
+  })
+}
+
 function featureArg(value: unknown): TrackerFeature {
   if (!isFeatureKey(value)) throw new Error(`Unknown feature: ${String(value)}`)
   return value
@@ -129,7 +159,8 @@ export function register({
   anilistCalendar,
   anilistRelated,
   malRelated,
-  trackerFriends
+  trackerFriends,
+  trackerReconcile
 }: AppDeps): void {
   // `shikimori:get-calendar`'s body (#709): the same function, so the two
   // channels can't disagree while Shikimori is the `calendar` source.
@@ -219,6 +250,35 @@ export function register({
         trackerId === null ? null : trackerIdArg(trackerId)
       )
   )
+
+  // The connect-time reconcile review (#708): the tracker under review against
+  // the current primary. `docs/trackers.md` § The reconcile review.
+  const reconcile = (): NonNullable<typeof trackerReconcile> => {
+    if (!trackerReconcile) throw new Error("The review isn't available")
+    return trackerReconcile
+  }
+
+  ipcMain.handle(
+    CHANNELS.TRACKER_RECONCILE_START,
+    (_event, trackerId: unknown): Promise<TrackerReconcileState> =>
+      reconcile().start(trackerIdArg(trackerId))
+  )
+
+  ipcMain.handle(
+    CHANNELS.TRACKER_RECONCILE_GET,
+    (_event, trackerId: unknown): TrackerReconcileState | null =>
+      reconcile().get(trackerIdArg(trackerId))
+  )
+
+  ipcMain.handle(
+    CHANNELS.TRACKER_RECONCILE_APPLY,
+    (_event, trackerId: unknown, decisions: unknown): TrackerReconcileState =>
+      reconcile().apply(trackerIdArg(trackerId), decisionsArg(decisions))
+  )
+
+  ipcMain.handle(CHANNELS.TRACKER_RECONCILE_CANCEL, (_event, trackerId: unknown): void => {
+    reconcile().cancel(trackerIdArg(trackerId))
+  })
 
   ipcMain.handle(
     CHANNELS.TRACKER_GET_CLIENT_CONFIG,

@@ -42,7 +42,8 @@ import {
   type TrackerProvider,
   type TrackerRateEntry,
   type TrackerRateField,
-  type TrackerRef
+  type TrackerRef,
+  type TrackerUnkeyedEntry
 } from '../../src/main/trackers/types'
 import { T0, iso } from './fake-shikimori'
 
@@ -216,6 +217,11 @@ export interface FakeTracker<P extends TrackerId> {
   readonly detailsCache: Map<number, TrackerDetails>
   /** Every read the server answered, in order. */
   readonly serverReads: FakeServerRead[]
+  /**
+   * AniList only: list rows whose media has no `idMal` (#708). A list read
+   * leaves them out and reports them through `onUnkeyed`, as the provider does.
+   */
+  readonly unkeyed: TrackerUnkeyedEntry[]
   user: TrackerUser & { token: string }
   set(malId: number, values: Partial<RateValues>, opts?: { at?: number; scoreRaw?: number }): void
   /** The next `times` calls of `member` (any data member when omitted) answer with `reply`. */
@@ -446,6 +452,7 @@ export function createFakeTracker<P extends TrackerId>(
     }
   }
 
+  const unkeyed: TrackerUnkeyedEntry[] = []
   const fake: FakeTracker<P> = {
     id,
     rows,
@@ -454,6 +461,7 @@ export function createFakeTracker<P extends TrackerId>(
     details,
     detailsCache,
     serverReads,
+    unkeyed,
     signIn,
     user: { id: 1, nickname: `${id}-user`, avatar: null, token: `fake-access-token-${id}` },
     set(malId, values, opts = {}) {
@@ -495,6 +503,7 @@ export function createFakeTracker<P extends TrackerId>(
       details.clear()
       detailsCache.clear()
       serverReads.length = 0
+      unkeyed.length = 0
       failures = []
       clock = T0 + 1_000_000
     },
@@ -537,6 +546,7 @@ export function createFakeTracker<P extends TrackerId>(
             native: native(row)
           })
         }
+        if (id === 'anilist') opts?.onUnkeyed?.(unkeyed.map((u) => ({ ...u })))
         return out
       },
       async getEntry(_session, ref) {

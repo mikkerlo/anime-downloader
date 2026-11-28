@@ -18,6 +18,7 @@ import type { TrackerFanOut } from '../services/trackers/fan-out'
 import type { TrackerRates } from '../services/trackers/rates'
 import type { TrackerChoices } from '../services/trackers/choices'
 import type { TrackerFriends } from '../services/trackers/friends'
+import type { TrackerReconcile } from '../services/trackers/reconcile'
 import type { DownloadManager } from '../download-manager'
 import type { ShikiUserRateStatus } from '../shikimori'
 import type { AutoDlReason, AutoDlTickResult } from '../auto-downloader'
@@ -163,6 +164,11 @@ export interface AppDeps {
    * and the aliases build a Shikimori-only one.
    */
   trackerFriends?: TrackerFriends
+  /**
+   * The connect-time reconcile review (#708) behind `tracker:reconcile-*`.
+   * Without it those channels refuse.
+   */
+  trackerReconcile?: TrackerReconcile
   /** Resolves smotret-anime entries for a batch of MAL ids (poster-enriched). */
   lookupByMalIds: (malIds: number[]) => Promise<Record<number, AnimeSearchResult>>
   /** Emits `cleanup:prompt` when a downloaded show transitions to `completed`. */

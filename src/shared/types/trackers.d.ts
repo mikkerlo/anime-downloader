@@ -169,7 +169,7 @@ interface TrackerAccountsState {
   // a payload without it reads as false.
   newTrackerCardsEnabled?: boolean
   // Connecting a second tracker (#701): true in an unpackaged build, false in
-  // a packaged one until #708 removes the flag. While false, a card for a
+  // a packaged one until the flag's flip (after #716). While false, a card for a
   // tracker that isn't connected hides its Connect action when another
   // tracker is. Main always sends it; a payload without it reads as false.
   secondTrackerEnabled?: boolean
@@ -373,4 +373,82 @@ interface TrackerSetMirrorResult {
   pendingMirrorChanges?: number
   discarded?: number
   offerReconcile?: boolean
+}
+
+// ---- The reconcile review (#708) ---------------------------------------------
+// The tracker under review ("other": just connected, or its mirror switched
+// back on) against the current primary. Main holds the review per tracker for
+// the session; nothing about it is stored.
+
+// A row's choice. `primary` / `other`: which side wins a `differs` row.
+// `add-to-other` / `add-to-primary`: copy a one-side title across. `remove`:
+// delete the reviewed tracker's entry (only where its provider can). "Skip" is
+// not a choice main holds: a skipped row is simply not sent.
+type TrackerReconcileChoice = 'primary' | 'other' | 'add-to-other' | 'add-to-primary' | 'remove'
+
+// One decision as the sheet sends it. `fields` are the fields it decides (a
+// `differs` row's differing fields; ignored for an add or a remove), and
+// `values` the winner's values as shown: what the user decided on.
+interface TrackerReconcileDecision {
+  malId: number
+  choice: TrackerReconcileChoice
+  fields: SyncRateField[]
+  values: TrackerRateValues
+}
+
+// One row. `key` is `mal:<id>`, or `unkeyed:<n>` for a listed entry with no
+// MAL id. `primary` / `other` are each side's projected values (null with no
+// entry). `fields`: a `differs` row's differing fields. `reason`: an
+// `unmatched` row's (`not-on-<tracker>`, `no-mal-id`). `error`: a pending
+// lookup's or a failed remove's. `decision`: held, its page not queued yet.
+// `returned`: an apply-time recompute put the row back to undecided.
+interface TrackerReconcileRow {
+  key: string
+  malId: number | null
+  category: 'differs' | 'only-primary' | 'only-other' | 'unmatched' | 'pending-lookup'
+  title: string
+  poster: string | null
+  primary: TrackerRateValues | null
+  other: TrackerRateValues | null
+  fields: SyncRateField[]
+  reason?: string
+  error?: string | null
+  decision?: TrackerReconcileChoice
+  returned?: boolean
+}
+
+// The winners queued to one tracker. `sent` of `total` have settled; `etaMs`
+// is null for a target with no limiter rate (Shikimori, MAL). `error` is why
+// its pages are paused (rate limited, session expired, offline), else null.
+interface TrackerReconcileTarget {
+  trackerId: TrackerId
+  sent: number
+  total: number
+  etaMs: number | null
+  error: string | null
+}
+
+// `tracker:reconcile-start` / `-get` / `-apply`. `phase` is `reading` while
+// the reviewed list (and any id-map lookups) is read. `canRemove` says whether
+// the reviewed tracker's provider can delete (never Shikimori).
+interface TrackerReconcileState {
+  trackerId: TrackerId
+  primary: TrackerId
+  phase: 'reading' | 'ready'
+  readError: string | null
+  canRemove: boolean
+  rows: TrackerReconcileRow[]
+  targets: TrackerReconcileTarget[]
+}
+
+// `tracker:reconcile-progress`. `read`: the list read and the id-map lookups.
+// `apply`: one target's winners (`target`), with `etaMs` null where that
+// target has no limiter rate.
+interface TrackerReconcileProgressEvent {
+  trackerId: TrackerId
+  phase: 'read' | 'apply'
+  done: number
+  total: number
+  etaMs: number | null
+  target?: TrackerId
 }

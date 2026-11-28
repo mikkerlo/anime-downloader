@@ -61,6 +61,9 @@ const EMPTY_SYNC_STATUS: TrackerSyncStatus = {
 
 type PerTracker<T> = Partial<Record<TrackerId, T>>
 
+/** A row's pick in the reconcile sheet (#708): a choice main holds once applied, or a skip. */
+export type TrackerReconcilePick = TrackerReconcileChoice | 'skip'
+
 /** The Auto-download hint when an account is connected but nothing can be the `airing` source (#706). */
 export const AIRING_UNAVAILABLE_HINT =
   'MyAnimeList has no airing data — connect AniList or Shikimori to auto-download'
@@ -122,8 +125,8 @@ export const useTrackersStore = defineStore('trackers', () => {
   const secondTrackerEnabled = ref(false)
   // The trackers main has a primary write path for: the primary picker's options.
   const primaryCapable = ref<TrackerId[]>([])
-  // The mirror-on "Review differences" action. #708 (T10) sets it; until then
-  // it is null and the offer stays hidden.
+  // The mirror-on "Review differences" action (#701). #708 sets it below to
+  // `openReconcileSheet`; while null, T5b's offer stays hidden.
   const openReconcile = ref<((trackerId: TrackerId) => void) | null>(null)
   const ratesByTracker = ref<PerTracker<TrackerRateEntry[]>>({})
   const queuedAfterByTracker = ref<PerTracker<Record<number, TrackerRateValues>>>({})
@@ -204,6 +207,115 @@ export const useTrackersStore = defineStore('trackers', () => {
   // projection. The held title's refetch follows the queue event it emits.
   function copyFromPrimary(id: TrackerId, malId: number): Promise<TrackerRateValues | null> {
     return window.api.trackerCopyFromPrimary(id, malId)
+  }
+
+  // ---- The reconcile review (#708) ------------------------------------------
+  // Main holds the review per reviewed tracker; the sheet's picks (skips
+  // included) live here for the session, so closing the sheet and opening it
+  // again resumes. Nothing is stored: a skipped row comes back on the next review.
+  const reconcileOpenFor = ref<TrackerId | null>(null)
+  const reconcileStates = ref<PerTracker<TrackerReconcileState>>({})
+  const reconcileErrors = ref<PerTracker<string>>({})
+  const reconcileReadProgress = ref<PerTracker<TrackerReconcileProgressEvent>>({})
+  const reconcilePicks = ref<PerTracker<Record<string, TrackerReconcilePick>>>({})
+
+  function setReconcileState(id: TrackerId, state: TrackerReconcileState): void {
+    reconcileStates.value = { ...reconcileStates.value, [id]: state }
+    // A row main put back to undecided is decided again on its fresh values.
+    const picks = { ...(reconcilePicks.value[id] ?? {}) }
+    let changed = false
+    for (const row of state.rows) {
+      if (row.returned && picks[row.key] !== undefined) {
+        delete picks[row.key]
+        changed = true
+      }
+    }
+    if (changed) reconcilePicks.value = { ...reconcilePicks.value, [id]: picks }
+  }
+
+  async function openReconcileSheet(id: TrackerId): Promise<void> {
+    reconcileOpenFor.value = id
+    reconcileErrors.value = without(reconcileErrors.value, id)
+    try {
+      setReconcileState(id, await window.api.trackerReconcileStart(id))
+    } catch (err) {
+      reconcileErrors.value = {
+        ...reconcileErrors.value,
+        [id]: err instanceof Error ? err.message : String(err)
+      }
+    }
+  }
+  openReconcile.value = (id) => void openReconcileSheet(id)
+
+  /** Closes the sheet; main keeps the review and this store keeps the picks. */
+  function closeReconcile(): void {
+    reconcileOpenFor.value = null
+  }
+
+  async function refreshReconcile(id: TrackerId): Promise<void> {
+    const state = await window.api.trackerReconcileGet(id)
+    if (state) setReconcileState(id, state)
+    else reconcileStates.value = without(reconcileStates.value, id)
+  }
+
+  function setReconcilePick(id: TrackerId, key: string, pick: TrackerReconcilePick | null): void {
+    const picks = { ...(reconcilePicks.value[id] ?? {}) }
+    if (pick === null) delete picks[key]
+    else picks[key] = pick
+    reconcilePicks.value = { ...reconcilePicks.value, [id]: picks }
+  }
+
+  /** Sends the picked decisions; their picks leave the store, now that main holds them. */
+  async function applyReconcile(
+    id: TrackerId,
+    decisions: TrackerReconcileDecision[]
+  ): Promise<void> {
+    const state = await window.api.trackerReconcileApply(id, decisions)
+    const sent = new Set(decisions.map((d) => `mal:${d.malId}`))
+    const picks = Object.fromEntries(
+      Object.entries(reconcilePicks.value[id] ?? {}).filter(([key]) => !sent.has(key))
+    )
+    reconcilePicks.value = { ...reconcilePicks.value, [id]: picks }
+    setReconcileState(id, state)
+  }
+
+  /** Ends the review: main drops it (queued winners stay queued) and the picks go. */
+  async function cancelReconcile(id: TrackerId): Promise<void> {
+    await window.api.trackerReconcileCancel(id)
+    reconcileStates.value = without(reconcileStates.value, id)
+    reconcilePicks.value = without(reconcilePicks.value, id)
+    reconcileReadProgress.value = without(reconcileReadProgress.value, id)
+    if (reconcileOpenFor.value === id) reconcileOpenFor.value = null
+  }
+
+  /**
+   * After a sign-in's successful auth result (#708 § 5): with 2+ trackers
+   * connected once that account is in, the review opens for it. The count
+   * comes from a fresh accounts read, since the broadcast may not have landed;
+   * a reconnect of the same account opens nothing.
+   */
+  async function reviewAfterConnect(id: TrackerId, previousUserId?: number): Promise<void> {
+    let next: TrackerAccountsState
+    try {
+      next = await window.api.trackerListAccounts()
+    } catch {
+      return
+    }
+    const user = next.accounts.find((a) => a.trackerId === id)?.user
+    if (!user || user.id === previousUserId) return
+    const count = next.accounts.filter((a) => a.user !== null).length
+    if (count >= 2 && next.primary !== id) await openReconcileSheet(id)
+  }
+
+  // Coalesced per tracker: a page settling emits per item.
+  const reconcileRefresh = new Set<TrackerId>()
+  function scheduleReconcileRefresh(id: TrackerId): void {
+    if (reconcileRefresh.has(id) || !reconcileStates.value[id]) return
+    reconcileRefresh.add(id)
+    queueMicrotask(() => {
+      reconcileRefresh.delete(id)
+      void refreshReconcile(id).catch(() => {})
+    })
   }
 
   // The account half of the Auto-download gate: the `airing` source resolves,
@@ -366,6 +478,10 @@ export const useTrackersStore = defineStore('trackers', () => {
     queueLengthByTracker.value = without(queueLengthByTracker.value, id)
     friendsByTracker.value = without(friendsByTracker.value, id)
     friendsSources.value = without(friendsSources.value, id)
+    // Main ends a review whose account went away; so does the sheet.
+    reconcileStates.value = without(reconcileStates.value, id)
+    reconcilePicks.value = without(reconcilePicks.value, id)
+    if (reconcileOpenFor.value === id) reconcileOpenFor.value = null
     const states: typeof rateStates.value = {}
     for (const [malId, byTracker] of Object.entries(rateStates.value)) {
       states[Number(malId)] = without(byTracker, id)
@@ -521,6 +637,14 @@ export const useTrackersStore = defineStore('trackers', () => {
     friendsGen.set(trackerId, (friendsGen.get(trackerId) ?? 0) + 1)
     friendsByTracker.value = { ...friendsByTracker.value, [trackerId]: cards }
   })
+  // The review's read and apply progress (#708): the read phase's counts are
+  // kept for the sheet's bar; every event refreshes a held review's rows.
+  void window.api.onTrackerReconcileProgress((e) => {
+    if (e.phase === 'read') {
+      reconcileReadProgress.value = { ...reconcileReadProgress.value, [e.trackerId]: e }
+    }
+    scheduleReconcileRefresh(e.trackerId)
+  })
   // Details aren't the account's, so they land whether or not it is connected.
   void window.api.onTrackerDetailsUpdated(({ trackerId, malId, details }) => {
     detailsByTracker.value = {
@@ -559,6 +683,18 @@ export const useTrackersStore = defineStore('trackers', () => {
     secondTrackerEnabled,
     primaryCapable,
     openReconcile,
+    reconcileOpenFor,
+    reconcileStates,
+    reconcileErrors,
+    reconcileReadProgress,
+    reconcilePicks,
+    openReconcileSheet,
+    closeReconcile,
+    refreshReconcile,
+    setReconcilePick,
+    applyReconcile,
+    cancelReconcile,
+    reviewAfterConnect,
     multiAccount,
     mirrorOn,
     setPrimary,

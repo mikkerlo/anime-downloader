@@ -40,6 +40,7 @@ import {
   type AniListSyncService
 } from '../../src/main/trackers/anilist/sync'
 import type { TrackerSyncService } from '../../src/main/services/trackers/sync'
+import { createTrackerFanOut, type TrackerFanOut } from '../../src/main/services/trackers/fan-out'
 
 const ID = String(ANIME)
 const rows = (eps: number[], at: number) =>
@@ -227,6 +228,141 @@ describe('the real AniList provider, codec and drain as the owner tracker’s le
       ).toBe(false)
       const base = await pc.bases.read(`anilist-${ALICE.id}`)
       expect(base!.doc.titles[ID].rate!.episodes).toMatchObject({ value: 6, origin: 'anilist' })
+      expect(pc.store.get('shikimoriUpdateQueue')).toEqual([])
+    } finally {
+      world.server.restore()
+    }
+  })
+})
+
+describe('a Shikimori merge result mirrored to the real AniList provider, codec and drain (#716)', () => {
+  it('Shikimori gets the raise first; AniList’s queue grows only once Shikimori settles, and its drain sends progress 6 alone', async () => {
+    const MEDIA = 109001
+    const world = createAniListWorld({
+      entries: [
+        {
+          id: 777,
+          mediaId: MEDIA,
+          idMal: MAL,
+          status: 'CURRENT',
+          score: 85,
+          progress: 3,
+          repeat: 0,
+          updatedAt: 1
+        }
+      ]
+    })
+    try {
+      server.set(MAL, { episodes: 3, score: 6 }, T0)
+      let sync!: AniListSyncService
+      let vault!: ReturnType<typeof createCredentialVault>
+      const built: { fanOut?: TrackerFanOut } = {}
+      const pc = makePc({
+        store: {
+          watchProgress: rows([1, 2, 3], T0),
+          shikimoriUserRates: [cacheEntry(MAL, ANIME, vals({ episodes: 3, score: 6 }), T0)],
+          anilistUser: ALICE,
+          anilistUpdateQueue: [],
+          anilistParkedQueues: {},
+          anilistUserRates: []
+        },
+        wire: (store) => {
+          vault = createCredentialVault({
+            store,
+            safeStorage: createFakeSafeStorage({ async: false }).holder,
+            warn: () => {}
+          })
+          const provider = createAniListProvider({
+            store: store as never,
+            vault,
+            limiter: createAniListLimiter({ deadTokenError }),
+            onSessionExpired: () => {},
+            log: { log: () => {}, warn: () => {} }
+          })
+          sync = createAniListSyncService(provider, {
+            store: store as never,
+            broadcast: () => {},
+            syncStatusChannel: 's',
+            offlineQueueChangedChannel: 'q',
+            rateUpdatedChannel: 'r',
+            ratesRefreshedChannel: 'f'
+          })
+          // The fan-out is built once the Shikimori instance exists, as in `index.ts`.
+          return {
+            legs: [
+              { sync: sync as unknown as TrackerSyncService<unknown, unknown>, provider } as never
+            ],
+            mirrors: {
+              applyChange: (...a) => built.fanOut!.applyChange(...a),
+              projection: (...a) => built.fanOut!.projection(...a),
+              mirrorTargets: (...a) => built.fanOut!.mirrorTargets(...a)
+            }
+          }
+        }
+      })
+      built.fanOut = createTrackerFanOut({
+        store: pc.store as never,
+        trackers: [
+          { sync: pc.sync.tracker as TrackerSyncService<unknown, unknown> },
+          { sync: sync as unknown as TrackerSyncService<unknown, unknown> }
+        ]
+      })
+      await vault.write('anilistCredentials', { accessToken: 'tok-alice', expiresAt: null })
+      await sync.refreshRates({ keepQueued: false })
+      const W = (eps: number[], at: number, origin: string) =>
+        Object.fromEntries(eps.map((e) => [String(e), watch(true, at + e, 0, origin)]))
+      const { root, libraryId } = await makeLibrary({
+        doc: doc({
+          [ID]: {
+            watch: { ...W([1, 2, 3], T0, 'pc-owner'), ...W([4, 5, 6], T0 + 1000, 'pc-claim') },
+            rate: rate({ episodes: 3, score: 6 }, T0, 'pc-owner', MAL)
+          }
+        })
+      })
+      await pc.attach(root)
+      await pc.bases.write(`library-${libraryId}`, {
+        stateGeneration: (await readLibrary(root).then((r) =>
+          r.status === 'ok' ? r.manifest.stateGeneration : null
+        )) as number,
+        doc: doc({
+          [ID]: {
+            watch: W([1, 2, 3], T0, 'pc-owner'),
+            rate: rate({ episodes: 3, score: 6 }, T0, 'pc-owner', MAL)
+          }
+        })
+      })
+      const kicked = vi.spyOn(pc.sync, 'syncShikimoriQueue').mockResolvedValue(undefined)
+      const res = await pc.runner.runAll('manual')
+      expect(res.libraries[0]).toMatchObject({ drive: 'ok', shikimori: 'ok' })
+      expect(pc.store.get('shikimoriUpdateQueue')).toMatchObject([
+        { after: { episodes: 6 }, fields: ['episodes'] }
+      ])
+      expect(pc.store.get('anilistUpdateQueue')).toEqual([])
+
+      kicked.mockRestore()
+      const held = vi.spyOn(sync, 'syncQueue').mockResolvedValue(undefined)
+      await pc.sync.drainNow()
+      await pc.runner.quiesce()
+      expect(server.get(MAL)!.episodes).toBe(6)
+      expect(pc.store.get('anilistUpdateQueue')).toMatchObject([
+        {
+          fields: ['episodes'],
+          after: { episodes: 6 },
+          via: 'mirror',
+          origin: { kind: 'sync-merge', provenance: { episodes: { libraryId } } }
+        }
+      ])
+      expect(world.saves()).toEqual([])
+
+      held.mockRestore()
+      await sync.drainNow()
+      await pc.runner.quiesce()
+      expect(world.entries.get(MEDIA)).toMatchObject({ progress: 6, score: 85 })
+      expect(world.saves()).toHaveLength(1)
+      expect(world.saves()[0]).toMatchObject({ mediaId: MEDIA, progress: 6 })
+      expect(world.saves()[0]).not.toHaveProperty('scoreRaw')
+      expect(pc.store.get('anilistUpdateQueue')).toEqual([])
+      // A `via` settle never touches the owner's side: Shikimori's queue stays empty.
       expect(pc.store.get('shikimoriUpdateQueue')).toEqual([])
     } finally {
       world.server.restore()

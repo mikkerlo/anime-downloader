@@ -969,6 +969,34 @@ describe('discardQueue (§ 7)', () => {
   })
 })
 
+describe('mirrorTargets: where a settled merge result goes (#716)', () => {
+  const connectMal = (r: ReturnType<typeof rig>) =>
+    r.store.set('myanimelistUser', { id: 3, nickname: 'ml', avatar: null })
+
+  it('every connected tracker a user change would write that has the title, minus the owner', () => {
+    const r = rig()
+    connectMal(r)
+    expect(r.fan.mirrorTargets('shikimori', 1)).toEqual(['anilist', 'mal'])
+    expect(r.fan.mirrorTargets('anilist', 1)).toEqual(['shikimori', 'mal'])
+    // Not on AniList: its provider says so.
+    expect(r.fan.mirrorTargets('shikimori', UNMAPPED_MAL_ID)).toEqual([])
+  })
+
+  it('a disconnected tracker is no target', () => {
+    const r = rig()
+    expect(r.fan.mirrorTargets('shikimori', 1)).toEqual(['anilist'])
+  })
+
+  it('a mirror toggled off is no target; the primary is one whatever its toggle says', () => {
+    const r = rig()
+    connectMal(r)
+    r.store.set('trackerMirror', { anilist: false, shikimori: false })
+    expect(r.fan.mirrorTargets('mal', 1)).toEqual(['shikimori'])
+    r.primary('anilist')
+    expect(r.fan.mirrorTargets('mal', 1)).toEqual(['anilist'])
+  })
+})
+
 describe('the Shikimori handlers own their reply shape (#692 review)', () => {
   /** The real router on the rig's store and fan-out; returns an invoker. */
   function router(r: ReturnType<typeof rig>) {

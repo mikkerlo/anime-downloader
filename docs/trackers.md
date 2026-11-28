@@ -402,8 +402,9 @@ row behind) or null (mark-watched).
 - **`'mirror'` and `'reconcile'` changes** use the same builder with
   `via: 'mirror'` / `via: 'reconcile'`, restricted to `fields` when given; a
   `'mirror'` change keeps a carried `origin` (#716) and never writes
-  `resolvedFields`. Neither fans out again, and the drain's settle never calls
-  `applyChange`. A `'merge'` change is refused: the merge leg and the conflict
+  `resolvedFields`. Neither fans out again, and the drain never calls
+  `applyChange` (the runner's settle listener does, for #716's merge mirrors,
+  below). A `'merge'` change is refused: the merge leg and the conflict
   resolution keep writing through `mergeQueues`, with no cache patch.
 - **Clocks and the prompt.** A user change stamps each target tracker's clock
   (`rateClockKey`): the primary through its own branch, each mirror and copy
@@ -426,6 +427,38 @@ row behind) or null (mark-watched).
 | `'mirror'` | that tracker's queue, `via: 'mirror'` | none | never | never |
 | `'reconcile'` | that tracker's queue, `via: 'reconcile'` | none (T10's) | never | never |
 | `'merge'` | refused: `mergeQueues`, as today | none | never | never |
+
+### Merge results, mirrored on the owner's settle (#716)
+
+A `'merge'` write never reaches the mirrors when it is queued. The runner's
+settle listener mirrors it once the owner's tracker has settled it, through
+`SyncRunnerDeps.mirrors` (`index.ts` passes the fan-out):
+
+- **The trigger.** A settled item of the owner's tracker with `provenance` and
+  no `via`, `applied` / `partial` / `created`. Nothing on `server-won` or
+  `dropped`, and a raise path F cancels never queued, so it never settles.
+- **The fields.** `fieldsApplied ∩ keys(provenance)`: a user edit consolidated
+  into the item was fanned out when it was written. A field whose provenance
+  names a library no longer attached (`attached.get` is null, or any of a
+  resolution's `libraryIds`) is dropped, under the runner lock, so a Forget
+  that won the lock leaves nothing to strip. The values are the settled row's
+  (Shikimori's `rate`; another tracker's `after` on the applied fields).
+- **The targets.** `mirrorTargets(owner, malId)`: every connected tracker a
+  `'user'` change would write (the primary whatever its toggle says, and each
+  mirror with its toggle on) that has the title, minus the owner. A target with
+  no row for the title, cached or queued (`projection` is null), is skipped and
+  logged with the tracker and MAL id; one holding only a queued create gets it.
+- **The write.** `applyChange(malId, { kind: 'set', values, fields, origin },
+  { target, cause: 'mirror' })`: field-scoped against that tracker's
+  projection, `via: 'mirror'`, the provenance carried (Forget strips it), never
+  `resolvedFields` (a resolution's mirror takes the scoped drift rule), no clock
+  and no prompt. A failure is logged per target and never fails the settle.
+- **A `via` settle** (`'mirror'`, `'reconcile'` or `'copy'`) is ignored by the
+  settle listener: no pending field, drop counter, conflict or base, and it is
+  never mirrored again.
+- **Forget** reverts a stripped live `via: 'mirror'` entry's fields in that
+  tracker's cache through `revertAndRebase`'s cache step (below), one codec
+  patch per row, with no refresh; parked buckets are stripped and rebased only.
 
 ### Consolidation and the drop match
 
@@ -454,7 +487,8 @@ returns the count. `mirrorQueueCount(trackerId)` counts those entries for the
 setter's "N changes won't be sent".
 
 The revert and the rebase are one pure helper, `revertAndRebase(slots, opts)`
-in `lib/shikimori-queue.ts`, shared with Forget (#716 § 5 adds its cache step).
+in `lib/shikimori-queue.ts`, shared with Forget (its cache step for stripped
+live `via: 'mirror'` entries, #716).
 A slot is one queue entry through a strip: as queued, what is left of it, and
 the fields taken. Per title with a cached row, for each stripped field `f`,
 with `L` the last stripped entry that has `f`:
@@ -1892,7 +1926,8 @@ has the leg; this is what it takes from a tracker.
   `provider.listEntries` (its session from `auth()`), reads the cache through
   the codec's `entryOf`, patches it through `patchCachedRate`, queues through
   `mergeQueues` into `<provider>UpdateQueue` (never `applyChange`), and listens
-  to the instance's `onItemSettled` for path C and the drop counter. Both
+  to the instance's `onItemSettled` for path C, the drop counter and the merge
+  mirrors (§ Merge results, mirrored on the owner's settle). Both
   AniList's and MAL's codecs move a row's only time on a local patch, so a
   pending field counts as replaced by a refresh when the cache shows another
   value. A tracker with no instance passed (only in tests now) can't be an

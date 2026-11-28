@@ -12,8 +12,12 @@ import { createSyncBaseStore } from '../../src/main/lib/sync-state/bases'
 import { createAttachedLibraryService } from '../../src/main/services/attached-library'
 import { createShikimoriSyncService } from '../../src/main/services/shikimori-sync'
 import { createSyncRunner, type SyncRunnerDeps } from '../../src/main/services/sync-runner'
+import { createTrackerFanOut, type TrackerFanOut } from '../../src/main/services/trackers/fan-out'
 import { queuedAfterOf } from '../../src/main/services/trackers/rates'
-import type { TrackerSyncService } from '../../src/main/services/trackers/sync'
+import type {
+  TrackerSyncService,
+  TrackerSyncServiceDeps
+} from '../../src/main/services/trackers/sync'
 import { createShikimoriEventBridge } from '../../src/main/trackers/events'
 import { EVENT_CHANNELS } from '../../src/shared/ipc/channels'
 import { InMemoryStorage } from './in-memory-storage'
@@ -157,6 +161,14 @@ export interface Pc {
   /** The AniList leg (#715), with `makePc({ anilist })`: the fake server and its sync instance. */
   anilist?: { fake: FakeTracker<'anilist'>; sync: TrackerSyncService<unknown, unknown> }
   mal?: { fake: FakeTracker<'mal'>; sync: TrackerSyncService<unknown, unknown> }
+  /** The fan-out the runner mirrors through, with `makePc({ mirrors: true })` (#716). */
+  fanOut?: TrackerFanOut
+  /** The runner's log spies. */
+  log: {
+    log: ReturnType<typeof vi.fn>
+    warn: ReturnType<typeof vi.fn>
+    error: ReturnType<typeof vi.fn>
+  }
   attach(
     root: string,
     opts?: { claim?: boolean; access?: 'read-write' | 'read-only' }
@@ -181,9 +193,14 @@ export function makePc(
      * the generic sync instance, signed in as `user` (null: signed out). Its
      * cache is `datedCodec` rows; MAL ids without an AniList media id aren't on it.
      */
-    anilist?: { user?: typeof ANILIST_USER | null }
+    anilist?: { user?: typeof ANILIST_USER | null; deps?: Partial<TrackerSyncServiceDeps> }
     /** The same for MyAnimeList (#715 after #702): every MAL id is on MAL. */
     mal?: { user?: typeof MAL_USER | null }
+    /**
+     * Wire the merge mirrors (#716) as `index.ts` does: the production fan-out
+     * over every tracker here, as the runner's `mirrors`. `Pc.fanOut` is it.
+     */
+    mirrors?: boolean
     /** Runner deps built on this PC's store before the runner is (a real provider's leg). */
     wire?: (store: InMemoryStorage) => Partial<SyncRunnerDeps>
   } = {}
@@ -284,7 +301,8 @@ export function makePc(
       isOffline: () => offline.value,
       fake,
       codec: datedCodec('anilist', () => clock.t) as never,
-      provider: { hasTitle: (malId: number) => ANILIST_MEDIA_IDS[malId] !== undefined }
+      provider: { hasTitle: (malId: number) => ANILIST_MEDIA_IDS[malId] !== undefined },
+      ...(opts.anilist.deps ? { deps: opts.anilist.deps } : {})
     }) as NonNullable<Pc['anilist']>
   }
   let mal: Pc['mal']
@@ -299,6 +317,16 @@ export function makePc(
     }) as NonNullable<Pc['mal']>
   }
   const extra = [anilist, mal].filter((t): t is NonNullable<typeof t> => !!t)
+  const fanOut = opts.mirrors
+    ? createTrackerFanOut({
+        store: store as never,
+        trackers: [
+          { sync: sync.tracker as TrackerSyncService<unknown, unknown> },
+          ...extra.map((t) => ({ sync: t.sync }))
+        ],
+        log: quiet
+      })
+    : undefined
   const runner = createSyncRunner({
     store: store as never,
     userDataDir: userData,
@@ -316,6 +344,7 @@ export function makePc(
           legs: extra.map((t) => ({ sync: t.sync, provider: t.fake.provider as never }))
         }
       : {}),
+    ...(fanOut ? { mirrors: fanOut } : {}),
     appVersion: '5.0.39',
     now: () => clock.t,
     log: quiet,
@@ -336,6 +365,8 @@ export function makePc(
     bases,
     ...(anilist ? { anilist } : {}),
     ...(mal ? { mal } : {}),
+    ...(fanOut ? { fanOut } : {}),
+    log: quiet,
     async attach(root, a = {}) {
       const r = await readLibrary(root)
       if (r.status === 'none' || !r.manifest) throw new Error('no library')

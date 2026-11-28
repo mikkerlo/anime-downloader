@@ -1,8 +1,9 @@
-// The Shikimori broadcast bridge (#694): the double-emit table. Each Shikimori
+// The Shikimori broadcast bridge (#694, #717): the emit table. Each Shikimori
 // emitter of the four rate, queue and status broadcasts, wired as `index.ts`
-// wires it (the bridge as its `broadcast`), sends the `shikimori:*` event with
-// today's payload and then its `tracker:*` twin with `trackerId: 'shikimori'`,
-// exactly once each. The sync-runner's rows are in `sync-runner.test.ts` and
+// wires it (the bridge as its `broadcast`), sends its raw payload on the
+// `tracker:*` channel, and the bridge shapes it with `trackerId: 'shikimori'`,
+// exactly once each; no `shikimori:*` twin goes out since #717. The
+// sync-runner's rows are in `sync-runner.test.ts` and
 // `sync-runner-resolve.test.ts` (`makePc({ bridge })`); the last block pins the
 // `index.ts` wiring itself, which no test can boot.
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
@@ -23,14 +24,16 @@ import { EVENT_CHANNELS, CHANNELS } from '../../src/shared/ipc/channels'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 import { T0, fakeApi, iso, server } from '../helpers/fake-shikimori'
 import {
+  REMOVED_SHIKIMORI_EVENTS,
   TRACKER_EVENTS,
-  expectQueueTwin,
-  expectRateTwin,
-  onlyTwin,
-  twinsOf
+  eventsOf,
+  expectQueueEvent,
+  expectRateEvent,
+  onlyEvent
 } from '../helpers/tracker-events'
 import { shikimoriOnlyTrackers } from '../helpers/tracker-fan-out'
 import { register } from '../../src/main/ipc/shikimori.ipc'
+import { register as registerTrackers } from '../../src/main/ipc/trackers.ipc'
 import type { AppDeps } from '../../src/main/ipc/index'
 import { createShikimoriSyncService } from '../../src/main/services/shikimori-sync'
 import { createRunnerRateRefresh } from '../../src/main/services/sync-runner/rate-refresh'
@@ -44,10 +47,10 @@ import type { QueuedShikimoriUpdate } from '../../src/main/lib/shikimori-queue'
 const USER = { id: 7, nickname: 'me', avatar: '' }
 const OTHER = { id: 8, nickname: 'other', avatar: '' }
 const MAL = 42
-const SR = EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED
-const SRR = EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED
-const SS = EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS
-const SQ = EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED
+const SR = EVENT_CHANNELS.TRACKER_RATE_UPDATED
+const SRR = EVENT_CHANNELS.TRACKER_RATES_REFRESHED
+const SS = EVENT_CHANNELS.TRACKER_SYNC_STATUS
+const SQ = EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED
 
 const rv = (episodes: number, score = 7): RateValues => ({
   episodes,
@@ -103,7 +106,7 @@ function rig(initial: Record<string, unknown> = {}) {
   })
   const wiring = shikimoriOnlyTrackers(store as never, sync, () => offline.value)
   ;(ipcMain.handle as unknown as Mock).mockClear()
-  register({
+  const deps = {
     store,
     shikimoriSyncService: sync,
     ...wiring,
@@ -112,7 +115,9 @@ function rig(initial: Record<string, unknown> = {}) {
     runAutoDownloadTick: async () => ({}),
     broadcast: bridge,
     offlineService: { isOffline: () => offline.value }
-  } as unknown as AppDeps)
+  } as unknown as AppDeps
+  register(deps)
+  registerTrackers(deps)
   const handlers = new Map<string, (...args: unknown[]) => unknown>(
     (ipcMain.handle as unknown as Mock).mock.calls.map(([c, h]) => [c, h])
   )
@@ -140,7 +145,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('the bridge: what each twin carries', () => {
+describe('the bridge: what each event carries', () => {
   const bridgeOn = (opts: { needsSetup?: boolean; queue?: QueuedShikimoriUpdate[] } = {}) => {
     const raw = vi.fn()
     const bridge = createShikimoriEventBridge({
@@ -152,7 +157,7 @@ describe('the bridge: what each twin carries', () => {
     return { raw, bridge }
   }
 
-  it('a status with "Needs setup" set: the twin carries needsSetup: true, and the legacy payload has no needsSetup', () => {
+  it('a status with "Needs setup" set: the event carries needsSetup: true over the five-field status', () => {
     const { raw, bridge } = bridgeOn({ needsSetup: true })
     const status = {
       state: 'idle',
@@ -162,32 +167,42 @@ describe('the bridge: what each twin carries', () => {
       sessionExpired: false
     }
     bridge(SS, status)
-    const { legacy, twin } = onlyTwin(raw.mock.calls, SS)
-    expect(legacy).toBe(status)
-    expect(legacy).not.toHaveProperty('needsSetup')
-    expect(twin).toEqual({ trackerId: 'shikimori', status: { ...status, needsSetup: true } })
+    expect(raw.mock.calls).toEqual([
+      [SS, { trackerId: 'shikimori', status: { ...status, needsSetup: true } }]
+    ])
   })
 
-  it("the queue twin's overlay is read from the store at emit time, the last after per title; the length is the payload's", () => {
+  it("the queue event's overlay is read from the store at emit time, the last after per title; the length is the payload's", () => {
     const entry = (malId: number, episodes: number, queuedAt: number) =>
       ({ malId, rateId: null, before: rv(0), after: rv(episodes), queuedAt }) as never
     const { raw, bridge } = bridgeOn({ queue: [entry(1, 3, 1), entry(2, 9, 2), entry(1, 4, 3)] })
     bridge(SQ, { length: 3 })
-    expectQueueTwin(onlyTwin(raw.mock.calls, SQ), { 1: rv(4), 2: rv(9) })
+    expectQueueEvent(onlyEvent(raw.mock.calls, SQ), { 1: rv(4), 2: rv(9) })
+    expect(raw.mock.calls).toHaveLength(1)
   })
 
-  it('a rates refresh: the twin has every row normalized, and the rows themselves as raw', () => {
+  it('a rates refresh: the event has every row normalized, and the rows themselves as raw', () => {
     const { raw, bridge } = bridgeOn()
     const rows = [shikiRow(1, rv(3)), shikiRow(2, rv(5))]
     bridge(SRR, rows)
-    const { legacy, twin } = onlyTwin(raw.mock.calls, SRR)
-    expect(twin).toEqual({
+    const { event } = onlyEvent(raw.mock.calls, SRR)
+    expect(event).toEqual({
       trackerId: 'shikimori',
       entries: rows.map((r) => shikimoriRateCache.entryOf(r as never)),
       raw: rows
     })
-    expect(twin.raw).toBe(legacy)
-    expect((twin.entries as { values: RateValues }[])[1].values).toEqual(rv(5))
+    expect(event.raw).toBe(rows)
+    expect((event.entries as { values: RateValues }[])[1].values).toEqual(rv(5))
+  })
+
+  it('a rate update: one event, the row normalized and the row itself as raw', () => {
+    const { raw, bridge } = bridgeOn()
+    const row = shikiRow(1, rv(3))
+    bridge(SR, row)
+    expect(raw.mock.calls).toHaveLength(1)
+    const shaped = onlyEvent(raw.mock.calls, SR)
+    expectRateEvent(shaped)
+    expect(shaped.event.raw).toBe(row)
   })
 
   it('pass-through: shikimori:anime-details-updated goes out once, with no tracker:* event; so does any other channel', () => {
@@ -201,63 +216,82 @@ describe('the bridge: what each twin carries', () => {
     ])
   })
 
-  it('a payload the mapping cannot read: the legacy event still goes out, and the emitter sees no throw', () => {
+  it('a payload the mapping cannot read: nothing goes out, and the emitter sees no throw', () => {
     const { raw, bridge } = bridgeOn()
     expect(() => bridge(SR, null)).not.toThrow()
-    expect(raw.mock.calls).toEqual([[SR, null]])
+    expect(raw.mock.calls).toEqual([])
   })
+
+  // #763 review: `AppDeps.broadcast` is the bridge, so another tracker's
+  // already-shaped event must pass through, never relabelled as Shikimori's.
+  it('an already-shaped event (it carries trackerId) passes through untouched', () => {
+    const { raw, bridge } = bridgeOn()
+    bridge(SQ, { trackerId: 'anilist', length: 1 })
+    expect(raw.mock.calls).toEqual([[SQ, { trackerId: 'anilist', length: 1 }]])
+  })
+
+  // #717: the four `shikimori:*` twins are gone; a raw payload on one of
+  // their old names would pass through unshaped, so nothing may send them.
+  it.each(REMOVED_SHIKIMORI_EVENTS)(
+    '%s is not shaped: it is no Shikimori channel any more',
+    (c) => {
+      const { raw, bridge } = bridgeOn()
+      bridge(c, { length: 1 })
+      expect(raw.mock.calls).toEqual([[c, { length: 1 }]])
+    }
+  )
 })
 
-describe('the double-emit table: the router and the sync service (#694)', () => {
-  it('sendRate (a live update-rate): the patched row, then its twin', async () => {
+describe('the emit table: the router and the sync service (#694, #717)', () => {
+  it('sendRate (a live update-rate): one rate event with the patched row', async () => {
     const r = rig({ shikimoriUserRates: [shikiRow(MAL, rv(3))] })
     server.set(MAL, rv(3))
 
-    await r.invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, MAL, 4, 'watching', 7, 0)
+    await r.invoke(CHANNELS.TRACKER_UPDATE_RATE, MAL, rv(4))
 
-    const patch = onlyTwin(r.calls(), SR)
-    expect(patch.legacy).toEqual((r.store.get('shikimoriUserRates') as unknown[])[0])
-    expect((patch.legacy as { rate: RateValues }).rate.episodes).toBe(4)
-    expectRateTwin(patch)
+    const patch = onlyEvent(r.calls(), SR)
+    expect(patch.raw).toEqual((r.store.get('shikimoriUserRates') as unknown[])[0])
+    expect((patch.raw as { rate: RateValues }).rate.episodes).toBe(4)
+    expectRateEvent(patch)
   })
 
-  it('queueRate, live queue (offline): the patch, the queue change with the overlay and the status, each with its twin', async () => {
+  it('queueRate, live queue (offline): the patch, the queue change with the overlay and the status, one event each', async () => {
     const r = rig({ shikimoriUserRates: [shikiRow(MAL, rv(3))] })
     fakeApi.ensureFreshToken.mockRejectedValueOnce(new TypeError('fetch failed'))
 
-    await r.invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, MAL, 4, 'watching', 7, 0)
+    await r.invoke(CHANNELS.TRACKER_UPDATE_RATE, MAL, rv(4))
 
     expect(queueOf(r.store)).toHaveLength(1)
     const calls = r.calls()
-    expectRateTwin(onlyTwin(calls, SR))
-    const changed = onlyTwin(calls, SQ)
-    expect(changed.legacy).toEqual({ length: 1 })
-    expectQueueTwin(changed, { [MAL]: rv(4) })
-    const status = onlyTwin(calls, SS)
-    expect(status.twin).toEqual({
+    expectRateEvent(onlyEvent(calls, SR))
+    const changed = onlyEvent(calls, SQ)
+    expect(changed.raw).toEqual({ length: 1 })
+    expectQueueEvent(changed, { [MAL]: rv(4) })
+    const status = onlyEvent(calls, SS)
+    expect(status.event).toEqual({
       trackerId: 'shikimori',
-      status: { ...(status.legacy as object), needsSetup: false }
+      status: { ...(status.raw as object), needsSetup: false }
     })
     r.sync.stopSyncTimer()
   })
 
-  it("queueRate, parked (a switch during the read): the live queue's length, then its twin", async () => {
+  it("queueRate, parked (a switch during the read): the live queue's length, one event", async () => {
     const r = rig({ shikimoriUserRates: [shikiRow(MAL, rv(3))] })
     fakeApi.getUserRate.mockImplementationOnce(async () => {
       r.store.set('shikimoriUser', OTHER)
       throw new TypeError('fetch failed')
     })
 
-    await r.invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, MAL, 4, 'watching', 7, 0)
+    await r.invoke(CHANNELS.TRACKER_UPDATE_RATE, MAL, rv(4))
 
     expect(Object.keys(r.store.get('shikimoriParkedQueues') as object)).toEqual(['7'])
-    const changed = onlyTwin(r.calls(), SQ)
-    expect(changed.legacy).toEqual({ length: 0 })
-    expectQueueTwin(changed, {})
-    expect(twinsOf(r.calls(), SR)).toEqual([])
+    const changed = onlyEvent(r.calls(), SQ)
+    expect(changed.raw).toEqual({ length: 0 })
+    expectQueueEvent(changed, {})
+    expect(eventsOf(r.calls(), SR)).toEqual([])
   })
 
-  it('exchange-code: the restored queue length and the status, each with its twin', async () => {
+  it('exchange-code: the restored queue length and the status, one event each', async () => {
     const r = rig({
       shikimoriUser: null,
       shikimoriCredentials: null,
@@ -276,26 +310,26 @@ describe('the double-emit table: the router and the sync service (#694)', () => 
 
     await r.invoke(CHANNELS.SHIKIMORI_EXCHANGE_CODE, 'code')
 
-    const changed = onlyTwin(r.calls(), SQ)
-    expect(changed.legacy).toEqual({ length: 1 })
-    expectQueueTwin(changed, { [MAL]: rv(2) })
-    expect(twinsOf(r.calls(), SS).length).toBeGreaterThan(0)
+    const changed = onlyEvent(r.calls(), SQ)
+    expect(changed.raw).toEqual({ length: 1 })
+    expectQueueEvent(changed, { [MAL]: rv(2) })
+    expect(eventsOf(r.calls(), SS).length).toBeGreaterThan(0)
     r.sync.stopSyncTimer()
   })
 
-  it('logout: the emptied queue and the status, each with its twin', async () => {
+  it('logout: the emptied queue and the status, one event each', async () => {
     const r = rig()
-    await r.invoke(CHANNELS.SHIKIMORI_LOGOUT)
-    const changed = onlyTwin(r.calls(), SQ)
-    expect(changed.legacy).toEqual({ length: 0 })
-    expectQueueTwin(changed, {})
-    expect(onlyTwin(r.calls(), SS).twin).toMatchObject({
+    await r.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori')
+    const changed = onlyEvent(r.calls(), SQ)
+    expect(changed.raw).toEqual({ length: 0 })
+    expectQueueEvent(changed, {})
+    expect(onlyEvent(r.calls(), SS).event).toMatchObject({
       trackerId: 'shikimori',
       status: { queueLength: 0, needsSetup: false }
     })
   })
 
-  it("the drain: reconcileCacheFromRate's patch, then dropConsumedEntries' queue change, each with its twin, in that order", async () => {
+  it("the drain: reconcileCacheFromRate's patch, then dropConsumedEntries' queue change, one event each, in that order", async () => {
     const r = rig({
       shikimoriUserRates: [shikiRow(MAL, rv(4))],
       shikimoriUpdateQueue: [
@@ -307,49 +341,46 @@ describe('the double-emit table: the router and the sync service (#694)', () => 
     await r.sync.drainNow()
 
     const calls = r.calls()
-    const patch = onlyTwin(calls, SR)
-    expectRateTwin(patch)
-    const changed = onlyTwin(calls, SQ)
-    expectQueueTwin(changed, {})
-    expect(changed.legacy).toEqual({ length: 0 })
+    const patch = onlyEvent(calls, SR)
+    expectRateEvent(patch)
+    const changed = onlyEvent(calls, SQ)
+    expectQueueEvent(changed, {})
+    expect(changed.raw).toEqual({ length: 0 })
     const at = (ch: string) => calls.findIndex(([c]) => c === ch)
     expect(at(SR)).toBeLessThan(at(SQ))
-    // The drain's syncing and idle statuses, each with its twin.
-    expect(twinsOf(calls, SS)).toHaveLength(2)
+    // The drain's syncing and idle statuses, one event each.
+    expect(eventsOf(calls, SS)).toHaveLength(2)
   })
 
-  it("refreshRates (the sync service's): the new rows, then their twin with raw being those rows", async () => {
+  it("refreshRates (the sync service's): one event with the new rows normalized, raw being those rows", async () => {
     const r = rig()
     server.set(MAL, rv(6))
 
     await r.sync.refreshRates({ keepQueued: false })
 
-    const refreshed = onlyTwin(r.calls(), SRR)
-    expect(refreshed.legacy).toEqual(r.store.get('shikimoriUserRates'))
-    expect(refreshed.twin.raw).toBe(refreshed.legacy)
-    expect(refreshed.twin.entries).toEqual([
+    const refreshed = onlyEvent(r.calls(), SRR)
+    expect(refreshed.raw).toEqual(r.store.get('shikimoriUserRates'))
+    expect(refreshed.event.entries).toEqual([
       expect.objectContaining({ trackerId: 'shikimori', malId: MAL, values: rv(6) })
     ])
   })
 
-  it('broadcastSyncStatus: the five-field status, then the twin with needsSetup', () => {
+  it('broadcastSyncStatus: one event, the five-field status with needsSetup', () => {
     const r = rig()
     r.sync.broadcastSyncStatus()
-    const { legacy, twin } = onlyTwin(r.calls(), SS)
-    expect(Object.keys(legacy as object)).toEqual([
+    const { event } = onlyEvent(r.calls(), SS)
+    expect(Object.keys(event.status as object)).toEqual([
       'state',
       'queueLength',
       'lastSyncAt',
       'lastSyncError',
-      'sessionExpired'
+      'sessionExpired',
+      'needsSetup'
     ])
-    expect(twin).toEqual({
-      trackerId: 'shikimori',
-      status: { ...(legacy as object), needsSetup: false }
-    })
+    expect(event).toMatchObject({ trackerId: 'shikimori', status: { needsSetup: false } })
   })
 
-  it("the runner's wholesale refresh (createRunnerRateRefresh, index.ts's): the rows, then their twin", async () => {
+  it("the runner's wholesale refresh (createRunnerRateRefresh, index.ts's): one event with the rows", async () => {
     const r = rig()
     server.set(MAL, rv(6))
 
@@ -359,12 +390,12 @@ describe('the double-emit table: the router and the sync service (#694)', () => 
       broadcast: r.bridge
     })()
 
-    const refreshed = onlyTwin(r.calls(), SRR)
-    expect(refreshed.legacy).toEqual(r.store.get('shikimoriUserRates'))
-    expect(refreshed.twin).toEqual({
+    const refreshed = onlyEvent(r.calls(), SRR)
+    expect(refreshed.raw).toEqual(r.store.get('shikimoriUserRates'))
+    expect(refreshed.event).toEqual({
       trackerId: 'shikimori',
       entries: [expect.objectContaining({ malId: MAL, values: rv(6) })],
-      raw: refreshed.legacy
+      raw: refreshed.raw
     })
   })
 
@@ -399,7 +430,7 @@ describe('the double-emit table: the router and the sync service (#694)', () => 
     const rows = r.store.get('shikimoriUserRates') as { smotretAnime: unknown }[]
     expect(rows).toHaveLength(1)
     expect(rows[0].smotretAnime).toBeNull()
-    expect(onlyTwin(r.calls(), SRR).legacy).toEqual(rows)
+    expect(onlyEvent(r.calls(), SRR).raw).toEqual(rows)
   })
 
   it('a write through services/trackers (applyChange) emits exactly one tracker:rate-updated: the instance and the bridge never both do', async () => {
@@ -413,7 +444,7 @@ describe('the double-emit table: the router and the sync service (#694)', () => 
     )
 
     expect(r.calls().filter(([c]) => c === EVENT_CHANNELS.TRACKER_RATE_UPDATED)).toHaveLength(1)
-    expectRateTwin(onlyTwin(r.calls(), SR))
+    expectRateEvent(onlyEvent(r.calls(), SR))
   })
 })
 
@@ -449,7 +480,22 @@ describe('index.ts hands the bridge to every Shikimori emitter (#694)', () => {
   it('the bridge wraps broadcastToAll, and no bridged channel is sent to broadcastToAll directly', () => {
     expect(argsOf('createShikimoriEventBridge')).toMatch(/\bbroadcast: broadcastToAll\b/)
     const direct =
-      /broadcastToAll\(\s*EVENT_CHANNELS\.SHIKIMORI_(?:RATE_UPDATED|RATES_REFRESHED|SYNC_STATUS|OFFLINE_QUEUE_CHANGED)\b/
+      /broadcastToAll\(\s*EVENT_CHANNELS\.TRACKER_(?:RATE_UPDATED|RATES_REFRESHED|SYNC_STATUS|OFFLINE_QUEUE_CHANGED)\b/
     expect(INDEX).not.toMatch(direct)
+  })
+
+  // #717: the Shikimori sync service is configured with the `tracker:*`
+  // channels only (its details event stays Shikimori's, #706 § 3).
+  it('the Shikimori sync service is configured with tracker:* channels, and its details event', () => {
+    const args = argsOf('createShikimoriSyncService')
+    for (const [key, channel] of [
+      ['syncStatusChannel', 'TRACKER_SYNC_STATUS'],
+      ['offlineQueueChangedChannel', 'TRACKER_OFFLINE_QUEUE_CHANGED'],
+      ['rateUpdatedChannel', 'TRACKER_RATE_UPDATED'],
+      ['ratesRefreshedChannel', 'TRACKER_RATES_REFRESHED'],
+      ['animeDetailsUpdatedChannel', 'SHIKIMORI_ANIME_DETAILS_UPDATED']
+    ]) {
+      expect(args).toMatch(new RegExp(`\\b${key}: EVENT_CHANNELS\\.${channel}\\b`))
+    }
   })
 })

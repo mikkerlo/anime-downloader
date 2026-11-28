@@ -143,9 +143,9 @@ async function rig(
   const shiki = createShikimoriSyncService({
     store: store as never,
     broadcast: () => {},
-    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
     animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
     isOffline: () => false
   } as never)
@@ -330,7 +330,7 @@ describe('tracker:get-related — AniList', () => {
 })
 
 describe('tracker:get-related — the other sources', () => {
-  it('shikimori: today’s output, and the same as the shikimori:get-related alias', async () => {
+  it('shikimori: today’s output (the captured 6.x shikimori:get-related one)', async () => {
     getFranchise.mockImplementation(async () => structuredClone(RICH_FRANCHISE))
     const r = await rig({
       shikimori: true,
@@ -339,7 +339,6 @@ describe('tracker:get-related — the other sources', () => {
     })
     const captured = capturedChronology().rich
     expect(await r.related(5114)).toEqual(captured)
-    expect(await r.invoke(CHANNELS.SHIKIMORI_GET_RELATED, 5114)).toEqual(captured)
     expect(r.server.calls).toHaveLength(0)
   })
 

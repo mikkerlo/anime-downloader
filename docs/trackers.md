@@ -1,11 +1,14 @@
 # Trackers
 
-The app keeps your list on a tracker. Shikimori is the only one today; epic
-#688 adds AniList and MyAnimeList beside it. #689 (T0) defines the seam every
-tracker plugs into, the error taxonomy, and the canonical vocabulary. #691
-(T2a) routes the Shikimori sync service through it, as the first instance of the
-generic tracker sync service ([below](#the-sync-service)), and Shikimori's
-behaviour does not change (the 6.0.21 goldens in `docs/testing.md` hold it).
+The app keeps your list on a tracker: Shikimori, AniList or MyAnimeList, one
+of them the primary and the others mirrors (epic #688). #689 (T0) defines the
+seam every tracker plugs into, the error taxonomy, and the canonical
+vocabulary. #691 (T2a) routes the Shikimori sync service through it, as the
+first instance of the generic tracker sync service ([below](#the-sync-service)),
+and Shikimori's behaviour does not change (the 6.0.21 goldens in
+`docs/testing.md` hold it). This page is the generic material, including the
+queue, drain, parking, snapshot and auto-download rules that #717 moved here
+from [Shikimori](./shikimori.md), which keeps what is Shikimori's own.
 
 ## The seam: `TrackerProvider`
 
@@ -662,9 +665,8 @@ is a shared function in `src/main/services/trackers/rates.ts`
   site-side removal). The key is never cleared, and an account switch during
   the read kicks nothing. The patch queues nothing, stamps no rate clock and
   mirrors nothing. It runs for every user, single-tracker ones included,
-  through both `tracker:get-rate` and the `shikimori:get-rate` alias. The
-  write-back is best-effort: a throw in it is logged, and `get-rate` still
-  answers with the live read.
+  through `tracker:get-rate`. The write-back is best-effort: a throw in it is
+  logged, and `get-rate` still answers with the live read.
 - **"Copy from primary"** (#705, `tracker:copy-from-primary`,
   `copyFromPrimary` in `rates.ts`) reads the primary's projection, gates on
   the same `differs`, and only when it is non-empty calls `applyChange(malId,
@@ -678,33 +680,33 @@ is a shared function in `src/main/services/trackers/rates.ts`
   value, the settle pulls it into the cache, and the chip shows the
   difference again. That is intended; never switch the copy to
   `resolvedFields`.
-- **The `shikimori:*` aliases** (get-rate, update-rate, mark-episode-watched,
-  get-anime-rates, the queue length, the sync status, trigger-sync and the two
-  parked-queue channels) call the same functions with `'shikimori'` and reply
-  in 6.x's shape, signed out included: `shikimori:get-rate` still rejects with
-  the not-connected error, and `shikimori:mark-episode-watched` resolves `null`.
-  #717 (T14) removes them.
+- **Shikimori signed out** answers on the `tracker:*` channels as 6.x's
+  aliases did: `tracker:get-rate('shikimori', …)` rejects with the
+  not-connected error, `tracker:mark-episode-watched` resolves `null`, and the
+  parked queues are read from the store key. The `shikimori:*` aliases of
+  these channels were removed in #717 (T14); [IPC](./ipc.md) lists what stays.
 
-**The double-emit.** `src/main/trackers/events.ts`
+**The Shikimori bridge.** `src/main/trackers/events.ts`
 (`createShikimoriEventBridge`) wraps the `broadcast` that `index.ts` hands to
 every Shikimori emitter: the sync service, the sync-runner, the runner's
 wholesale refresh (`services/sync-runner/rate-refresh.ts`) and
-`AppDeps.broadcast`. For the four Shikimori rate, queue and status broadcasts
-it sends the `shikimori:*` event with today's payload, then its `tracker:*`
-twin with `trackerId: 'shikimori'`; every other channel passes through,
-`shikimori:anime-details-updated` included. The legacy event goes first, so a
-view still on `shikimori:*` sees 6.x's sequence. A twin's payload:
+`AppDeps.broadcast`. Those emitters send Shikimori's raw payloads on the four
+`tracker:*` rate, queue and status channels, and the bridge shapes each with
+`trackerId: 'shikimori'`, as AniList's bridge does; every other channel passes
+through, `shikimori:anime-details-updated` included. Until #717 it sent a
+`shikimori:*` twin with 6.x's payload first; that double-emit is gone. A
+shaped payload:
 
 - `tracker:rate-updated` and `tracker:rates-refreshed` carry the normalized
   read-side entries (the codec's `entryOf`, `smotretAnime` included; never
-  written to the cache) and `raw`, the persisted `CachedRateEntry` row or rows,
-  the same objects the legacy event carries. `raw` is Shikimori's alone, for the
-  views that read `shikiAnime.*` until T9, and goes away with the aliases.
+  written to the cache) and `raw`, the persisted `CachedRateEntry` row or
+  rows, the same objects the emitter sent. `raw` is Shikimori's alone, for
+  `useShikimoriStore().rates`.
 - `tracker:offline-queue-changed` carries `{ trackerId, length, queuedAfter }`.
   `queuedAfter` is read from the live queue at emit time, never from the
   caller, so no emitter can send a stale overlay.
 - `tracker:sync-status` carries the status with `needsSetup` from a getter on
-  the Shikimori instance, which the legacy payload doesn't carry.
+  the Shikimori instance, which the emitter's status doesn't carry.
 
 The `tracker:*` event channels are config on the bridge in `index.ts`, and
 `trackers.ipc.ts` names none of them, so the emitter scan in
@@ -794,8 +796,8 @@ pending-verifier key exists.
   or restarted while it was exchanging, reading the user or encrypting. #701
   (T5b)'s second-tracker check goes beside it, and #696's second-connect
   primary write goes with the commit after both, so a refused login writes no
-  primary. The `SHIKIMORI_EXCHANGE_CODE` alias passes no attempt and stays
-  unguarded, as in 6.x.
+  primary. `SHIKIMORI_EXCHANGE_CODE` passes no attempt and stays unguarded,
+  as in 6.x.
 - **A switch.** A different user is an account switch for every tracker: the
   live queue is parked under the previous owner (`parkEntries`), or under
   `UNKNOWN_OWNER` when there was no user, and the tracker's user-scoped state
@@ -819,10 +821,10 @@ pending-verifier key exists.
   `<provider>SessionExpired` to false, bumps the generation, stops the timer
   and broadcasts the queue and the status. A tracker never connected
   (credentials and user both null) is a no-op: no vault, no bump, but its held
-  attempt is still cancelled. The `SHIKIMORI_LOGOUT` alias clears even then,
-  as 6.x does. Logging out the primary also reassigns `trackerPrimary` in the
-  same synchronous block that clears the user (#696, below), and
-  `tracker:logout` resolves `{ needsPrimaryChoice? }`.
+  attempt is still cancelled (6.x's `shikimori:logout` cleared even then; it
+  went in #717 with no renderer caller). Logging out the primary also
+  reassigns `trackerPrimary` in the same synchronous block that clears the
+  user (#696, below), and `tracker:logout` resolves `{ needsPrimaryChoice? }`.
 - **The session generation** is per tracker and in memory: bumped by every
   committed login and every logout that had something to clear, never by a
   refused or failed login, and never by another tracker's. #702 (T6)'s refresh
@@ -1096,7 +1098,7 @@ generic sync service carries both halves:
   offline awaits; else a new one). MyAnimeList's construction passes them
   when #702 wires its provider, and its `getDetails` write calls
   `broadcastDetails`. The Shikimori construction doesn't get the channel, so
-  its details are never double-emitted.
+  its details stay on `shikimori:anime-details-updated` alone.
 
 **`tracker:accounts-changed`** carries the same `TrackerAccountsState` as
 `tracker:list-accounts`, built by the same `accountsState()`, so a field added
@@ -1130,7 +1132,7 @@ source:
 
 | Source | Branch |
 |---|---|
-| `shikimori` | `shikimori:get-related`'s body (`services/shikimori-sync/chronology.ts`): the public franchise read, Shikimori's kind rule |
+| `shikimori` | 6.x's `shikimori:get-related` body (`services/shikimori-sync/chronology.ts`): the public franchise read, Shikimori's kind rule |
 | `anilist` | The AniList walk (`trackers/anilist/related.ts`); a title the id map answers with no AniList id falls back to the Shikimori branch |
 | `mal` | The MAL walk (`trackers/mal/related.ts`), from its 1-hour memory cache |
 | `null` | The Shikimori branch, token-less, as for a logged-out user before #710 |
@@ -1162,8 +1164,8 @@ and MAL, so a connected Shikimori never overrides them), `statusByMalId`, and
 `isOnList` (AniList: a media id in `anilistUserRates`). `tracker:get-related`
 builds `statusByMalId` from the **primary's** normalized entries
 (`trackerRates.primaryEntries()`, canonical statuses), empty with no primary;
-`shikimori:get-related` keeps `shikimoriUserRates`' map. For a Shikimori-only
-user the two are the same.
+6.x's `shikimori:get-related` used `shikimoriUserRates`' map. For a
+Shikimori-only user the two are the same.
 
 **`date` is unix seconds for every source**, in UTC: a partial date is the 1st
 of its period (AniList's `startDate` with a null month or day, MAL's
@@ -1218,11 +1220,11 @@ the panel as a failed read does. Every other source fetches on open.
 
 `tracker:get-recommendations({ force? })` serves the resolved `forYou`
 source's feed (`src/main/trackers/recommendations.ts`). Shikimori's branch is
-`shikimori:get-recommendations`' own body, which the Shikimori router hands
-in (`setShikimoriReader`), so it ignores `force` and keeps its build, cache,
-rated set and read-time filter (Shikimori's
-[Recommendations](shikimori.md#recommendations-for-you-193)). AniList and
-MyAnimeList share one builder over a per-provider source
+its own build (6.x's `shikimori:get-recommendations`), which the Shikimori
+router hands in (`setShikimoriReader`), so it ignores `force` and keeps its
+seeds, taste, cache and read-time filter. Since #717 its "already rated" set
+is the same union as below, through `ratedMalIds()`, at build time and on
+read. AniList and MyAnimeList share one builder over a per-provider source
 (`trackers/anilist/recommendations.ts`, `trackers/mal/recommendations.ts`)
 and the pure scorer in `recommendations.ts`:
 
@@ -1291,12 +1293,11 @@ and the pure scorer in `recommendations.ts`:
 the one place in the renderer that holds the `tracker:*` state. The one
 component that calls the surface itself is the Settings → Trackers card
 (below); [Renderer](./renderer.md) lists the store's state.
-`useShikimoriStore` stays as a facade for the views not moved yet: it takes
-rates, the queue length and the sync status from the `tracker:*` twins
-filtered to `trackerId: 'shikimori'`, never also from the `shikimori:*`
-events, so a double-emitted change is applied once. Home and Library read
-`primaryRates` and load through `refreshRates(primary)` (#698; [Renderer](./renderer.md)
-has the details).
+`useShikimoriStore` stays as a facade for the Shikimori-only data: it takes
+rates, the queue length and the sync status from the `tracker:*` events
+filtered to `trackerId: 'shikimori'`, and since #717 asks the `tracker:*`
+channels for them too. Home and Library read `primaryRates` and load through
+`refreshRates(primary)` (#698; [Renderer](./renderer.md) has the details).
 
 - **Connected** means the account's `user` is set. An expired session keeps
   its user, so it stays connected and in `aggregateSyncState`. A changed
@@ -1424,7 +1425,7 @@ adds the multi-account controls below.
   `tracker:discard-parked-queue` with the card's `trackerId`; a bucket's
   `ownerId` is a string, so the card compares `String(user.id)`. The rows
   reload on `tracker:offline-queue-changed` for that tracker, the card's one
-  subscription (Shikimori's legacy twin is never also subscribed).
+  subscription.
 - **The connect body** is the tracker's own component, passed to the card
   (`tracker-connect-form.ts`: the card's `complete(signIn)` reads the previous
   account before the sign-in, for the switch prompt). Shikimori's,
@@ -1805,8 +1806,8 @@ a title not on AniList throws; a mark-watched for one is null.
 
 `tracker:get-calendar`'s AniList branch (`trackers/anilist/calendar.ts`,
 `createAniListCalendar`), built in `index.ts` next to the provider. The
-Shikimori branch is `shikimori:get-calendar`'s body
-(`services/shikimori-sync/calendar.ts`), so the two channels can't disagree.
+Shikimori branch is 6.x's `shikimori:get-calendar` body
+(`services/shikimori-sync/calendar.ts`), unchanged.
 
 - **Tracked set:** AniList's own list, `anilistUserRates`: the rows whose
   canonical status is `watching`, `rewatching` or `planned`, by their AniList
@@ -1973,10 +1974,10 @@ built once in `index.ts` and passed to both routers as `AppDeps.trackerFriends`.
 - **Shikimori is unchanged.** Its three reads are today's handler bodies,
   moved into the service: the card fetch with its smotret join and the
   `shikimoriFriends` write, the activity with its snapshot rules, and the
-  rates. `shikimori:get-friends`, `shikimori:get-friends-activity` and
-  `shikimori:get-friends-rates` delegate to them with their exact payloads and
-  throws (`null` signed out; a throw with no snapshot; a throw signed out).
-  The background refresh is emitted twice: Shikimori's cards alone on
+  rates, with 6.x's payloads and throws (`null` signed out; a throw with no
+  snapshot; a throw signed out), which the `tracker:*` reads catch per
+  source. Their `shikimori:get-friends*` aliases went in #717. The
+  background refresh is emitted twice: Shikimori's cards alone on
   `shikimori:friends-refreshed`, and `{ trackerId: 'shikimori', cards }` on
   `tracker:friends-refreshed`. `source` and the URLs are added on the way out,
   never persisted, so `shikimoriFriends` and `shikimori-snapshots.json` are
@@ -2399,3 +2400,89 @@ each key with its type, default and owner.
   `get-setting` refuses the vault keys, both by the key's first path segment.
   A Shared Library export never carries the vault keys or the client config
   (`FORBIDDEN_FIELDS`).
+
+## Moved from the Shikimori page (#717)
+
+The sections below were written for Shikimori, the app's first tracker, and
+lived in [Shikimori](./shikimori.md) until #717. Their rules are the generic
+sync service's, the account lifecycle's and the views', so they apply to
+every tracker's instance; the names are Shikimori's store keys and channels.
+[The store keys](#store-keys-key-maps-and-the-credential-vault) section has
+AniList's and MyAnimeList's counterparts.
+
+### The offline update queue
+
+A write to the primary (`tracker:update-rate`; Shikimori's primary branch is `services/trackers/shikimori-primary.ts`) distinguishes transport-level failures (fetch threw `TypeError` / `AbortError`) from HTTP errors (wrapped as `ShikiApiError`). HTTP errors propagate to the renderer as before. Transport failures are intercepted: the previous cached state is recorded as `before`, the requested change as `after`, and a `QueuedShikimoriUpdate` (`{ malId, rateId, before, after, queuedAt, firstServerErrorAt?, lastServerErrorAt? }`; the two optional fields are the drain's 5xx clock, below, and an entry without them has seen no 5xx) is appended to `shikimoriUpdateQueue` in electron-store. The cached rate entry is then updated in place with the requested values so the UI reflects the change, and `tracker:rate-updated` + `tracker:offline-queue-changed` are broadcast. The reply is the queued values, so callers don't need an offline branch. `PlayerView`'s auto-tracker goes through `tracker:mark-episode-watched` instead, which shares this queue path (the `queueRate` helper) and also queues a title with no cached entry, where `tracker:update-rate` rethrows (#565; see [Watch Progress](./watch-progress.md)). `AnimeDetailView` shows a "Working offline — N changes queued" chip while the queue is non-empty; it flips to a blue "Syncing…" variant with a spinner while the sync worker drains. The chip hydrates from `tracker:get-offline-queue-length` + `tracker:get-sync-status` on mount. On logout the timer stops and the live queue is either kept for its owner or discarded, as the user chooses (below).
+
+### Unsynced changes on logout and account switch
+
+The rules below run in the tracker-generic account lifecycle (`src/main/trackers/lifecycle.ts`, #695), keyed by each tracker's own store keys, so AniList and MyAnimeList follow them too; `shikimori:exchange-code` and `tracker:logout` run it. [Accounts and sign-in](#accounts-and-sign-in) has the generic form.
+
+The live `shikimoriUpdateQueue` only ever holds entries owned by the current `shikimoriUser.id` (#588). Changes kept for anyone else wait in `shikimoriParkedQueues` (`Record<ownerId, { nickname, entries, parkedAt }>`), which the drain never reads. Entries are moved as whole objects, never rebuilt, so every field on them survives park and restore. The pure helpers (`mergeQueues`, `parkEntries`, `takeParked`, `dropFromParked`) live in `src/main/lib/shikimori-queue.ts`; `mergeQueues` stable-sorts by `queuedAt`, because `consolidateQueue` takes the last entry's `after`.
+
+- **Logout** takes `{ pending: 'keep' | 'discard' }`; a missing argument means `keep`. Keep parks the live queue under the user's id, Discard drops it. Settings → Trackers asks first when the queue is non-empty (`TrackerPendingDialog.vue`: Keep / Discard / Cancel); with nothing pending, Disconnect works as before.
+- **Exchange-code** parks the live queue under the previous user on a switch (see [Shikimori › Session expiry](./shikimori.md#session-expiry-244): "A Reconnect into a different account is a switch"). With no stored user and a non-empty live queue, the entries go to the reserved `'unknown'` bucket, which is never restored automatically. It then always restores the bucket for the user who signed in (`takeParked(user.id)` merged into the live queue), broadcasts the new live length, and when the user changed or a bucket was restored, calls `refreshShikimoriRatesInBackground()` so open views get `tracker:rates-refreshed`. The switch prompt in Trackers has no Cancel: main has already parked the changes, so closing it means Keep.
+- **Replay keeps the drift policy.** Restored entries keep their original `before`, so the drain decides per item as after any long offline spell. Refreshing `before` at restore would make every stale edit "match" and overwrite changes made on shikimori.one since.
+- **Writers carry their owner.** The panel's edit and the player's mark read the user (and the cached rate they would queue against) before their network await, and pass that owner to `queueRate`. If the user changed during the await, the entry is parked for its owner, and the optimistic cache patch and `tracker:rate-updated` broadcast are skipped, since the cache now belongs to someone else.
+- **Results for the previous account never reach the new cache.** Each network result is written only if `shikimoriUser` still has the id it was fetched for:
+  - `fetchAndCacheShikimoriRates` returns `null` instead of writing the list, so a slow background refresh of A's list skips its `tracker:rates-refreshed` broadcast, and `tracker:get-rates` serves the current cache.
+    - **The rate refresh lives in the sync service (#592).** `fetchAndCacheShikimoriRates` delegates to `shikimoriSyncService.fetchAndCacheRates({ status?, keepQueued? })`. `refreshRates({ keepQueued })` is the wholesale refresh with its side effects together: `invalidateCalendarCache()`, `invalidateRecommendations()` and the `tracker:rates-refreshed` broadcast. The background refresh calls it with `keepQueued: false` and then keeps its own drain, details prefetch and auto-download tick. Prepare for offline drains first (`drainNow()`) and then calls it with `keepQueued: true`: every MAL id with a live `shikimoriUpdateQueue` entry *when the store is written* (so an edit queued while the request was in flight counts too) keeps its cached entry, including an id the server didn't return, and only the other ids take the server's value. A partial drain (a network error mid-queue, or a 401/403) therefore can't lose the edits still queued.
+  - `sendRate` returns the written rate without patching the cache.
+  - The drain's `reconcileCacheFromRate` skips an item that was in flight across the switch.
+- **The drain guards the owner.** `syncShikimoriQueue` re-reads `shikimoriUser` before each item, and once more after the last one, and stops when its id is no longer the one the drain started with. A failed token refresh for the previous owner counts the same way, so it neither records `lastSyncError` nor stops the new owner's timer. So does an error on the item that was in flight across the switch: its 401/403, 429 or 5xx message is the previous account's and is not written to `lastSyncError` (#599 review). That stop leaves `lastSyncError` / `lastSyncAt` alone and re-kicks the drain once, because a restore that landed meanwhile kicked a drain that returned at `syncInProgress`. `dropConsumedEntries(ownerId, …)` filters the live queue when the owner is still current and the owner's parked bucket otherwise, never creating a bucket, and always broadcasts the live length.
+- **An in-flight item still lands after Discard.** The write was already sent with the old owner's token before the user chose; removing it from a bucket that no longer exists is a no-op.
+- Settings → Trackers lists each parked owner other than the signed-in one ("‹nickname›: N unsynced changes kept…", or the unknown-account wording) with a Discard button, via `tracker:get-parked-queues` and `tracker:discard-parked-queue` (#700; the bucket `ownerId` is a string there). Main also changes buckets on its own (a late edit parked for its owner, the drain consuming a parked entry) and broadcasts `tracker:offline-queue-changed` with the live length for both, so the card reloads its rows on it. The sidebar chip and the expired card's pending count still count only the live queue.
+
+**The writer moved (#692).** Shikimori's writes are calls to the fan-out writer's `applyChange(malId, change, { target, cause: 'user' })` ([The fan-out writer](#the-fan-out-writer)). 6.x's handler bodies, `sendRate` and `queueRate` moved verbatim to `src/main/services/trackers/shikimori-primary.ts`, Shikimori's primary branch, which the router builds with its own `refreshShikimoriRatesInBackground` and recommendations invalidation injected, plus the two channels. For a Shikimori-only user every write, clock, prompt and stored value is unchanged: with no second tracker connected the fan-out has nothing to mirror to.
+
+**Rate clocks (#572).** Both rate writers reach Shikimori through two funnels, `sendRate` (online) and `queueRate` (queued), and each funnel takes a `stamp: boolean`. With `stamp: true`, which the panel's edit and the player's mark always pass, the funnel calls `stampRateClocks` (`src/main/store/sync-meta.ts`), which writes `syncMeta.rates["<ownerId>:<malId>"][field] = { value, at, origin }` for each of `episodes` / `status` / `score` / `rewatches` whose `after` differs from the funnel's `before` (`sendRate`: the live rate, or the empty `planned` rate when there is none; `queueRate`: `basis.before`, including the no-cache-entry case). A rewatch flip therefore stamps `episodes`, `status` and `rewatches` but not `score`. Both funnels key the clock by the user the handler captured with its request (`sendRate`'s `userId`, `queueRate`'s `owner.id`), never by the store's `shikimoriUser` at stamp time, so an account switch during the request's awaits cannot move the clock to the new account. `queueRate` stamps before it decides between the live queue and parking the entry for that owner (#588), so a parked edit carries its owner's clock too. A discarded edit's clock is left behind but inert: the merge projection uses a rate clock only while it records the value the cache, queue and S9 overlay show, and rules 4–7 never decide on `at` (see [Watch Progress](./watch-progress.md#the-syncdoc-and-the-merge-field-table-572)). `register` returns `{ sendRate, queueRate }` for a caller that writes with `stamp: false` and supplies its own clock. The Shared Library merge (#584) doesn't use them: it queues its own field-scoped entries (below) and keeps its values in `sync-pending/`. `syncMeta` is not a tracker cache: logout leaves it alone.
+
+### The sync worker
+
+When the queue is non-empty, a background worker (`syncShikimoriQueue`) drains it back to Shikimori. Since #691 the worker is the Shikimori instance of the generic tracker sync service (`src/main/services/trackers/sync.ts`, [The sync service](#the-sync-service)), built by `createShikimoriSyncService` with Shikimori's provider and store keys; the details prefetch, the calendar and friends-activity snapshots and the recommendations cache stay in `services/shikimori-sync`, which wires the instance's `onRateUpdated` / `onRatesRefreshed` hooks to their invalidations. Trigger cadence is outcome-based — same philosophy as the offline intercept classifier: rather than trusting `navigator.onLine` / `net.isOnline()`, we try the drain and let the fetch result tell us whether we're really online. The worker fires on a 60s timer (started only while the queue is non-empty), on boot if the queue is non-empty, after any successful online `tracker:update-rate` or `fetchAndCacheShikimoriRates`, and on demand via `tracker:trigger-sync` ("Retry now" button).
+
+**Offline (#567).** While the `OfflineService` reports offline — Work offline, or every probe host failing (smotret and the primary's origin, `probeUrlsFor` in `lib/api-bases.ts`, #717) — the drain returns before touching the network, so the 60 s timer ticks do nothing, and edits keep queueing: `fetchWithTimeout` refuses with an `OfflineError` that `isNetworkError` classifies. A refused token refresh is rethrown untouched, so it never expires the session. The online edge runs the drain once, through the same `syncShikimoriQueue`: it drains the signed-in user's live queue only, and parked queues stay parked (#588). A 429 during it stops the drain and keeps the queue, and a 5xx keeps that item and moves on, as any drain does (#600, #602). The details prefetch and `refreshShikimoriRatesInBackground` are gated the same way, and the prefetch runs 10 s after the online edge. A tracker that isn't the primary being down never takes the app offline: its own drain stops on the network error and the others keep draining (`e2e/two-trackers.spec.ts`).
+
+Before hitting the API, queued entries are consolidated per `malId` (first `before` + last `after`), so repeated offline bumps on the same anime produce a single PATCH. For each consolidated item the worker calls `getUserRate` to read current server state, then:
+
+- **Server state matches `before`** — no drift; apply `after` via `updateUserRate`.
+- **Server state drifted** — apply progress rule: only override if `after.episodes > current.episodes` AND the current status is not more advanced than `after.status` (ordering: `planned < watching/rewatching < on_hold/dropped < completed`). Otherwise reconcile local cache to the server's value and drop the queue item — the user's offline intent has been superseded by a more recent server-side decision.
+- **Server returned no rate (deleted)** — recreate with `after` via `createUserRate`.
+
+The drift check compares `episodes`, `status`, `score` and `rewatches` (`rewatches` since #584; an old entry with no `before.rewatches` means 0).
+
+**Field-scoped merge entries (#584).** `QueuedShikimoriUpdate` has three optional fields: `fields` (the fields a Shared Library merge entry means to change), `resolvedFields` (S10 #585's explicit resolutions) and `origin: { kind: 'sync-merge', provenance: { [field]: { libraryId } | { resolution, libraryIds } } }`. On drift a scoped entry is decided per field: `after[f]` where the server still has `before[f]`, the server's value where it moved, and the server's value for every field outside `fields`, so a server change made between the merge's read and the drain is never overwritten. `resolvedFields` always write `after[f]`; every other field follows the scoped rule, or today's whole-rate policy for an unscoped (user) entry. `consolidateQueue` keeps the first `before`, unions `resolvedFields`, unions `fields` while every entry is scoped (one unscoped entry makes the item unscoped), and keeps provenance per field. Since #692 a later entry with no provenance for a field that changes that field's value clears its provenance on a via-free item, so a user edit over a merge value no longer counts toward the library's `drops`; an entry carrying `via` (written only once a second tracker is connected) forms its own item ([Consolidation and the drop match](#consolidation-and-the-drop-match)). `stripProvenance(entries, libraryId)` removes a forgotten library's fields from the live queue and the parked buckets. S0b parks and restores these entries verbatim.
+
+**`onItemSettled(listener) → unsubscribe`** (multi-listener) reports every consumed item: `{ ownerId, malId, consumedQueuedAts, outcome: 'applied' | 'created' | 'partial' | 'server-won' | 'dropped', rate, fieldsApplied, fieldsKeptByServer, after, provenance?, error? }`. A scoped entry's fields are its own; an unscoped one's are all four. `dropped` is a 4xx (or a 5xx past its window). **`drainNow()`** waits for a drain in flight, then drains once; the merge's Shikimori leg runs after it. **`withQueueLock(fn)`** waits for a drain in flight and keeps a new one from starting until `fn` settles (a drain asked for meanwhile runs right after); Forget strips the queues under it.
+
+An in-memory mutex (`syncInProgress`) prevents overlapping drains. Items are processed sequentially, and `tracker:rate-updated` is broadcast on both "applied" and "reconciled to server" paths so the UI stays consistent regardless of which branch fired. [Shikimori › The drain](./shikimori.md#the-drain) has Shikimori's pacing and its error classes.
+
+A 5xx is often specific to one item, so unlike a 429 it does not stop the drain: one item that keeps answering 500 must not block every item behind it. The 5xx clock lives on the item's **newest** consumed entry (largest `queuedAt`), so a fresh edit to an item that is already failing starts a full window of its own. On each 5xx, `firstServerErrorAt` is set to now when the entry has no clock yet, or when more than 1 h has passed since `lastServerErrorAt` (the app was closed, offline or signed out); otherwise the item expires once `now - firstServerErrorAt >= 24 h`. `lastServerErrorAt` is then set to now. So only a continuous run of failed attempts, at the 60 s tick, can expire an edit, and a gap can only extend how long it is kept. The stamp is written where `dropConsumedEntries` would remove the entry: the live queue while the drain's owner is current, that owner's parked bucket otherwise. The clock persists with the entry, survives park and restore, and goes away with it when the item later succeeds or reconciles. A retry after a write that landed but answered 5xx is safe because the drift check sees the committed value and reconciles instead of writing again. A drain in which any item was kept on a 5xx leaves `lastSyncAt` alone and keeps the retry message, as the 401/403/429 stops do; an expiry drop on its own does not.
+
+### Offline snapshots (#568)
+
+The calendar and the friends activity feed are server-derived, user-scoped lists kept only for display, so both follow one rule, through the shared `trackers/display-snapshots.ts` helper: Shikimori's in the shikimori-sync service, AniList's in `anilist-snapshots.json`. The service keeps the last successful result **in memory** as `{ data, fetchedAt, userId }` (`getCachedCalendar` / `setCachedCalendar`, `getCachedFriendsActivity` / `setCachedFriendsActivity`). Neither is an electron-store key; Shikimori's persist to `userData/shikimori-snapshots.json` (#570, see [Storage](./storage.md#shikimori-display-snapshots-userdatashikimori-snapshotsjson-570)), so they survive a restart.
+
+- **Per user.** Each snapshot carries the user id it was fetched for; read under another user it is no snapshot. A fetch that finishes after an account switch is returned to its caller but not stored, so it can't evict the new user's snapshot. `clearOfflineSnapshots()` drops both, from `resetUserScopedState()` (logout and account switch).
+- **Offline** (`offlineService.isOffline()`) both reads return the snapshot whatever its age or invalidation, as `{ data, fetchedAt, stale: true }`, or `{ data: [], fetchedAt: null, stale: true }` with none. The friends-activity read checks this first, so an offline call reaches neither `ensureFreshToken` nor `lookupByMalIds`.
+- **Online** friends activity fetches every time and stores the result; the calendar keeps its 5-minute TTL. A failed fetch serves the snapshot with `stale: true`, and with none it throws as before. The renderer words a `stale` result neutrally ("Last updated …"), so a 500 never reads as "you are offline".
+- **On disk** (#570). Every stored set rewrites the file for that user. At startup the service loads it only when its `userId` is the signed-in user and deletes it otherwise, so another account's lists are never shown; `clearOfflineSnapshots()` deletes it too. A loaded calendar starts invalidated, so the first online open refetches and an offline open serves it stale. Friends activity online always refetches anyway.
+- A snapshot can list a since-removed friend and can show a status from before an offline rate edit; the stamp covers both, and the first online open refreshes.
+
+### The Calendar view
+
+`CalendarView.vue` renders a Mon–Sun grid of upcoming episodes for shows the user tracks as `watching` / `rewatching` / `planned`, from the resolved `calendar` source ([The calendar](#the-calendar-709); Shikimori's branch is in [Shikimori › Airing Calendar](./shikimori.md#airing-calendar)). The grid is N rows × 7 columns where N comes from the `calendarView` setting (`'week'` → 1, `'month'` → 4).
+
+It computes `pageStart` from a locale-aware first-day-of-week (`Intl.Locale(navigator.language).getWeekInfo?.().firstDay` — falls back to Monday). It bins entries by `new Date(nextEpisodeAt)` (the ISO offset is preserved so the platform converts to local TZ) into the configured rows × 7 grid. On the current page the grid is forward-looking — entries with timestamps before `now()` are dropped, so an episode that already aired earlier today disappears from today's cell. Today's cell is highlighted; status chips render Watching / Rewatching / Planned.
+
+Prev/next chevron buttons in the topbar shift `pageOffset` by ±1 page (1 week in week mode, 4 weeks in month mode). The center button shows the current range and clicking it resets to "now"; on past/future pages the `now()` floor is dropped (every entry that falls in the page range is shown) and the today highlight disappears. Settings → General → "Calendar View" toggles the mode and broadcasts a `calendar-view-changed` window event so the open view re-syncs without a manual refresh. The topbar refresh button passes `force: true`, which bypasses the cache online.
+
+### Auto-download
+
+`src/main/auto-downloader.ts` runs a forward-only worker that auto-queues newly-aired episodes for shows the user has explicitly subscribed to. Subscriptions live in `autoDownloadSubscriptions` and are managed per show from `AnimeDetailView` (an "Auto-download" pill next to "Add to Library", visible only when the show has a MAL ID, the `airing` source resolves (#706: a connected Shikimori or AniList; [Feature sources](#feature-sources)), and that source's details don't say the show is finished; an unknown status counts as not finished). A MyAnimeList-only account sees the pill disabled with a hint to connect AniList or Shikimori, and the same hint, with "Run now" disabled, under the switch in Settings > General.
+
+`runAutoDownloadTick(reason)` is invoked from four places: ~30s after `app.whenReady` (`'startup'`), every 15 minutes (`'timer'`), after a rate refresh of the `airing` source (`'rates-refreshed'`: Shikimori's `afterBackgroundRefresh` in `ipc/shikimori.ipc.ts`, and AniList's instance `onRatesRefreshed` through `tickIfAiringSource` while AniList is the source), and via the `auto-dl:trigger` IPC ("Run now" button — `'manual'`). A 60s reentrancy lock + an in-flight flag coalesces overlapping triggers. The tick runs only while the resolved `airing` source has credentials; for a Shikimori-only user that is `shikimoriCredentials`, as before.
+
+Each tick walks every subscription, asks the `airing` source's `getAiringInfo(malId)` for the aired count and total (cache-first: Shikimori's reads `shikimoriAnimeDetails[malId]` and refreshes it inline when the entry is missing or older than 6 h; a failed refresh keeps the stale entry, and no entry at all is `no-episodes-aired`), and walks integer episodes from `lastEnqueuedEpisodeInt + 1` to `episodes_aired`. For each candidate it dedupes against `downloadedEpisodes` (both `animeId:episodeInt:translationId` and legacy `animeId:episodeInt` keys), the live `downloadManager.getEpisodeGroups()` queue, and an in-tick set; resolves the translation by preferring the most-recent entry in `downloadedEpisodes` for the same `animeId` (falling back to the global `translationType` default with any author); probes the real height via `getEmbed`; and calls `downloadManager.enqueue(...)`. `lastEnqueuedEpisodeInt` is bumped after each successful enqueue or already-downloaded/already-queued detection (never on `no-translation`, so a not-yet-uploaded episode is retried next tick).
+
+Hard cap of `MAX_ENQUEUES_PER_TICK = 10` per worker run protects against pathological cases (e.g. a show that suddenly reports `episodes_aired = 200`). At subscribe time, `lastEnqueuedEpisodeInt` is stamped to the current `episodes_aired`, so newly-subscribed shows never backfill — they only catch episodes that air *after* the subscription click. After each tick, `auto-dl:tick-result` broadcasts `{ ranAt, reason, enqueued, skipped, errors, details }`; per-episode `auto-dl:enqueued` fires with `{ animeId, episodeInt, animeName }`. `CalendarView` shows a ↻ chip on subscribed entries (hydrated once per mount via `auto-dl:list-subscriptions`); the master toggle, "Run now" button, and subscription list live in `Settings > General > Auto-download`. Disabling the master toggle makes ticks no-ops without dropping subscriptions.

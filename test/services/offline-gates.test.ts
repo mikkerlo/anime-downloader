@@ -112,9 +112,9 @@ describe('Shikimori sync timer, drain and prefetch', () => {
     return createShikimoriSyncService({
       store,
       broadcast: vi.fn(),
-      syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-      offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-      rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+      syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+      offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+      rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
       animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
       isOffline
     })

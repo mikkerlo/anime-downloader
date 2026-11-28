@@ -101,7 +101,7 @@ export const SESSION_EXPIRED_MESSAGE =
 /**
  * The other reason there are no credentials: the account was never connected,
  * or the user disconnected it deliberately. Same class as the expiry message,
- * so the offline-queue predicate in `SHIKIMORI_UPDATE_RATE` is unaffected —
+ * so the offline-queue predicate in Shikimori's rate write is unaffected —
  * only the wording the UI shows verbatim via `String(err)` differs.
  */
 export const NOT_CONNECTED_MESSAGE = 'Not connected to Shikimori — connect in Settings → Trackers'
@@ -286,7 +286,7 @@ function isSameSession(store: StorageService, refreshedFrom: ShikiCredentials): 
  * On a rejected refresh: clear the credentials, persist the expiry flag, and
  * throw `ShikiAuthError`. Only `shikimoriCredentials` is cleared — the queued
  * updates, the rate cache and `shikimoriUser` are the state a reconnect needs,
- * and wiping them is what makes `SHIKIMORI_LOGOUT` the wrong tool here.
+ * and wiping them is what makes a logout the wrong tool here.
  *
  * A non-`invalid_grant` failure (a Shikimori outage, a network error) is
  * re-thrown untouched: it is not evidence the session is over, and expiring on
@@ -297,8 +297,8 @@ export async function ensureFreshToken(store: StorageService): Promise<string> {
   if (!creds) {
     // Both causes land here — expiry cleared the credentials below, or the user
     // never connected / disconnected. The persisted flag is what tells them
-    // apart (expiry sets it in the same breath as clearing; `SHIKIMORI_LOGOUT`
-    // clears it), so key on that rather than telling a never-connected user
+    // apart (expiry sets it in the same breath as clearing; a logout clears
+    // it), so key on that rather than telling a never-connected user
     // their session "expired".
     const expired = Boolean(store.get('shikimoriSessionExpired'))
     throw new ShikiAuthError(expired ? SESSION_EXPIRED_MESSAGE : NOT_CONNECTED_MESSAGE)

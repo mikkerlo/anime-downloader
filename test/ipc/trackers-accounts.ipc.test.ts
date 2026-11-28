@@ -97,11 +97,11 @@ function rig(
   const shiki = createShikimoriSyncService({
     store: store as never,
     broadcast,
-    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
     animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
-    ratesRefreshedChannel: EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED,
+    ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED,
     isOffline
   })
   const shikiQueue = vi.fn()
@@ -188,7 +188,7 @@ function rig(
   registerTrackers(deps)
   // Shikimori's queue broadcast is the router's, through `broadcast`.
   broadcast.mockImplementation((channel: string, payload: { length: number }) => {
-    if (channel === EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED) {
+    if (channel === EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED) {
       shikiQueue(payload.length)
     }
   })
@@ -738,19 +738,18 @@ describe('the Shikimori aliases', () => {
     expect(await r.invoke(CHANNELS.SHIKIMORI_EXCHANGE_CODE, 'code-a')).toMatchObject({ id: A.id })
   })
 
-  it('SHIKIMORI_LOGOUT still clears a signed-out profile’s live queue, as 6.x does', async () => {
+  // `shikimori:logout`, which cleared it anyway, went in #717 with no renderer caller.
+  it('tracker:logout on a signed-out profile leaves its live queue alone', async () => {
     const r = rig()
     await seedSignedIn(r, 'shikimori', null, A_QUEUE)
     await r.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori')
     expect(r.store.get('shikimoriUpdateQueue')).toEqual(A_QUEUE)
-    await r.invoke(CHANNELS.SHIKIMORI_LOGOUT)
-    expect(r.store.get('shikimoriUpdateQueue')).toEqual([])
     expect(r.lifecycle.generation('shikimori')).toBe(0)
   })
 })
 
 describe('the vault on a Shikimori-only profile', () => {
-  it('list-accounts, a Shikimori login and logout (both paths) never call the vault', async () => {
+  it('list-accounts, a Shikimori login (both paths) and logout never call the vault', async () => {
     const r = rig()
     shikimoriSignsInAs('code-a', { ...A, avatar: '' })
     await r.invoke(CHANNELS.TRACKER_LIST_ACCOUNTS)
@@ -758,7 +757,7 @@ describe('the vault on a Shikimori-only profile', () => {
     await r.invoke(CHANNELS.TRACKER_LIST_ACCOUNTS)
     await r.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori')
     await r.invoke(CHANNELS.SHIKIMORI_EXCHANGE_CODE, 'code-a')
-    await r.invoke(CHANNELS.SHIKIMORI_LOGOUT, { pending: 'discard' })
+    await r.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori', { pending: 'discard' })
     for (const m of vaultMembers) expect(r.spies[m], m).not.toHaveBeenCalled()
     expect(r.safe.untouched()).toBe(true)
   })

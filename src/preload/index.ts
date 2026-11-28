@@ -368,86 +368,20 @@ const api = {
     time: number | null
   }>(EVENT_CHANNELS.PLAYER_STREAM_PROGRESS),
 
-  // Shikimori
+  // Shikimori's own (#717): its rates, queue, status, calendar, chronology,
+  // friends and For You are on the `tracker*` methods below.
   shikimoriGetAuthUrl: () => ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_AUTH_URL) as Promise<string>,
   shikimoriExchangeCode: (code: string) =>
     ipcRenderer.invoke(CHANNELS.SHIKIMORI_EXCHANGE_CODE, code),
-  shikimoriLogout: (opts?: ShikiLogoutOptions) =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_LOGOUT, opts),
-  shikimoriGetParkedQueues: () =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_PARKED_QUEUES) as Promise<ShikiParkedQueueSummary[]>,
-  shikimoriDiscardParkedQueue: (ownerId: number | null) =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_DISCARD_PARKED_QUEUE, ownerId) as Promise<void>,
   shikimoriGetUser: () => ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_USER),
   shikimoriGetProfile: () =>
     ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_PROFILE) as Promise<ShikimoriProfile | null>,
   onShikimoriProfileRefreshed: subscribe<ShikimoriProfile>(
     EVENT_CHANNELS.SHIKIMORI_PROFILE_REFRESHED
   ),
-  shikimoriGetFriends: () =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS) as Promise<ShikiFriendCard[] | null>,
   onShikimoriFriendsRefreshed: subscribe<ShikiFriendCard[]>(
     EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED
   ),
-  shikimoriGetRecommendations: () =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_RECOMMENDATIONS) as Promise<
-      RecommendationEntry[] | null
-    >,
-  onShikimoriRecommendationsRefreshed: subscribe<RecommendationEntry[]>(
-    EVENT_CHANNELS.SHIKIMORI_RECOMMENDATIONS_REFRESHED
-  ),
-  shikimoriGetRate: (malId: number) => ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_RATE, malId),
-  shikimoriUpdateRate: (
-    malId: number,
-    episodes: number,
-    status: string,
-    score: number,
-    rewatches: number
-  ) =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, malId, episodes, status, score, rewatches),
-  shikimoriMarkEpisodeWatched: (malId: number, epNum: number) =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_MARK_EPISODE_WATCHED, malId, epNum),
-  shikimoriGetFriendsRates: (malId: number) =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS_RATES, malId) as Promise<ShikiFriendRate[]>,
-  shikimoriGetAnimeRates: (status?: string) =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_ANIME_RATES, status) as Promise<
-      ShikiAnimeRateEntry[]
-    >,
-  shikimoriGetFriendsActivity: () =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS_ACTIVITY) as Promise<
-      ShikiSnapshotResult<ShikiFriendActivityEntry[]>
-    >,
-  shikimoriGetCalendar: (force = false) =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_CALENDAR, force) as Promise<
-      ShikiSnapshotResult<CalendarEntry[]>
-    >,
-  shikimoriGetRelated: (malId: number) =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_RELATED, malId) as Promise<ShikiRelatedEntry[]>,
-  onShikimoriRateUpdated: subscribe<ShikiAnimeRateEntry>(EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED),
-  onShikimoriRatesRefreshed: subscribe<ShikiAnimeRateEntry[]>(
-    EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED
-  ),
-  shikimoriGetOfflineQueueLength: () =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_OFFLINE_QUEUE_LENGTH) as Promise<number>,
-  onShikimoriOfflineQueueChanged: subscribe<{ length: number }>(
-    EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED
-  ),
-  shikimoriGetSyncStatus: () =>
-    ipcRenderer.invoke(CHANNELS.SHIKIMORI_GET_SYNC_STATUS) as Promise<{
-      state: 'idle' | 'syncing'
-      queueLength: number
-      lastSyncAt: number
-      lastSyncError: string | null
-      sessionExpired: boolean
-    }>,
-  shikimoriTriggerSync: () => ipcRenderer.invoke(CHANNELS.SHIKIMORI_TRIGGER_SYNC) as Promise<void>,
-  onShikimoriSyncStatus: subscribe<{
-    state: 'idle' | 'syncing'
-    queueLength: number
-    lastSyncAt: number
-    lastSyncError: string | null
-    sessionExpired: boolean
-  }>(EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS),
   shikimoriGetAnimeDetails: (malId: number) =>
     ipcRenderer.invoke(
       CHANNELS.SHIKIMORI_GET_ANIME_DETAILS,

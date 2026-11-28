@@ -63,14 +63,16 @@ Slice 4c adds two more stores:
 Slice 4d adds the last two stores:
   useShikimoriStore — user, loggedIn (computed), rates list,
                       animeDetails cache, syncStatus, offlineQueueLength.
-                      Owns 5 lifetime-scoped IPC subscriptions:
-                      onShikimoriRateUpdated (upserts into `rates`),
-                      onShikimoriRatesRefreshed (replaces `rates`),
+                      Owns lifetime-scoped IPC subscriptions:
+                      onTrackerRateUpdated (upserts into `rates`),
+                      onTrackerRatesRefreshed (replaces `rates`), both
+                      filtered to Shikimori since #697,
                       onShikimoriAnimeDetailsUpdated (upserts into
-                      `animeDetails`), onShikimoriOfflineQueueChanged,
-                      onShikimoriSyncStatus. Actions: refreshUser,
+                      `animeDetails`), onTrackerOfflineQueueChanged,
+                      onTrackerSyncStatus. Actions: refreshUser,
                       refreshRates, refreshSyncStatus,
-                      refreshOfflineQueueLength, triggerSync. App.vue's
+                      refreshOfflineQueueLength, triggerSync, the last
+                      four on the `tracker:*` channels since #717. App.vue's
                       ad-hoc shikimoriGetUser probe + ShikimoriView's,
                       HomeView's, and AnimeDetailView's per-component
                       subscriptions are gone — consumers read the store
@@ -569,8 +571,9 @@ File scan cache (session-level, in-memory):
 
 ## Completion-triggered cleanup
 
-When `shikimori:update-rate` flips a status to `completed` (and the prior
-status was not `completed`), main resolves the smotret-anime entry from the
+When a write to the primary tracker (`tracker:update-rate` or the player's
+mark) flips a status to `completed` (and the prior status was not
+`completed`), main resolves the smotret-anime entry from that tracker's
 cached rate (`smotretAnime` field), checks `downloadedAnime[animeId]` and
 `autoCleanupSnoozedAnimeIds[animeId]`, and broadcasts `cleanup:prompt` with
 `{ animeId, animeName, malId }`. The same broadcast fires on the offline

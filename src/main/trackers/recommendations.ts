@@ -1,6 +1,6 @@
 // For You from the resolved `forYou` source (#711, epic #688). Shikimori's
-// feed stays `shikimori:get-recommendations`' own build (`ipc/shikimori.ipc.ts`),
-// which its router hands in as a reader. AniList and MyAnimeList share the
+// feed stays its own build (`ipc/shikimori.ipc.ts`, 6.x's
+// `shikimori:get-recommendations`), which its router hands in as a reader. AniList and MyAnimeList share the
 // builder here, over a per-provider `RecommendationSource`, and the pure scorer
 // in `recommendations.ts`:
 //
@@ -126,8 +126,13 @@ export interface TrackerRecommendations {
    * `force`, builds synchronously at `interactive`.
    */
   get(opts?: { force?: boolean }): Promise<TrackerRecommendationsResult>
-  /** Shikimori's branch: `shikimori:get-recommendations`' body, set by its router. */
+  /** Shikimori's branch: its router's feed reader, set by that router. */
   setShikimoriReader(read: () => Promise<RecommendationEntry[] | null>): void
+  /**
+   * Every MAL id on any connected tracker's list, any status (#711 § 3): the
+   * "already rated" set every feed excludes, Shikimori's included (#717).
+   */
+  ratedMalIds(): Set<number>
   /** Clears the tracker's cached feed (a write to that tracker). */
   invalidate(id: RecommendationsTracker): void
   /**
@@ -380,6 +385,7 @@ export function createTrackerRecommendations(
     setShikimoriReader(fn) {
       shikimoriReader = fn
     },
+    ratedMalIds: ratedUnion,
     invalidate,
     syncHooks(id) {
       const seen = (): void => {

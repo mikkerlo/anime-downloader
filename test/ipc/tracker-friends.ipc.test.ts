@@ -172,9 +172,9 @@ async function rig(
   const shikiSync = createShikimoriSyncService({
     store: store as never,
     broadcast: () => {},
-    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
     animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
     isOffline: () => false,
     snapshotsPath: shikimoriFile
@@ -301,25 +301,21 @@ afterEach(() => {
   dirs = []
 })
 
-describe('the shikimori:get-friends* aliases keep their 6.x payloads', () => {
-  it('shikimori:get-friends: the cold fetch’s cards, byte for byte, and `null` signed out', async () => {
+// The `shikimori:get-friends*` aliases went in #717; their payload checks
+// moved onto the store and the broadcasts, which keep 6.x's shapes.
+describe('Shikimori’s friends keep their 6.x store and broadcast shapes', () => {
+  it('a cold tracker:get-friends stores Shikimori’s cards byte for byte, with no source or URL added', async () => {
     const r = await rig()
-    const cards = await r.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS)
-    expect(JSON.stringify(cards)).toBe(
+    await r.invoke(CHANNELS.TRACKER_GET_FRIENDS)
+    expect(JSON.stringify(r.store.get('shikimoriFriends'))).toBe(
       JSON.stringify([{ ...SHIKI_CARD, watching: { ...SHIKI_CARD.watching, animeId: 777 } }])
     )
     expect(shiki.getFriendsWithStats).toHaveBeenCalledWith('shiki-token', 7, new Set([5114]))
-    expect(JSON.stringify(r.store.get('shikimoriFriends'))).toBe(JSON.stringify(cards))
-
-    const signedOut = await rig({ shikimori: false })
-    expect(await signedOut.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS)).toBeNull()
   })
 
-  it('a cached read refreshes in the background: Shikimori’s cards alone on the old channel, and `{ trackerId, cards }` on the new one', async () => {
+  it('a cached read refreshes in the background: Shikimori’s cards alone on shikimori:friends-refreshed, and `{ trackerId, cards }` on tracker:friends-refreshed', async () => {
     const r = await rig({ seed: { shikimoriFriends: [{ ...SHIKI_CARD, nickname: 'old' }] } })
-    expect(await r.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS)).toEqual([
-      { ...SHIKI_CARD, nickname: 'old' }
-    ])
+    await r.invoke(CHANNELS.TRACKER_GET_FRIENDS)
     await vi.waitFor(() =>
       expect(broadcastsOn(r, EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED)).toHaveLength(1)
     )
@@ -330,32 +326,6 @@ describe('the shikimori:get-friends* aliases keep their 6.x payloads', () => {
     expect(broadcastsOn(r, EVENT_CHANNELS.TRACKER_FRIENDS_REFRESHED)).toEqual([
       { trackerId: 'shikimori', cards: [{ source: 'shikimori', presence: true, ...fresh }] }
     ])
-  })
-
-  it('shikimori:get-friends-activity and shikimori:get-friends-rates: byte for byte', async () => {
-    const r = await rig()
-    const activity = await r.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS_ACTIVITY)
-    expect(JSON.stringify(activity)).toBe(
-      JSON.stringify({
-        data: [{ ...SHIKI_ACTIVITY, smotretAnime: SMOTRET }],
-        fetchedAt: T0,
-        stale: false
-      })
-    )
-    expect(JSON.stringify(await r.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS_RATES, 5114))).toBe(
-      JSON.stringify([SHIKI_RATE])
-    )
-    expect(shiki.getFriendsRatesForAnime).toHaveBeenCalledWith('shiki-token', 7, 5114)
-  })
-
-  it('shikimori:get-friends-rates still throws signed out, and the activity alias with no snapshot', async () => {
-    const r = await rig({ shikimori: false })
-    await expect(r.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS_RATES, 1)).rejects.toThrow(
-      'Not logged in to Shikimori'
-    )
-    await expect(r.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS_ACTIVITY)).rejects.toThrow(
-      'Not logged in to Shikimori'
-    )
   })
 })
 

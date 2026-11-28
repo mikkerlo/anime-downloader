@@ -1,5 +1,5 @@
-// Shikimori's chronology (#118, #710): the body of `shikimori:get-related`,
-// shared with `tracker:get-related`'s Shikimori branch. That branch is also
+// Shikimori's chronology (#118, #710): `tracker:get-related`'s Shikimori
+// branch (6.x's `shikimori:get-related`). That branch is also
 // the fallback with no `chronology` source and for a title AniList doesn't
 // map. Shikimori's public `GET /api/animes/:id/franchise` (no token) returns
 // the whole franchise graph in one call; `buildChronology` does the rest, with
@@ -43,7 +43,7 @@ export function franchiseGraph(franchise: shikimori.ShikiFranchise): ChronologyG
   }
 }
 
-/** `shikimoriUserRates`' status per MAL id: `shikimori:get-related`'s status map. */
+/** `shikimoriUserRates`' status per MAL id: 6.x's `shikimori:get-related` status map. */
 export function shikimoriStatusByMalId(store: Store): Map<number, shikimori.ShikiUserRateStatus> {
   const out = new Map<number, shikimori.ShikiUserRateStatus>()
   for (const r of store.get('shikimoriUserRates') as CachedRate[]) {
@@ -108,7 +108,7 @@ export type ShikimoriChronologyRead = (
 
 /**
  * The franchise read and `buildChronology`. `statusByMalId` defaults to
- * `shikimoriUserRates`' (the alias); `tracker:get-related` passes the primary's.
+ * `shikimoriUserRates`'; `tracker:get-related` passes the primary's.
  */
 export function createShikimoriChronology(deps: {
   store: Store

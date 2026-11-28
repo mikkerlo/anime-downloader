@@ -69,6 +69,7 @@ import * as autoDownloader from '../../src/main/auto-downloader'
 import { createAiringDep } from '../../src/main/trackers/feature-source'
 import { createShikimoriProvider } from '../../src/main/trackers/shikimori.provider'
 import { register as registerShikimori } from '../../src/main/ipc/shikimori.ipc'
+import { register as registerTrackers } from '../../src/main/ipc/trackers.ipc'
 import type { AppDeps } from '../../src/main/ipc'
 import type { AnimeDetail } from '../../src/main/smotret-api'
 import { fakePresence } from './shared-library-export'
@@ -361,13 +362,13 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
     const sync = createShikimoriSyncService({
       store,
       broadcast,
-      syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-      offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-      rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+      syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+      offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+      rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
       animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
       isOffline,
       lookupByMalIds,
-      ratesRefreshedChannel: EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED
+      ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED
     })
     const runner = createSyncRunner({
       store,
@@ -431,7 +432,9 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
       isOffline
     })
 
-    registerShikimori({
+    // Both routers, as `index.ts` registers them: since #717 the rate, queue
+    // and status requests are the `tracker:*` channels only.
+    const routerDeps = {
       store,
       shikimoriSyncService: sync,
       ...shikimoriOnlyTrackers(store as never, sync, isOffline),
@@ -441,7 +444,9 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
       runAutoDownloadTick: async () => ({}),
       broadcast,
       offlineService
-    } as unknown as AppDeps)
+    } as unknown as AppDeps
+    registerShikimori(routerDeps)
+    registerTrackers(routerDeps)
     const invoke = (channel: string, ...args: unknown[]): Promise<unknown> =>
       ipcRenderer.invoke(channel, ...args)
 
@@ -458,7 +463,7 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
 
     // ---- 2. The Shikimori list, and its details prefetch ---------------------
     at('rates')
-    await invoke(CHANNELS.SHIKIMORI_GET_ANIME_RATES)
+    await invoke(CHANNELS.TRACKER_GET_RATES, 'shikimori')
     await until(
       () => Object.keys(store.get('shikimoriAnimeDetails') as object).length === 2,
       'the details prefetch'
@@ -471,7 +476,7 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
       ...(store.get('watchProgress') as object),
       [`${ALPHA.animeId}:3`]: watchedRow(STEP_TIMES.markOnline)
     })
-    await invoke(CHANNELS.SHIKIMORI_MARK_EPISODE_WATCHED, ALPHA.malId, 3)
+    await invoke(CHANNELS.TRACKER_MARK_EPISODE_WATCHED, ALPHA.malId, 3)
     await idle()
 
     // ---- 4. Subscribe Beta to auto-download ---------------------------------
@@ -600,10 +605,15 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
     at('offlineEdit')
     offlineService.setManual(true)
     net.offline = true
-    await invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, ALPHA.malId, 3, 'watching', 7, 0)
+    await invoke(CHANNELS.TRACKER_UPDATE_RATE, ALPHA.malId, {
+      episodes: 3,
+      status: 'watching',
+      score: 7,
+      rewatches: 0
+    })
     await idle()
     at('offlineMark')
-    await invoke(CHANNELS.SHIKIMORI_MARK_EPISODE_WATCHED, BETA.malId, 2)
+    await invoke(CHANNELS.TRACKER_MARK_EPISODE_WATCHED, BETA.malId, 2)
     await idle()
 
     // ---- 10. The owner's other PC watches 4–6 and scores Alpha 8 -------------

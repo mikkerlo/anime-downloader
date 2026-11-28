@@ -282,56 +282,13 @@ interface Api {
     }) => void
   ) => Unsubscribe
 
-  // Shikimori
+  // Shikimori's own (#717): the rest is on the `tracker*` methods below.
   shikimoriGetAuthUrl: () => Promise<string>
   shikimoriExchangeCode: (code: string) => Promise<ShikiUser>
-  shikimoriLogout: (opts?: ShikiLogoutOptions) => Promise<void>
-  shikimoriGetParkedQueues: () => Promise<ShikiParkedQueueSummary[]>
-  shikimoriDiscardParkedQueue: (ownerId: number | null) => Promise<void>
   shikimoriGetUser: () => Promise<ShikiUser | null>
   shikimoriGetProfile: () => Promise<ShikimoriProfile | null>
   onShikimoriProfileRefreshed: (callback: (profile: ShikimoriProfile) => void) => Unsubscribe
-  shikimoriGetFriends: () => Promise<ShikiFriendCard[] | null>
   onShikimoriFriendsRefreshed: (callback: (friends: ShikiFriendCard[]) => void) => Unsubscribe
-  shikimoriGetRecommendations: () => Promise<RecommendationEntry[] | null>
-  onShikimoriRecommendationsRefreshed: (
-    callback: (recommendations: RecommendationEntry[]) => void
-  ) => Unsubscribe
-  shikimoriGetRate: (malId: number) => Promise<ShikiUserRateResult | null>
-  shikimoriUpdateRate: (
-    malId: number,
-    episodes: number,
-    status: ShikiUserRateStatus,
-    score: number,
-    rewatches: number
-  ) => Promise<ShikiUserRate>
-  shikimoriMarkEpisodeWatched: (malId: number, epNum: number) => Promise<ShikiUserRate | null>
-  shikimoriGetFriendsRates: (malId: number) => Promise<ShikiFriendRate[]>
-  shikimoriGetAnimeRates: (status?: string) => Promise<ShikiAnimeRateEntry[]>
-  shikimoriGetFriendsActivity: () => Promise<ShikiSnapshotResult<ShikiFriendActivityEntry[]>>
-  shikimoriGetCalendar: (force?: boolean) => Promise<ShikiSnapshotResult<CalendarEntry[]>>
-  shikimoriGetRelated: (malId: number) => Promise<ShikiRelatedEntry[]>
-  onShikimoriRateUpdated: (callback: (entry: ShikiAnimeRateEntry) => void) => Unsubscribe
-  onShikimoriRatesRefreshed: (callback: (entries: ShikiAnimeRateEntry[]) => void) => Unsubscribe
-  shikimoriGetOfflineQueueLength: () => Promise<number>
-  onShikimoriOfflineQueueChanged: (callback: (data: { length: number }) => void) => Unsubscribe
-  shikimoriGetSyncStatus: () => Promise<{
-    state: 'idle' | 'syncing'
-    queueLength: number
-    lastSyncAt: number
-    lastSyncError: string | null
-    sessionExpired: boolean
-  }>
-  shikimoriTriggerSync: () => Promise<void>
-  onShikimoriSyncStatus: (
-    callback: (data: {
-      state: 'idle' | 'syncing'
-      queueLength: number
-      lastSyncAt: number
-      lastSyncError: string | null
-      sessionExpired: boolean
-    }) => void
-  ) => Unsubscribe
   shikimoriGetAnimeDetails: (malId: number) => Promise<ShikiAnimeDetails | null>
   shikimoriTriggerDetailPrefetch: () => Promise<void>
   onShikimoriAnimeDetailsUpdated: (

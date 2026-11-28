@@ -83,7 +83,7 @@ export interface ShikimoriSyncServiceDeps {
   snapshotsPath?: string
   /** Smotret entries for the cached rates' `smotretAnime` (`index.ts`'s `lookupByMalIds`). */
   lookupByMalIds?: (malIds: number[]) => Promise<Record<number, AnimeSearchResult>>
-  /** `EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED`, broadcast by `refreshRates`. */
+  /** `EVENT_CHANNELS.TRACKER_RATES_REFRESHED`, broadcast by `refreshRates` (the bridge shapes it). */
   ratesRefreshedChannel?: string
 }
 
@@ -135,8 +135,8 @@ export interface ShikimoriSyncService {
   }): Promise<RefreshRatesResult | null>
   /**
    * The wholesale refresh with its side effects (#592): the calendar and the
-   * recommendations are invalidated and `SHIKIMORI_RATES_REFRESHED` carries
-   * the new entries.
+   * recommendations are invalidated and `ratesRefreshedChannel` carries the
+   * new entries.
    */
   refreshRates(opts: { keepQueued: boolean }): Promise<RefreshRatesResult | null>
   /** Clears the cached recommendations feed; it rebuilds on the next open. */
@@ -172,7 +172,7 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
       syncStatusChannel: deps.syncStatusChannel,
       offlineQueueChangedChannel: deps.offlineQueueChangedChannel,
       rateUpdatedChannel: deps.rateUpdatedChannel,
-      ratesRefreshedChannel: deps.ratesRefreshedChannel ?? EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED,
+      ratesRefreshedChannel: deps.ratesRefreshedChannel ?? EVENT_CHANNELS.TRACKER_RATES_REFRESHED,
       isOffline: () => deps.isOffline?.() ?? false,
       // A drained edit marks the calendar stale, as a queued one does.
       onRateUpdated: () => invalidateCalendarCache(),

@@ -163,6 +163,10 @@ export interface SyncRunnerDeps {
   isOffline(): boolean
   /** The online edge (S1a's `OFFLINE_STATE_CHANGED → online`). Returns an unsubscribe. */
   onOnline?(listener: () => void): () => void
+  /**
+   * The Shikimori bridge (`trackers/events.ts`): Shikimori's raw queue length
+   * and cache row go out on `tracker:*`, and the bridge shapes them (#717).
+   */
   broadcast(channel: string, ...args: unknown[]): void
   /** `EVENT_CHANNELS.SYNC_RUN_FINISHED`, passed in by `index.ts` like the other services' channels. */
   runFinishedChannel?: string
@@ -391,7 +395,7 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
       keys: SHIKIMORI_KEYS,
       withQueueLock: (fn) => deps.sync.withQueueLock(fn),
       broadcastQueueChanged: () =>
-        deps.broadcast(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, {
+        deps.broadcast(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, {
           length: (store.get<unknown[] | undefined>('shikimoriUpdateQueue') ?? []).length
         })
     }
@@ -501,7 +505,7 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
 
   function broadcastQueue(side: Side, length: number): void {
     if (side.id === 'shikimori') {
-      deps.broadcast(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, { length })
+      deps.broadcast(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, { length })
     } else side.leg?.sync.broadcastQueueChanged()
   }
 
@@ -545,7 +549,7 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
       } as CachedRateEntry['rate']
       c.entries[c.idx] = { ...e, rate }
       store.set('shikimoriUserRates', c.entries)
-      deps.broadcast(EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED, c.entries[c.idx])
+      deps.broadcast(EVENT_CHANNELS.TRACKER_RATE_UPDATED, c.entries[c.idx])
       return
     }
     // Through the instance's own patch: its cache write and `tracker:rate-updated`.

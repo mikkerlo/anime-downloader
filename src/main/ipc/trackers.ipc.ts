@@ -3,8 +3,7 @@
 // queue channels (#694, epic #688), the details read (#706), the calendar
 // (#709), the chronology (#710), "Copy from primary" (#705), the merged
 // Friends reads (#712), the reconcile review (#708) and For You (#711). Each
-// handler validates its arguments, calls the shared
-// function its `shikimori:*` alias calls too (in
+// handler validates its arguments, calls the shared function (in
 // `services/trackers/rates.ts`, or `trackers/lifecycle.ts` for the accounts),
 // and shapes the reply per `trackerId`. This router names none of the
 // `EVENT_CHANNELS.TRACKER_*` symbols: the bridge emits them, configured from
@@ -174,15 +173,14 @@ export function register({
   trackerRecommendations,
   trackerReconcile
 }: AppDeps): void {
-  // `shikimori:get-calendar`'s body (#709): the same function, so the two
-  // channels can't disagree while Shikimori is the `calendar` source.
+  // Shikimori's calendar branch (#709), 6.x's `shikimori:get-calendar` body.
   const getShikimoriCalendar = createShikimoriCalendar({
     store,
     sync: shikimoriSyncService,
     lookupByMalIds,
     isOffline: () => offlineService?.isOffline() ?? false
   })
-  // `shikimori:get-related`'s body (#710), with the primary's statuses passed in.
+  // Shikimori's chronology branch (#710), with the primary's statuses passed in.
   const getShikimoriRelated = createShikimoriChronology({ store, lookupByMalIds })
 
   const clientConfigView = (): TrackerClientConfig => ({
@@ -383,7 +381,7 @@ export function register({
         trackerId: id,
         entries: rows.map((row) => t.rateCache.entryOf(row)),
         queuedAfter: rates.queuedAfter(id),
-        // The persisted rows, for the views that still read `shikiAnime.*` (#717 drops it).
+        // The persisted rows, for `useShikimoriStore().rates`.
         ...(id === 'shikimori' ? { raw: rows as ShikiAnimeRateEntry[] } : {})
       }
     }
@@ -413,7 +411,7 @@ export function register({
   )
 
   // Fan-out: the primary, then every mirror that is on (#692). With no primary
-  // it resolves null and calls no provider, like the alias signed out.
+  // it resolves null and calls no provider, as 6.x's Shikimori mark did signed out.
   ipcMain.handle(
     CHANNELS.TRACKER_MARK_EPISODE_WATCHED,
     async (_event, malId: unknown, epNum: unknown): Promise<TrackerRateValues | null> => {
@@ -469,8 +467,8 @@ export function register({
   )
 
   // For You from the resolved `forYou` source (#711), read at call time
-  // (`trackers/recommendations.ts`). Shikimori's branch is
-  // `shikimori:get-recommendations`' body and ignores `force`.
+  // (`trackers/recommendations.ts`). Shikimori's branch is the Shikimori
+  // router's feed reader (6.x's `shikimori:get-recommendations`) and ignores `force`.
   ipcMain.handle(
     CHANNELS.TRACKER_GET_RECOMMENDATIONS,
     async (_event, opts?: unknown): Promise<TrackerRecommendationsResult> => {
@@ -482,7 +480,7 @@ export function register({
   )
 
   // The chronology from the resolved `chronology` source (#710), read at call
-  // time. Shikimori's branch is `shikimori:get-related`'s body; it is also the
+  // time. Shikimori's branch is 6.x's `shikimori:get-related` body; it is also the
   // public, token-less answer with no source and for a title AniList doesn't
   // map. Status chips come from the primary's normalized cache: none without one.
   ipcMain.handle(

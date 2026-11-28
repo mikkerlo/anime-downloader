@@ -465,12 +465,11 @@ const MAL_DETAILS_FIELDS = (call: MalCall) =>
 // ---- AniList ---------------------------------------------------------------------
 
 describe('AniList as the forYou source (#711)', () => {
-  it('AniList-only: shikimori:get-recommendations is null, tracker:get-recommendations ranks the AniList feed', async () => {
+  it('AniList-only: tracker:get-recommendations ranks the AniList feed', async () => {
     const r = await rig({ anilist: [alEntry(1, 90), alEntry(2, 80)] })
     r.al.seeds.set(1, { edges: [], recs: [alMedia(31), alMedia(32, { averageScore: 90 })] })
     r.al.seeds.set(2, { edges: [], recs: [alMedia(31)] })
 
-    expect(await r.invoke(CHANNELS.SHIKIMORI_GET_RECOMMENDATIONS)).toBeNull()
     const res = await r.get()
     expect(res.trackerId).toBe('anilist')
     // 31 has two seeds' consensus; 32 one.
@@ -525,7 +524,8 @@ describe('AniList as the forYou source (#711)', () => {
     expect(r.malIds(await r.get())).toEqual([32])
   })
 
-  it('the asymmetry: a title rated only on AniList still shows in the Shikimori-sourced feed', async () => {
+  // T11d left the Shikimori feed on its own list; #717 gives it the union.
+  it('no asymmetry: a title rated only on AniList is left out of the Shikimori-sourced feed too (#717)', async () => {
     shiki.getSimilar.mockResolvedValue([
       {
         id: 31,
@@ -539,7 +539,8 @@ describe('AniList as the forYou source (#711)', () => {
     const r = await rig({ anilist: [alEntry(31, 80)], shikimori: [{ malId: 1, score: 9 }] })
     const res = await r.get()
     expect(res.trackerId).toBe('shikimori')
-    expect(r.malIds(res)).toEqual([31])
+    expect(shiki.getSimilar).toHaveBeenCalled()
+    expect(r.malIds(res)).toEqual([])
   })
 
   it("a seed's direct SEQUEL, PARENT, SIDE_STORY and COMPILATION are excluded; CHARACTER, OTHER, ADAPTATION and SOURCE are not", async () => {
@@ -983,16 +984,16 @@ describe('Shikimori as the forYou source (#711)', () => {
     score: '7.5'
   })
 
-  it('tracker:get-recommendations answers shikimori:get-recommendations’ feed', async () => {
+  it("tracker:get-recommendations answers Shikimori's own build, and caches it in shikimoriRecommendations", async () => {
     shiki.getSimilar.mockResolvedValue([similar(200)])
     const r = await rig({ shikimori: [{ malId: 1, score: 9 }] })
     const viaTracker = await r.get({ force: true })
     expect(viaTracker.trackerId).toBe('shikimori')
     expect(r.malIds(viaTracker)).toEqual([200])
-    expect(await r.invoke(CHANNELS.SHIKIMORI_GET_RECOMMENDATIONS)).toEqual(viaTracker.entries)
+    expect(r.store.get('shikimoriRecommendations')).toEqual(viaTracker.entries)
   })
 
-  it('the background refresh double-emits: shikimori:recommendations-refreshed and its tracker:* twin', async () => {
+  it('the background refresh emits tracker:recommendations-refreshed once, and no shikimori:* twin (#717)', async () => {
     shiki.getSimilar.mockResolvedValue([similar(200)])
     const r = await rig({
       shikimori: [{ malId: 1, score: 9 }],
@@ -1013,11 +1014,13 @@ describe('Shikimori as the forYou source (#711)', () => {
     expect(r.malIds(await r.get())).toEqual([300])
     await vi.waitFor(() => expect(r.refreshedEvents()).toHaveLength(1))
     const legacy = r.broadcast.mock.calls.filter(
-      ([c]) => c === EVENT_CHANNELS.SHIKIMORI_RECOMMENDATIONS_REFRESHED
+      ([c]) => c === 'shikimori:recommendations-refreshed'
     )
-    expect(legacy).toHaveLength(1)
-    expect(r.refreshedEvents()[0]).toEqual({ trackerId: 'shikimori', entries: legacy[0][1] })
-    expect((legacy[0][1] as RecommendationEntry[]).map((e) => e.malId)).toEqual([200])
+    expect(legacy).toEqual([])
+    const event = r.refreshedEvents()[0]
+    expect(event.trackerId).toBe('shikimori')
+    expect((event.entries as RecommendationEntry[]).map((e) => e.malId)).toEqual([200])
+    expect(r.store.get('shikimoriRecommendations')).toEqual(event.entries)
   })
 })
 

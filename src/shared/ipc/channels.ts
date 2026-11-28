@@ -140,35 +140,18 @@ export const CHANNELS = {
   SHELL_OPEN_EXTERNAL: 'shell:open-external',
   SHELL_OPEN_EXTERNAL_FILE: 'shell:open-external-file',
 
-  // Shikimori
-  SHIKIMORI_DISCARD_PARKED_QUEUE: 'shikimori:discard-parked-queue',
+  // Shikimori: only what has no `tracker:*` channel (#717 removed the aliases).
+  // The OOB sign-in pair, the user read, the profile dashboard and the details
+  // cache are Shikimori's own.
   SHIKIMORI_EXCHANGE_CODE: 'shikimori:exchange-code',
   SHIKIMORI_GET_ANIME_DETAILS: 'shikimori:get-anime-details',
-  SHIKIMORI_GET_ANIME_RATES: 'shikimori:get-anime-rates',
   SHIKIMORI_GET_AUTH_URL: 'shikimori:get-auth-url',
-  SHIKIMORI_GET_CALENDAR: 'shikimori:get-calendar',
-  SHIKIMORI_GET_FRIENDS: 'shikimori:get-friends',
-  SHIKIMORI_GET_FRIENDS_ACTIVITY: 'shikimori:get-friends-activity',
-  SHIKIMORI_GET_FRIENDS_RATES: 'shikimori:get-friends-rates',
-  SHIKIMORI_GET_OFFLINE_QUEUE_LENGTH: 'shikimori:get-offline-queue-length',
-  SHIKIMORI_GET_PARKED_QUEUES: 'shikimori:get-parked-queues',
   SHIKIMORI_GET_PROFILE: 'shikimori:get-profile',
-  SHIKIMORI_GET_RATE: 'shikimori:get-rate',
-  SHIKIMORI_GET_RECOMMENDATIONS: 'shikimori:get-recommendations',
-  SHIKIMORI_GET_RELATED: 'shikimori:get-related',
-  SHIKIMORI_GET_SYNC_STATUS: 'shikimori:get-sync-status',
   SHIKIMORI_GET_USER: 'shikimori:get-user',
-  SHIKIMORI_LOGOUT: 'shikimori:logout',
-  SHIKIMORI_MARK_EPISODE_WATCHED: 'shikimori:mark-episode-watched',
   SHIKIMORI_TRIGGER_DETAIL_PREFETCH: 'shikimori:trigger-detail-prefetch',
-  SHIKIMORI_TRIGGER_SYNC: 'shikimori:trigger-sync',
-  SHIKIMORI_UPDATE_RATE: 'shikimori:update-rate',
 
-  // Trackers (#694): rates, sync status and queues, per `trackerId`. The nine
-  // `SHIKIMORI_*` counterparts above are aliases of these until v7.0 (#717).
-  // Accounts, auth and logout (#695): `SHIKIMORI_GET_AUTH_URL`,
-  // `SHIKIMORI_EXCHANGE_CODE`, `SHIKIMORI_LOGOUT` and `SHIKIMORI_GET_USER` stay
-  // as delegating aliases until #717.
+  // Trackers (#694): rates, sync status and queues, per `trackerId`.
+  // Accounts, auth and logout (#695).
   TRACKER_BEGIN_AUTH: 'tracker:begin-auth',
   TRACKER_CANCEL_AUTH: 'tracker:cancel-auth',
   TRACKER_COMPLETE_AUTH: 'tracker:complete-auth',
@@ -180,8 +163,7 @@ export const CHANNELS = {
   TRACKER_GET_CLIENT_CONFIG: 'tracker:get-client-config',
   // AniList's or MyAnimeList's cached details (#706); never the network.
   TRACKER_GET_DETAILS: 'tracker:get-details',
-  // The merged Friends page and detail block (#712). `SHIKIMORI_GET_FRIENDS`,
-  // `_FRIENDS_ACTIVITY` and `_FRIENDS_RATES` stay as delegating aliases until #717.
+  // The merged Friends page and detail block (#712).
   TRACKER_GET_FRIENDS: 'tracker:get-friends',
   TRACKER_GET_FRIENDS_ACTIVITY: 'tracker:get-friends-activity',
   TRACKER_GET_FRIENDS_RATES: 'tracker:get-friends-rates',
@@ -190,7 +172,7 @@ export const CHANNELS = {
   TRACKER_GET_RATE: 'tracker:get-rate',
   TRACKER_GET_RATES: 'tracker:get-rates',
   // For You from the resolved `forYou` source (#711), `{ force? }`. Shikimori's
-  // branch is `SHIKIMORI_GET_RECOMMENDATIONS`' body, which stays until #717.
+  // branch is the Shikimori router's feed reader.
   TRACKER_GET_RECOMMENDATIONS: 'tracker:get-recommendations',
   // The chronology from the resolved `chronology` source (#710).
   TRACKER_GET_RELATED: 'tracker:get-related',
@@ -348,30 +330,24 @@ export const EVENT_CHANNELS = {
   SHARED_LIBRARIES_CHANGED: 'shared-libraries:changed',
   SHARED_LIBRARY_FOUND: 'shared-library:found',
 
-  // Shikimori
+  // Shikimori: its details cache, profile dashboard and friend cards. Its rate,
+  // queue, status and For You broadcasts are the `tracker:*` ones (#717).
   SHIKIMORI_ANIME_DETAILS_UPDATED: 'shikimori:anime-details-updated',
   SHIKIMORI_FRIENDS_REFRESHED: 'shikimori:friends-refreshed',
-  SHIKIMORI_OFFLINE_QUEUE_CHANGED: 'shikimori:offline-queue-changed',
   SHIKIMORI_PROFILE_REFRESHED: 'shikimori:profile-refreshed',
-  SHIKIMORI_RATE_UPDATED: 'shikimori:rate-updated',
-  SHIKIMORI_RATES_REFRESHED: 'shikimori:rates-refreshed',
-  SHIKIMORI_RECOMMENDATIONS_REFRESHED: 'shikimori:recommendations-refreshed',
-  SHIKIMORI_SYNC_STATUS: 'shikimori:sync-status',
 
-  // Trackers (#694): each Shikimori rate, queue and status broadcast above is
-  // double-emitted as one of these with `trackerId: 'shikimori'` (#717 ends it).
-  // `TRACKER_ACCOUNTS_CHANGED` is the accounts state (#696).
+  // Trackers (#694): rates, queues and status, with `trackerId` (Shikimori's
+  // too, since #717). `TRACKER_ACCOUNTS_CHANGED` is the accounts state (#696).
   TRACKER_ACCOUNTS_CHANGED: 'tracker:accounts-changed',
   // An AniList or MyAnimeList details-cache write (#706); never Shikimori's.
   TRACKER_DETAILS_UPDATED: 'tracker:details-updated',
   // One source's friend cards after a background refresh (#712). Shikimori's
-  // also go out on `SHIKIMORI_FRIENDS_REFRESHED`, its cards only, until #717.
+  // also go out on `SHIKIMORI_FRIENDS_REFRESHED`, its cards only.
   TRACKER_FRIENDS_REFRESHED: 'tracker:friends-refreshed',
   TRACKER_OFFLINE_QUEUE_CHANGED: 'tracker:offline-queue-changed',
   TRACKER_RATE_UPDATED: 'tracker:rate-updated',
   TRACKER_RATES_REFRESHED: 'tracker:rates-refreshed',
-  // One tracker's For You feed after a background rebuild (#711). Shikimori's
-  // also goes out on `SHIKIMORI_RECOMMENDATIONS_REFRESHED` until #717.
+  // One tracker's For You feed after a background rebuild (#711).
   TRACKER_RECOMMENDATIONS_REFRESHED: 'tracker:recommendations-refreshed',
   // The reconcile review's read and apply progress (#708).
   TRACKER_RECONCILE_PROGRESS: 'tracker:reconcile-progress',

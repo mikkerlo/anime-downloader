@@ -283,8 +283,7 @@ async function onPendingDiscard(): Promise<void> {
 
 // Main changes kept buckets on its own too (a late edit parked for its owner,
 // the drain consuming a parked entry), and announces both with this broadcast.
-// Only the `tracker:*` event: Shikimori's is double-emitted (#694), and a
-// second subscription would reload twice.
+// The `tracker:*` event, filtered to this card's tracker.
 const unsubscribeQueueChanged = window.api.onTrackerOfflineQueueChanged(({ trackerId }) => {
   if (trackerId === props.trackerId) void loadParkedQueues();
 });

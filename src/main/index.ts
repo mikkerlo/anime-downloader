@@ -40,12 +40,7 @@ import { parseEpisodeFromFilename } from './lib/filename'
 import { createEpisodeCompletionHandlers, isMergeExpected } from './lib/episode-completion'
 import { createFfmpegStatus } from './lib/ffmpeg-status'
 import { installShikimoriReferer } from './lib/shikimori-images'
-import {
-  applyApiBaseOverrides,
-  rewriteLegacySmotretUrl,
-  shikimoriOrigin,
-  smotretApiBase
-} from './lib/api-bases'
+import { applyApiBaseOverrides, probeUrlsFor, rewriteLegacySmotretUrl } from './lib/api-bases'
 import { setNetworkObserver, setOfflineCheck } from './lib/net'
 import { installOfflineRequestGate } from './lib/offline-request-gate'
 import { createOfflineService } from './services/offline'
@@ -85,7 +80,7 @@ import { createTrackerChoices } from './services/trackers/choices'
 import { createTrackerReconcile } from './services/trackers/reconcile'
 import { createShikimoriEventBridge } from './trackers/events'
 import { createTrackerLifecycle } from './trackers/lifecycle'
-import { connectedAccounts } from './trackers/primary'
+import { connectedAccounts, resolvePrimary } from './trackers/primary'
 import { createTrackerAuthSessions } from './trackers/auth-session'
 import { createShikimoriProvider } from './trackers/shikimori.provider'
 import { createAiringDep, createTickIfAiringSource } from './trackers/feature-source'
@@ -376,11 +371,12 @@ const coldStorageService = createColdStorageService({
 
 // Offline mode (#567). `net.ts` asks the service before every request and
 // reports every outcome to it; the edges reach the rest of the app through the
-// kick-off, which `bootstrap()` builds once the download manager exists.
+// kick-off, which `bootstrap()` builds once the download manager exists. The
+// probe tries smotret and the primary tracker's origin, read at probe time (#717).
 let offlineKickoff: OfflineKickoff | null = null
 const offlineService = createOfflineService({
   store,
-  probeUrls: () => [smotretApiBase(), shikimoriOrigin()],
+  probeUrls: () => probeUrlsFor(resolvePrimary(store)),
   onOnline: () => offlineKickoff?.onOnline(),
   onOffline: () => offlineKickoff?.onOffline()
 })
@@ -389,8 +385,9 @@ setOfflineCheck(isOffline)
 setNetworkObserver(offlineService.observer)
 
 // The Shikimori broadcast bridge (#694): every Shikimori emitter gets this one,
-// which double-emits the four rate, queue and status broadcasts as their
-// `tracker:*` twins with `trackerId: 'shikimori'` (#717 removes it).
+// which shapes the four rate, queue and status broadcasts' raw payloads into
+// their `tracker:*` payloads with `trackerId: 'shikimori'` (no `shikimori:*`
+// twin since #717).
 const shikimoriBroadcast = createShikimoriEventBridge({
   broadcast: broadcastToAll,
   channels: {
@@ -407,14 +404,15 @@ const shikimoriBroadcast = createShikimoriEventBridge({
 const shikimoriSyncService = createShikimoriSyncService({
   store,
   broadcast: shikimoriBroadcast,
-  syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-  offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-  rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+  syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+  offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+  rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
+  // Shikimori's details stay on their own event (#706 § 3), never `tracker:*`.
   animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
   isOffline,
   snapshotsPath: path.join(app.getPath('userData'), 'shikimori-snapshots.json'),
   lookupByMalIds: (malIds) => lookupByMalIds(malIds),
-  ratesRefreshedChannel: EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED
+  ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED
 })
 // `ensureFreshToken` is where a dead refresh token is detected, but that module
 // only knows about the store. Give it a way to push the transition out so the
@@ -572,7 +570,7 @@ const trackerFanOut = createTrackerFanOut({
 })
 // MyAnimeList as the primary (#702): sent live, queued when the queue would survive the failure.
 mal.registerPrimary(trackerFanOut, maybeBroadcastCleanupPrompt)
-// The reads and writes behind the `tracker:*` channels and their `shikimori:*` aliases (#694).
+// The reads and writes behind the `tracker:*` channels (#694).
 const trackerRates = createTrackerRates({ store, trackers: trackerFanOut, isOffline })
 // The account lifecycle per tracker and the sign-in attempts (#695). Each
 // refers to the other only at call time: a logout cancels the held attempt,
@@ -621,8 +619,8 @@ const trackerAuth = createTrackerAuthSessions({
   openExternal: (url) => shell.openExternal(url)
 })
 // The merged Friends page (#712): Shikimori's friends and AniList's following.
-// Shikimori's refresh goes out on its alias with its cards only, and on
-// `tracker:friends-refreshed`; AniList's activity snapshot is a section of its
+// Shikimori's refresh goes out on `shikimori:friends-refreshed` with its cards
+// only, and on `tracker:friends-refreshed`; AniList's activity snapshot is a section of its
 // calendar's file, so the logout's deletion covers both.
 const trackerFriends = createTrackerFriends({
   store,

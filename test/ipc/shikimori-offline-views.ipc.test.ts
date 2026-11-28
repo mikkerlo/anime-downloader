@@ -42,9 +42,12 @@ vi.mock('../../src/main/shikimori', async () => {
 })
 
 import { register } from '../../src/main/ipc/shikimori.ipc'
+import { register as registerTrackers } from '../../src/main/ipc/trackers.ipc'
 import type { AppDeps } from '../../src/main/ipc/index'
 import { ShikiApiError } from '../../src/main/shikimori'
 import { createShikimoriSyncService } from '../../src/main/services/shikimori-sync'
+import { createTrackerFriends, type TrackerFriends } from '../../src/main/services/trackers/friends'
+import { createShikimoriProvider } from '../../src/main/trackers/shikimori.provider'
 import { shikimoriOnlyTrackers } from '../helpers/tracker-fan-out'
 import { createOfflineService, type OfflineService } from '../../src/main/services/offline'
 
@@ -99,7 +102,11 @@ interface Harness {
   offline: OfflineService
   lookupByMalIds: Mock
   sync: ReturnType<typeof createShikimoriSyncService>
+  friends: TrackerFriends
 }
+
+/** 6.x's `update-rate(MAL, 4, 'watching', 7, 0)`, as `tracker:update-rate` takes it. */
+const RATE_4 = { episodes: 4, status: 'watching', score: 7, rewatches: 0 }
 
 function harness(snapshotsPath?: string, seed: Record<string, unknown> = {}): Harness {
   const store = new InMemoryStorage({
@@ -123,24 +130,36 @@ function harness(snapshotsPath?: string, seed: Record<string, unknown> = {}): Ha
   const sync = createShikimoriSyncService({
     store,
     broadcast,
-    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
     animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
     isOffline: offline.isOffline,
     snapshotsPath
   })
   const lookupByMalIds = vi.fn(async () => ({}))
-  register({
+  // Shikimori's friends reads, as `index.ts` builds them (#712).
+  const friends = createTrackerFriends({
+    store: store as never,
+    shikimori: { provider: createShikimoriProvider({ store: store as never }), sync },
+    lookupByMalIds,
+    isOffline: offline.isOffline,
+    broadcast,
+    channels: { shikimoriFriendsRefreshed: EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED }
+  })
+  const deps = {
     store,
     shikimoriSyncService: sync,
     ...shikimoriOnlyTrackers(store as never, sync, offline.isOffline),
+    trackerFriends: friends,
     lookupByMalIds,
     maybeBroadcastCleanupPrompt: vi.fn(async () => undefined),
     runAutoDownloadTick: vi.fn(async () => ({})),
     broadcast,
     offlineService: offline
-  } as unknown as AppDeps)
+  } as unknown as AppDeps
+  register(deps)
+  registerTrackers(deps)
 
   // What `fetchWithTimeout` does under each of them.
   const net =
@@ -163,7 +182,8 @@ function harness(snapshotsPath?: string, seed: Record<string, unknown> = {}): Ha
     store,
     offline,
     lookupByMalIds,
-    sync
+    sync,
+    friends
   }
 }
 
@@ -188,9 +208,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const calendar = (h: Harness, force = false): Promise<unknown> =>
-  h.invoke(CHANNELS.SHIKIMORI_GET_CALENDAR, force)
-const activity = (h: Harness): Promise<unknown> => h.invoke(CHANNELS.SHIKIMORI_GET_FRIENDS_ACTIVITY)
+// The `shikimori:*` aliases went in #717: the calendar is `tracker:get-calendar`
+// with Shikimori as the source (its `trackerId` set aside), and the activity
+// is Shikimori's own read behind `tracker:get-friends-activity`, which keeps
+// 6.x's throws (the merged channel catches them per source).
+const calendar = async (h: Harness, force = false): Promise<unknown> => {
+  const { trackerId, ...rest } = (await h.invoke(
+    CHANNELS.TRACKER_GET_CALENDAR,
+    force
+  )) as TrackerCalendarResult
+  expect(trackerId).toBe('shikimori')
+  return rest
+}
+const activity = (h: Harness): Promise<unknown> => h.friends.shikimoriActivity()
 
 describe('calendar offline (#568)', () => {
   it('returns a 2-hour-old snapshot with stale: true and does not refetch', async () => {
@@ -216,7 +246,7 @@ describe('calendar offline (#568)', () => {
     await calendar(h)
     h.offline.setManual(true)
 
-    await h.invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, MAL, 4, 'watching', 7, 0)
+    await h.invoke(CHANNELS.TRACKER_UPDATE_RATE, MAL, RATE_4)
     expect((h.store.get('shikimoriUpdateQueue') as unknown[]).length).toBe(1)
 
     const res = (await calendar(h)) as Snapshot & { stale: boolean }
@@ -269,7 +299,7 @@ describe('calendar online (#568) — today, plus the failed-fetch fallback', () 
       status: 'watching',
       score: 7
     }))
-    await h.invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, MAL, 4, 'watching', 7, 0)
+    await h.invoke(CHANNELS.TRACKER_UPDATE_RATE, MAL, RATE_4)
     vi.setSystemTime(T0 + 60_000)
 
     const res = await calendar(h)
@@ -464,7 +494,7 @@ describe('snapshots are per user (#568)', () => {
     await calendar(h)
     await activity(h)
 
-    await h.invoke(CHANNELS.SHIKIMORI_LOGOUT)
+    await h.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori')
     // Same user again, so a surviving snapshot would be served.
     h.store.set('shikimoriUser', { id: 7, nickname: 'me' })
     h.offline.setManual(true)
@@ -537,7 +567,7 @@ describe('snapshots across a restart (#570)', () => {
   it('logout deletes the file, so a restart has nothing to serve', async () => {
     const first = harness(file)
     await calendar(first)
-    await first.invoke(CHANNELS.SHIKIMORI_LOGOUT)
+    await first.invoke(CHANNELS.TRACKER_LOGOUT, 'shikimori')
     expect(fs.existsSync(file)).toBe(false)
   })
 })
@@ -548,14 +578,8 @@ describe('get-rate offline (#570)', () => {
   it('answers from the cached list without ensureFreshToken or getUserRate', async () => {
     const h = harness()
     h.offline.setManual(true)
-    expect(await h.invoke(CHANNELS.SHIKIMORI_GET_RATE, MAL)).toEqual({
-      id: 900 + MAL,
-      score: 7,
-      status: 'watching',
-      episodes: 3,
-      rewatches: 0,
-      target_id: MAL,
-      target_type: 'Anime',
+    expect(await h.invoke(CHANNELS.TRACKER_GET_RATE, 'shikimori', MAL)).toMatchObject({
+      values: { score: 7, status: 'watching', episodes: 3, rewatches: 0 },
       stale: true
     })
     expect(ensureFreshToken).not.toHaveBeenCalled()
@@ -566,6 +590,8 @@ describe('get-rate offline (#570)', () => {
     const h = harness()
     h.store.set('shikimoriUserRates', [])
     h.offline.setManual(true)
-    await expect(h.invoke(CHANNELS.SHIKIMORI_GET_RATE, MAL)).rejects.toBeInstanceOf(OfflineError)
+    await expect(h.invoke(CHANNELS.TRACKER_GET_RATE, 'shikimori', MAL)).rejects.toBeInstanceOf(
+      OfflineError
+    )
   })
 })

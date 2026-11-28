@@ -19,7 +19,7 @@
 
 </div>
 
-Anime DL is more than a downloader — it has a built-in player with MKV streaming, Anime4K upscaling, and native ASS subtitles, two-way Shikimori sync that works offline, watch-together via Syncplay, and local OP/ED skip detection.
+Anime DL is more than a downloader — it has a built-in player with MKV streaming, Anime4K upscaling, and native ASS subtitles, two-way tracker sync (Shikimori, with AniList and MyAnimeList) that works offline, watch-together via Syncplay, and local OP/ED skip detection.
 
 <p align="center">
   <img src="resources/screenshots/player-hero.jpg" alt="Anime DL built-in player with native subtitles" width="820" />
@@ -54,12 +54,13 @@ Anime DL is more than a downloader — it has a built-in player with MKV streami
 - **Anime4K upscaling** via WebGPU compute shaders (Mode A / B / C) for real-time enhancement.
 - **Native ASS/SSA subtitles** rendered with [SubtitlesOctopus](https://github.com/libass/JavascriptSubtitlesOctopus) (libass) — full styling, positioning, fonts, and sign translations preserved.
 - **Quality & translation switching** mid-playback, seek-time preview, and previous/next episode with auto-advance.
-- **Auto-resume** — picks up where you left off and reports progress back to Shikimori.
+- **Auto-resume** — picks up where you left off and reports progress back to your tracker.
 
-### 🔍 Discovery & Shikimori
+### 🔍 Discovery & trackers
 
-- **Two-way Shikimori sync** of watch status and episode progress.
-- **Works offline** — edits are queued locally and synced (with conflict resolution) once you reconnect.
+- **Two-way tracker sync** of watch status and episode progress with [Shikimori](https://shikimori.one), and with [AniList](https://anilist.co) and [MyAnimeList](https://myanimelist.net) as they roll out to release builds. One tracker is the primary; the others can mirror your changes, and connecting a second one offers a review of where the lists differ.
+- **MyAnimeList needs your own API client ID**: create one in your MyAnimeList account's API settings with the redirect URL the MyAnimeList card in Settings → Trackers shows, then paste the client ID into that card. AniList signs in with a token you paste from its authorization page.
+- **Works offline** — edits are queued locally per tracker and synced (with conflict resolution) once you reconnect; one tracker being down never holds up the others.
 - **Auto-download** new episodes for anime you're currently watching.
 - **Friends' activity** — friends' status and score on each anime, plus a global recent-activity feed.
 - **Series chronology** and a **release calendar**.
@@ -81,7 +82,7 @@ Anime DL is more than a downloader — it has a built-in player with MKV streami
 ### 💾 Shared Libraries
 
 - **Take your anime to another PC** on a USB stick or external drive: export titles to a Shared Library, plug it in elsewhere, and play straight from the drive, even on a PC that has never been online. The folder stays readable with VLC and no app.
-- **Bring your progress home** — export *With metadata* and the drive carries your watch state too; when it comes back, the app merges what was watched on the other PC and updates Shikimori. Real conflicts wait for your choice in a review sheet; everything else applies on its own.
+- **Bring your progress home** — export *With metadata* and the drive carries your watch state too; when it comes back, the app merges what was watched on the other PC and updates the library owner's tracker. Real conflicts wait for your choice in a review sheet; everything else applies on its own.
 - **Copy to this PC**, **Prepare for offline** (ffmpeg, metadata and integrity checks before a trip), and automatic drive detection. ffmpeg isn't bundled: each PC downloads it once while online. See [docs/shared-library.md](docs/shared-library.md) for the per-OS limits (FAT32's 4 GB, NTFS on macOS, and more).
 
 ## Screenshots
@@ -178,7 +179,7 @@ Issues and pull requests are welcome. The [issues labelled **Ready for Implement
 ## Acknowledgements
 
 - [smotret-anime.app / anime365](https://smotret-anime.app) — catalog and streaming source
-- [Shikimori](https://shikimori.one) — watchlist sync
+- [Shikimori](https://shikimori.one), [AniList](https://anilist.co) and [MyAnimeList](https://myanimelist.net) — watchlist sync
 - [Anime4K](https://github.com/bloc97/Anime4K) — real-time upscaling shaders
 - [SubtitlesOctopus](https://github.com/libass/JavascriptSubtitlesOctopus) (`libass-wasm`) / [libass](https://github.com/libass/libass) — subtitle rendering
 - [FFmpeg](https://ffmpeg.org) — remuxing, transcoding, and merging

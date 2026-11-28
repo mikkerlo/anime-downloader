@@ -12,10 +12,10 @@
 //   onTrackerSyncStatus            — replaces `syncStatus`
 //
 // Since #697 it is a facade beside `useTrackersStore`: rates, the queue length
-// and the sync status come from the `tracker:*` twins filtered to
-// `trackerId: 'shikimori'` (rates from their `raw` rows), never also from the
-// `shikimori:*` events main double-emits, so nothing is applied twice. The
-// requests stay on the `shikimori:*` aliases until #717.
+// and the sync status come from the `tracker:*` events filtered to
+// `trackerId: 'shikimori'` (rates from their `raw` rows). Since #717 its
+// requests are the `tracker:*` channels with `'shikimori'` too; only the user,
+// the profile, the friend cards' event and the details stay Shikimori's own.
 //
 // Subscriptions are eager, lifetime-scoped (Pinia singleton). Disposers are
 // intentionally discarded — the listeners die with the renderer process.
@@ -44,7 +44,6 @@ export const useShikimoriStore = defineStore('shikimori', () => {
   const user = ref<ShikiUser | null>(null)
   const profile = ref<ShikimoriProfile | null>(null)
   const friends = ref<ShikiFriendCard[]>([])
-  const recommendations = ref<RecommendationEntry[]>([])
   const rates = ref<ShikiAnimeRateEntry[]>([])
   const animeDetails = ref<Record<number, ShikiAnimeDetails>>({})
   const syncStatus = ref<ShikimoriSyncStatusSnapshot>({ ...EMPTY_SYNC_STATUS })
@@ -73,34 +72,27 @@ export const useShikimoriStore = defineStore('shikimori', () => {
     user.value = await window.api.shikimoriGetUser()
   }
 
-  async function refreshRates(status?: string): Promise<void> {
-    rates.value = await window.api.shikimoriGetAnimeRates(status)
+  async function refreshRates(status?: ShikiUserRateStatus): Promise<void> {
+    rates.value = (await window.api.trackerGetRates('shikimori', status)).raw ?? []
   }
 
   async function refreshProfile(): Promise<void> {
     profile.value = await window.api.shikimoriGetProfile()
   }
 
-  async function refreshFriends(): Promise<void> {
-    friends.value = (await window.api.shikimoriGetFriends()) ?? []
-  }
-
-  async function refreshRecommendations(): Promise<void> {
-    recommendations.value = (await window.api.shikimoriGetRecommendations()) ?? []
-  }
-
   async function refreshSyncStatus(): Promise<void> {
-    const next = await window.api.shikimoriGetSyncStatus()
-    syncStatus.value = next
-    offlineQueueLength.value = next.queueLength
+    const { state, queueLength, lastSyncAt, lastSyncError, sessionExpired } =
+      await window.api.trackerGetSyncStatus('shikimori')
+    syncStatus.value = { state, queueLength, lastSyncAt, lastSyncError, sessionExpired }
+    offlineQueueLength.value = queueLength
   }
 
   async function refreshOfflineQueueLength(): Promise<void> {
-    offlineQueueLength.value = await window.api.shikimoriGetOfflineQueueLength()
+    offlineQueueLength.value = await window.api.trackerGetOfflineQueueLength('shikimori')
   }
 
   async function triggerSync(): Promise<void> {
-    await window.api.shikimoriTriggerSync()
+    await window.api.trackerTriggerSync('shikimori')
   }
 
   // Eager subscriptions; live for the renderer's lifetime. See module header.
@@ -124,9 +116,6 @@ export const useShikimoriStore = defineStore('shikimori', () => {
   })
   void window.api.onShikimoriFriendsRefreshed((next) => {
     friends.value = next
-  })
-  void window.api.onShikimoriRecommendationsRefreshed((next) => {
-    recommendations.value = next
   })
   void window.api.onShikimoriAnimeDetailsUpdated(({ malId, details }) => {
     animeDetails.value = { ...animeDetails.value, [malId]: details }
@@ -153,7 +142,6 @@ export const useShikimoriStore = defineStore('shikimori', () => {
     user,
     profile,
     friends,
-    recommendations,
     rates,
     animeDetails,
     syncStatus,
@@ -165,8 +153,6 @@ export const useShikimoriStore = defineStore('shikimori', () => {
     refreshUser,
     refreshRates,
     refreshProfile,
-    refreshFriends,
-    refreshRecommendations,
     refreshSyncStatus,
     refreshOfflineQueueLength,
     triggerSync

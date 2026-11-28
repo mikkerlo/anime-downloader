@@ -167,6 +167,71 @@ describe('IPC channel contract', () => {
   })
 })
 
+// #717 (T14 of epic #688) removed the transitional Shikimori IPC surface: the
+// request aliases of `tracker:*` channels and the double-emitted broadcasts.
+// Red until they are gone; a later slice re-adding one fails here.
+describe('the removed shikimori:* aliases and double-emits stay removed (#717)', () => {
+  const REMOVED_REQUESTS = [
+    'SHIKIMORI_GET_RATE',
+    'SHIKIMORI_GET_ANIME_RATES',
+    'SHIKIMORI_UPDATE_RATE',
+    'SHIKIMORI_MARK_EPISODE_WATCHED',
+    'SHIKIMORI_GET_SYNC_STATUS',
+    'SHIKIMORI_GET_OFFLINE_QUEUE_LENGTH',
+    'SHIKIMORI_TRIGGER_SYNC',
+    'SHIKIMORI_GET_PARKED_QUEUES',
+    'SHIKIMORI_DISCARD_PARKED_QUEUE',
+    'SHIKIMORI_LOGOUT',
+    'SHIKIMORI_GET_CALENDAR',
+    'SHIKIMORI_GET_RELATED',
+    'SHIKIMORI_GET_RECOMMENDATIONS',
+    'SHIKIMORI_GET_FRIENDS',
+    'SHIKIMORI_GET_FRIENDS_RATES',
+    'SHIKIMORI_GET_FRIENDS_ACTIVITY'
+  ]
+  const REMOVED_EVENTS = [
+    'SHIKIMORI_RATE_UPDATED',
+    'SHIKIMORI_RATES_REFRESHED',
+    'SHIKIMORI_SYNC_STATUS',
+    'SHIKIMORI_OFFLINE_QUEUE_CHANGED',
+    'SHIKIMORI_RECOMMENDATIONS_REFRESHED'
+  ]
+
+  it('none of the removed keys is in CHANNELS or EVENT_CHANNELS, under either map', () => {
+    const keys = [...Object.keys(CHANNELS), ...Object.keys(EVENT_CHANNELS)]
+    expect(keys.filter((k) => [...REMOVED_REQUESTS, ...REMOVED_EVENTS].includes(k))).toEqual([])
+  })
+
+  it('none of their channel names is a value either', () => {
+    const toName = (key: string) =>
+      'shikimori:' + key.slice('SHIKIMORI_'.length).toLowerCase().replaceAll('_', '-')
+    const values = [...Object.values(CHANNELS), ...Object.values(EVENT_CHANNELS)] as string[]
+    const removed = [...REMOVED_REQUESTS, ...REMOVED_EVENTS].map(toName)
+    expect(removed).toContain('shikimori:mark-episode-watched')
+    expect(values.filter((v) => removed.includes(v))).toEqual([])
+  })
+
+  it("Shikimori's own channels stay: the OOB sign-in, the user, the profile, the details and the friend cards", () => {
+    for (const key of [
+      'SHIKIMORI_GET_AUTH_URL',
+      'SHIKIMORI_EXCHANGE_CODE',
+      'SHIKIMORI_GET_USER',
+      'SHIKIMORI_GET_PROFILE',
+      'SHIKIMORI_GET_ANIME_DETAILS',
+      'SHIKIMORI_TRIGGER_DETAIL_PREFETCH'
+    ]) {
+      expect(CHANNELS, key).toHaveProperty(key)
+    }
+    for (const key of [
+      'SHIKIMORI_ANIME_DETAILS_UPDATED',
+      'SHIKIMORI_FRIENDS_REFRESHED',
+      'SHIKIMORI_PROFILE_REFRESHED'
+    ]) {
+      expect(EVENT_CHANNELS, key).toHaveProperty(key)
+    }
+  })
+})
+
 // #294: the MSE-open reply shape existed as five literal copies (main's
 // `streaming/index.ts`, two inline in `src/preload/index.ts`, two in
 // `src/preload/types.d.ts`). That is what let the `initialSeek` field mean one

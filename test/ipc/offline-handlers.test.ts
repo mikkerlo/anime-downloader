@@ -8,11 +8,14 @@ import { ipcMain } from 'electron'
 import { CHANNELS, EVENT_CHANNELS } from '../../src/shared/ipc/channels'
 import { register as registerAnime } from '../../src/main/ipc/anime.ipc'
 import { register as registerShikimori } from '../../src/main/ipc/shikimori.ipc'
+import { register as registerTrackers } from '../../src/main/ipc/trackers.ipc'
 import { register as registerOffline } from '../../src/main/ipc/offline.ipc'
 import type { AppDeps } from '../../src/main/ipc/index'
 import { SmotretApi } from '../../src/main/smotret-api'
 import * as shikimori from '../../src/main/shikimori'
 import { createShikimoriSyncService } from '../../src/main/services/shikimori-sync'
+import { createTrackerFriends } from '../../src/main/services/trackers/friends'
+import { createShikimoriProvider } from '../../src/main/trackers/shikimori.provider'
 import { shikimoriOnlyTrackers } from '../helpers/tracker-fan-out'
 import { createOfflineService, type OfflineService } from '../../src/main/services/offline'
 import { setOfflineCheck } from '../../src/main/lib/net'
@@ -28,6 +31,9 @@ function creds(expiresInS: number): shikimori.ShikiCredentials {
     expires_in: expiresInS
   }
 }
+
+/** 6.x's `update-rate(42, 4, 'watching', 7, 0)`, as `tracker:update-rate` takes it. */
+const RATE_4 = { episodes: 4, status: 'watching', score: 7, rewatches: 0 }
 
 function cachedRate(malId: number): unknown {
   return {
@@ -66,12 +72,13 @@ function harness(initial: Record<string, unknown> = {}): Harness {
   const sync = createShikimoriSyncService({
     store,
     broadcast,
-    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
     animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
     isOffline: offline.isOffline
   })
+  const lookupByMalIds = vi.fn(async () => ({}))
   const deps = {
     store,
     smotretApi: new SmotretApi(() => 'tok'),
@@ -79,7 +86,16 @@ function harness(initial: Record<string, unknown> = {}): Harness {
     rememberAnimeMeta: vi.fn(),
     shikimoriSyncService: sync,
     ...shikimoriOnlyTrackers(store as never, sync, offline.isOffline),
-    lookupByMalIds: vi.fn(async () => ({})),
+    // Shikimori's friends behind `tracker:get-friends*`, as `index.ts` builds them.
+    trackerFriends: createTrackerFriends({
+      store: store as never,
+      shikimori: { provider: createShikimoriProvider({ store: store as never }), sync },
+      lookupByMalIds,
+      isOffline: offline.isOffline,
+      broadcast,
+      channels: { shikimoriFriendsRefreshed: EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED }
+    }),
+    lookupByMalIds,
     maybeBroadcastCleanupPrompt: vi.fn(async () => undefined),
     runAutoDownloadTick: vi.fn(async () => ({})),
     broadcast,
@@ -87,6 +103,7 @@ function harness(initial: Record<string, unknown> = {}): Harness {
   } as unknown as AppDeps
   registerAnime(deps)
   registerShikimori(deps)
+  registerTrackers(deps)
   registerOffline(deps)
   setOfflineCheck(offline.isOffline)
   const handlers = new Map<string, (...args: unknown[]) => unknown>(
@@ -122,10 +139,10 @@ describe('Work offline stops every foreground fetch (#567)', () => {
   const cases: Array<[string, string, unknown[]]> = [
     ['SEARCH_ANIME', CHANNELS.SEARCH_ANIME, ['steins']],
     ['GET_ANIME', CHANNELS.GET_ANIME, [7]],
-    ['SHIKIMORI_GET_RATE', CHANNELS.SHIKIMORI_GET_RATE, [42]],
-    ['SHIKIMORI_UPDATE_RATE', CHANNELS.SHIKIMORI_UPDATE_RATE, [42, 4, 'watching', 7, 0]],
-    ['SHIKIMORI_GET_FRIENDS_ACTIVITY', CHANNELS.SHIKIMORI_GET_FRIENDS_ACTIVITY, []],
-    ['SHIKIMORI_GET_CALENDAR (no snapshot)', CHANNELS.SHIKIMORI_GET_CALENDAR, [true]]
+    ['TRACKER_GET_RATE (Shikimori)', CHANNELS.TRACKER_GET_RATE, ['shikimori', 42]],
+    ['TRACKER_UPDATE_RATE (Shikimori)', CHANNELS.TRACKER_UPDATE_RATE, [42, RATE_4]],
+    ['TRACKER_GET_FRIENDS_ACTIVITY (Shikimori)', CHANNELS.TRACKER_GET_FRIENDS_ACTIVITY, []],
+    ['TRACKER_GET_CALENDAR (Shikimori, no snapshot)', CHANNELS.TRACKER_GET_CALENDAR, [true]]
   ]
 
   it.each(cases)('%s makes zero fetch calls', async (_name, channel, args) => {
@@ -142,7 +159,7 @@ describe('Work offline stops every foreground fetch (#567)', () => {
   it('UPDATE_RATE with a cached entry queues the edit', async () => {
     const h = harness({ shikimoriUserRates: [cachedRate(42)] })
     h.offline.setManual(true)
-    await h.invoke(CHANNELS.SHIKIMORI_UPDATE_RATE, 42, 4, 'watching', 7, 0)
+    await h.invoke(CHANNELS.TRACKER_UPDATE_RATE, 42, RATE_4)
     expect(fetchSpy).not.toHaveBeenCalled()
     const queue = h.store.get('shikimoriUpdateQueue') as Array<{ malId: number }>
     expect(queue).toHaveLength(1)
@@ -164,8 +181,8 @@ describe('Work offline stops every foreground fetch (#567)', () => {
   it('a cache-first rates read does not start the background refresh while offline', async () => {
     const h = harness({ shikimoriUserRates: [cachedRate(42)] })
     h.offline.setManual(true)
-    const rates = await h.invoke(CHANNELS.SHIKIMORI_GET_ANIME_RATES)
-    expect(rates).toEqual([cachedRate(42)])
+    const rates = (await h.invoke(CHANNELS.TRACKER_GET_RATES, 'shikimori')) as TrackerRatesSnapshot
+    expect(rates.raw).toEqual([cachedRate(42)])
     await new Promise((r) => setTimeout(r, 0))
     expect(fetchSpy).not.toHaveBeenCalled()
     // Not even a refused attempt: the refresh returns before it starts.

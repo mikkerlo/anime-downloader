@@ -1,9 +1,8 @@
 // The reads and writes behind the `tracker:*` rate, sync-status and queue
-// channels (#694, epic #688), shared with their `shikimori:*` aliases. Each pair
-// of handlers calls the same function here, the `tracker:*` one with the
-// tracker it was asked about and the alias with `'shikimori'`, and each maps
-// the answer onto its own reply. `docs/trackers.md` § The IPC surface
-// describes the rules.
+// channels (#694, epic #688). Each handler calls the function here with the
+// tracker it was asked about and maps the answer onto its reply; Shikimori's
+// `shikimori:*` aliases of them went in #717. `docs/trackers.md` § The IPC
+// surface describes the rules.
 //
 // An instance is a tracker's sync service, and it exists for every tracker
 // whose provider has landed, signed in or not: a signed-out or expired
@@ -111,7 +110,7 @@ export interface TrackerRates {
    */
   primaryEntries(): TrackerRateEntry<unknown>[]
   /**
-   * Null with no instance. Rejects as today's `shikimori:get-rate` does. A
+   * Null with no instance. Rejects as 6.x's `shikimori:get-rate` did. A
    * live entry that differs from the cached row is written into it
    * (`patchCachedRateFromRead`) unless the row changed while the read was in
    * flight or the title is queued; a live entry with no row, or a null one

@@ -100,11 +100,11 @@ function rig(initial: Record<string, unknown> = {}) {
   const shiki = createShikimoriSyncService({
     store: store as never,
     broadcast,
-    syncStatusChannel: EVENT_CHANNELS.SHIKIMORI_SYNC_STATUS,
-    offlineQueueChangedChannel: EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED,
-    rateUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
     animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED,
-    ratesRefreshedChannel: EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED,
+    ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED,
     isOffline
   })
   const alFake = createFakeTracker('anilist')
@@ -292,10 +292,6 @@ describe('tracker:get-rate, per tracker (#570 cases)', () => {
         stale: true,
         ...NO_SIGNALS
       })
-      if (id === 'shikimori') {
-        PER[id].failRead(r)
-        expect(await r.invoke(CHANNELS.SHIKIMORI_GET_RATE, MAL)).toBeNull()
-      }
     }
   )
 
@@ -306,21 +302,21 @@ describe('tracker:get-rate, per tracker (#570 cases)', () => {
   })
 })
 
-// #752: the alias goes through the same `readRate`, so Home and Library see the live row.
-describe('shikimori:get-rate writes a live read back into the cache', () => {
-  it('a lagging cached row is patched through the alias, with one rate-updated broadcast', async () => {
+// #752: Shikimori's live read goes through `readRate`, so Home and Library see the live row.
+describe("tracker:get-rate('shikimori') writes a live read back into the cache", () => {
+  it('a lagging cached row is patched, with one rate-updated broadcast', async () => {
     const r = rig()
     PER.shikimori.cache(r, [MAL, rv(3)])
     server.set(MAL, rv(5))
 
-    expect(await r.invoke(CHANNELS.SHIKIMORI_GET_RATE, MAL)).toMatchObject({
-      episodes: 5,
-      updated_at: server.get(MAL)!.updated_at
+    expect(await r.invoke(CHANNELS.TRACKER_GET_RATE, 'shikimori', MAL)).toMatchObject({
+      values: rv(5),
+      stale: false
     })
 
     expect(r.shikiSvc.cachedRate(MAL)!.values).toEqual(rv(5))
     const updates = r.broadcast.mock.calls.filter(
-      ([c]) => c === EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED
+      ([c]) => c === EVENT_CHANNELS.TRACKER_RATE_UPDATED
     )
     expect(updates).toHaveLength(1)
     expect(shikimoriRateCache.entryOf(updates[0][1] as never).values).toEqual(rv(5))

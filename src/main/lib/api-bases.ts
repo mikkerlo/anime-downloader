@@ -102,3 +102,28 @@ export function malApiBase(): string {
 export function malOauthBase(): string {
   return malOauth
 }
+
+/**
+ * The offline probe's hosts (#717): the smotret base and the primary tracker's
+ * origin, Shikimori's with no primary. The app goes `offline-auto` only when
+ * every one is down, so a tracker that isn't the primary being down never
+ * takes the app offline.
+ */
+export function probeUrlsFor(primary: TrackerId | null): string[] {
+  switch (primary) {
+    case 'anilist':
+      return [smotretApiBase(), anilistOrigin()]
+    case 'mal':
+      return [smotretApiBase(), originOf(malApiBase())]
+    default:
+      return [smotretApiBase(), shikimoriOrigin()]
+  }
+}
+
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin
+  } catch {
+    return url
+  }
+}

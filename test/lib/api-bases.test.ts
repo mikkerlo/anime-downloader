@@ -10,6 +10,7 @@ import {
   MAL_OAUTH_BASE_ENV,
   malApiBase,
   malOauthBase,
+  probeUrlsFor,
   SHIKIMORI_ORIGIN_ENV,
   SMOTRET_API_BASE,
   SMOTRET_API_BASE_ENV,
@@ -166,6 +167,40 @@ describe('the MyAnimeList overrides (#702)', () => {
       redirectUri: 'http://localhost:41753/callback'
     })
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:4006\/v1\/oauth2\/authorize\?/)
+  })
+})
+
+describe('probeUrlsFor: the offline probe follows the primary (#717)', () => {
+  const ALL = {
+    ...STUBS,
+    [ANILIST_ORIGIN_ENV]: 'http://127.0.0.1:4003',
+    [MAL_API_BASE_ENV]: 'http://127.0.0.1:4005/v2'
+  }
+
+  it('no primary and a Shikimori primary probe exactly what 6.x probes', () => {
+    expect(probeUrlsFor(null)).toEqual([SMOTRET_API_BASE, SHIKIMORI_ORIGIN])
+    expect(probeUrlsFor('shikimori')).toEqual([smotretApiBase(), shikimoriOrigin()])
+    applyApiBaseOverrides(ALL, false)
+    expect(probeUrlsFor(null)).toEqual(['http://127.0.0.1:4001/api', 'http://127.0.0.1:4002'])
+    expect(probeUrlsFor('shikimori')).toEqual([smotretApiBase(), shikimoriOrigin()])
+  })
+
+  it('an AniList primary probes smotret and the AniList origin, not Shikimori', () => {
+    expect(probeUrlsFor('anilist')).toEqual([SMOTRET_API_BASE, ANILIST_ORIGIN])
+    applyApiBaseOverrides(ALL, false)
+    expect(probeUrlsFor('anilist')).toEqual(['http://127.0.0.1:4001/api', 'http://127.0.0.1:4003'])
+  })
+
+  it("a MyAnimeList primary probes smotret and MAL's API origin", () => {
+    expect(probeUrlsFor('mal')).toEqual([SMOTRET_API_BASE, 'https://api.myanimelist.net'])
+    applyApiBaseOverrides(ALL, false)
+    expect(probeUrlsFor('mal')).toEqual(['http://127.0.0.1:4001/api', 'http://127.0.0.1:4005'])
+  })
+
+  it('a packaged build probes the production hosts whatever the env says', () => {
+    applyApiBaseOverrides(ALL, true)
+    expect(probeUrlsFor('anilist')).toEqual([SMOTRET_API_BASE, ANILIST_ORIGIN])
+    expect(probeUrlsFor(null)).toEqual([SMOTRET_API_BASE, SHIKIMORI_ORIGIN])
   })
 })
 

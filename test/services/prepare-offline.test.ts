@@ -836,7 +836,7 @@ describe('step 2: Shikimori rates', () => {
       rateUpdatedChannel: 'r',
       animeDetailsUpdatedChannel: 'd',
       lookupByMalIds: async () => ({}),
-      ratesRefreshedChannel: EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED
+      ratesRefreshedChannel: EVENT_CHANNELS.TRACKER_RATES_REFRESHED
     })
   })
 
@@ -929,9 +929,7 @@ describe('step 2: Shikimori rates', () => {
     await step(async () => {}).run(ctxFor())
     expect(sync.getCachedCalendar()?.invalidated).toBe(true)
     expect(store.get('shikimoriRecommendations')).toEqual([])
-    const sent = broadcast.mock.calls.filter(
-      (c) => c[0] === EVENT_CHANNELS.SHIKIMORI_RATES_REFRESHED
-    )
+    const sent = broadcast.mock.calls.filter((c) => c[0] === EVENT_CHANNELS.TRACKER_RATES_REFRESHED)
     expect(sent).toHaveLength(1)
     expect(sent[0][1]).toEqual([
       expect.objectContaining({ rate: expect.objectContaining({ target_id: 1, score: 6 }) })

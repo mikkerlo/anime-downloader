@@ -35,7 +35,12 @@ import {
   type Pc,
   type Vals
 } from '../helpers/sync-runner'
-import { ANILIST_MEDIA_IDS, UNMAPPED_MAL_ID } from '../helpers/fake-tracker'
+import {
+  ANILIST_MEDIA_IDS,
+  REPLIES,
+  UNMAPPED_MAL_ID,
+  type FakeTracker
+} from '../helpers/fake-tracker'
 import { LIB_B } from '../helpers/sync-runner'
 import { consolidateQueue } from '../../src/main/lib/shikimori-queue'
 import { NO_RATE_BEFORE } from '../../src/main/lib/shikimori-rate'
@@ -44,7 +49,7 @@ import { conflictsFileOf } from '../../src/main/services/sync-runner/conflicts'
 import { overlay, pendingFileOf } from '../../src/main/services/sync-runner/pending'
 import type { SyncLogRecord } from '../../src/main/services/sync-runner/log'
 import { EVENT_CHANNELS } from '../../src/shared/ipc/channels'
-import { expectQueueTwin, expectRateTwin, onlyTwin } from '../helpers/tracker-events'
+import { expectQueueEvent, expectRateEvent, onlyEvent } from '../helpers/tracker-events'
 
 const ID = String(ANIME)
 const titleDoc = (title: SyncTitleState, extra: Partial<SyncDoc> = {}) =>
@@ -781,7 +786,7 @@ describe('the raise (owner decision 5)', () => {
     expect(await pending(pc)).toEqual({})
     const cached = (pc.store.get('shikimoriUserRates') as any[])[0].rate
     expect(cached).toMatchObject({ status: 'completed', episodes: 12, rewatches: 0 })
-    expect(pc.broadcast.mock.calls.some(([ch]) => ch === 'shikimori:rate-updated')).toBe(true)
+    expect(pc.broadcast.mock.calls.some(([ch]) => ch === 'tracker:rate-updated')).toBe(true)
     expect(queue(pc)).toEqual([])
     await pc.runner.runAll('manual')
     expect(queue(pc)).toEqual([])
@@ -910,10 +915,8 @@ describe('pending per owner, on top of S0b', () => {
     const router = read('../../src/main/ipc/shikimori.ipc.ts')
     const lifecycle = read('../../src/main/trackers/lifecycle.ts')
 
-    const alias = router.indexOf('CHANNELS.SHIKIMORI_LOGOUT')
-    const aliasBody = router.slice(alias, router.indexOf('ipcMain.handle', alias + 1))
-    expect(aliasBody).toMatch(/trackerLifecycle\.logout\('shikimori'/)
-    expect(aliasBody).not.toMatch(/syncRunner|runAll|runLibrary/)
+    // The `shikimori:logout` alias went in #717; `tracker:logout` is the lifecycle's.
+    expect(router).not.toContain('SHIKIMORI_LOGOUT')
     const logout = lifecycle.slice(
       lifecycle.indexOf('function logout('),
       lifecycle.indexOf('function account(')
@@ -1352,7 +1355,7 @@ describe('"mine" for any connected account (#714): the leg stays the owner’s t
     expect(file.ownerId).toBe(OWNER.id)
     expect(file.rates[MAL].score.value).toBe(8)
     // `mergeQueues` into Shikimori's queue (the kicked drain may already have taken it).
-    expect(pc.broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED, {
+    expect(pc.broadcast).toHaveBeenCalledWith(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED, {
       length: 1
     })
     expect(await pc.bases.read(`shikimori-${OWNER.id}`)).not.toBeNull()
@@ -1648,7 +1651,7 @@ describe('Forget, through the S7c hook', () => {
     })
     const cached = (pc.store.get('shikimoriUserRates') as any[])[0].rate
     expect(cached).toMatchObject({ score: 5, episodes: 3, status: 'completed' })
-    expect(pc.broadcast.mock.calls.some(([ch]) => ch === 'shikimori:rate-updated')).toBe(true)
+    expect(pc.broadcast.mock.calls.some(([ch]) => ch === 'tracker:rate-updated')).toBe(true)
     expect(fs.existsSync(path.join(pc.userData, 'sync-bases', `library-${L}.json`))).toBe(false)
     expect(await conflicts(pc)).toEqual([])
     expect(
@@ -2062,11 +2065,11 @@ describe('a re-watch on a claim PC reaches the drive (#645)', () => {
   })
 })
 
-// The double-emit table (#694), two of the runner's rows. With `index.ts`'s
+// The emit table (#694, #717), two of the runner's rows. With `index.ts`'s
 // wiring (`makePc({ bridge })`) each emit goes through the Shikimori bridge, so
-// its `tracker:*` twin follows it, exactly once.
-describe('the runner double-emits through the Shikimori bridge (#694)', () => {
-  it("patchCache: the library leg's display patch, then its tracker:rate-updated twin", async () => {
+// it goes out once, as its shaped `tracker:*` event.
+describe('the runner emits through the Shikimori bridge (#694, #717)', () => {
+  it("patchCache: the library leg's display patch, as one tracker:rate-updated", async () => {
     const { pc } = await ownerSetup({
       base: { score: 6 },
       drive: { score: 8 },
@@ -2079,15 +2082,15 @@ describe('the runner double-emits through the Shikimori bridge (#694)', () => {
 
     await pc.runner.runAll('manual')
 
-    const patch = onlyTwin(pc.broadcast.mock.calls, EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED)
-    expect(patch.legacy).toEqual(
+    const patch = onlyEvent(pc.broadcast.mock.calls, EVENT_CHANNELS.TRACKER_RATE_UPDATED)
+    expect(patch.raw).toEqual(
       (pc.store.get('shikimoriUserRates') as any[]).find((e) => e.rate.target_id === MAL)
     )
-    expect((patch.legacy as any).rate.score).toBe(8)
-    expectRateTwin(patch)
+    expect((patch.raw as any).rate.score).toBe(8)
+    expectRateEvent(patch)
   })
 
-  it("the merge leg: its queue write's offline-queue-changed, then the twin with the overlay", async () => {
+  it("the merge leg: its queue write's offline-queue-changed, with the overlay", async () => {
     const { pc } = await ownerSetup({
       base: { score: 6 },
       drive: { score: 8 },
@@ -2104,15 +2107,12 @@ describe('the runner double-emits through the Shikimori bridge (#694)', () => {
     await pc.runner.runAll('manual')
 
     expect(queue(pc)).toHaveLength(1)
-    const changed = onlyTwin(
-      pc.broadcast.mock.calls,
-      EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED
-    )
-    expect(changed.legacy).toEqual({ length: 1 })
-    expectQueueTwin(changed, { [MAL]: vals({ score: 8 }) })
+    const changed = onlyEvent(pc.broadcast.mock.calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    expect(changed.raw).toEqual({ length: 1 })
+    expectQueueEvent(changed, { [MAL]: vals({ score: 8 }) })
   })
 
-  it("Forget's owner-leg strip: the cache revert's twin, then one offline-queue-changed and its twin (#761)", async () => {
+  it("Forget's owner-leg strip: the cache revert, then one offline-queue-changed (#761)", async () => {
     const { pc, libraryId } = await ownerSetup({
       base: { score: 6 },
       drive: { score: 8 },
@@ -2132,15 +2132,15 @@ describe('the runner double-emits through the Shikimori bridge (#694)', () => {
 
     expect(queue(pc)).toEqual([])
     const calls = pc.broadcast.mock.calls
-    const changed = onlyTwin(calls, EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED)
-    expect(changed.legacy).toEqual({ length: 0 })
-    expectQueueTwin(changed, {})
-    const reverted = onlyTwin(calls, EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED)
-    expect((reverted.legacy as any).rate.score).toBe(6)
+    const changed = onlyEvent(calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    expect(changed.raw).toEqual({ length: 0 })
+    expectQueueEvent(changed, {})
+    const reverted = onlyEvent(calls, EVENT_CHANNELS.TRACKER_RATE_UPDATED)
+    expect((reverted.raw as any).rate.score).toBe(6)
     const order = (channel: string) =>
       pc.broadcast.mock.invocationCallOrder[calls.findIndex(([c]) => c === channel)]
-    expect(order(EVENT_CHANNELS.SHIKIMORI_RATE_UPDATED)).toBeLessThan(
-      order(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED)
+    expect(order(EVENT_CHANNELS.TRACKER_RATE_UPDATED)).toBeLessThan(
+      order(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
     )
   })
 
@@ -2180,28 +2180,32 @@ describe('the runner double-emits through the Shikimori bridge (#694)', () => {
       `[shared-library] a forget hook failed for ${libraryId}`,
       failed
     )
-    const changed = onlyTwin(
-      pc.broadcast.mock.calls,
-      EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED
-    )
-    expect(changed.legacy).toEqual({ length: 0 })
-    expectQueueTwin(changed, {})
+    const changed = onlyEvent(pc.broadcast.mock.calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    expect(changed.raw).toEqual({ length: 0 })
+    expectQueueEvent(changed, {})
   })
 })
 
 // --- the owner tracker's leg (#715) ------------------------------------------------------------
 
 /**
- * One non-Shikimori owner tracker, as the suites below take it: AniList here.
- * #717 (T14) adds MyAnimeList's row once #702 (T6) has landed.
+ * One non-Shikimori owner tracker, as the suites below take it: AniList, and
+ * MyAnimeList's row (#717, after #702 and #715): the same red test and paths
+ * on the fake's MAL personality, into `myanimelistUpdateQueue`,
+ * `sync-pending/mal-<id>.json`, `conflicts-mal.json` and the `mal-<id>` base.
  */
 interface TrackerCase {
-  id: 'anilist'
+  id: 'anilist' | 'mal'
   label: string
-  user: typeof ANILIST_USER
+  user: { id: number; nickname: string }
   owner: { provider: string; userId: string }
-  keys: typeof ANILIST_KEYS
+  keys: typeof ANILIST_KEYS | typeof MYANIMELIST_KEYS
+  /** The tracker's own id for a MAL id: AniList's list entry, MAL's MAL id itself. */
+  remote(malId: number): number
+  /** AniList maps some MAL ids to nothing; MAL has every one. */
+  hasUnmapped: boolean
   pc(opts?: Parameters<typeof makePc>[0]): Pc
+  tracker(pc: Pc): NonNullable<Pc['anilist'] | Pc['mal']>
 }
 
 const TRACKER_CASES: TrackerCase[] = [
@@ -2211,15 +2215,30 @@ const TRACKER_CASES: TrackerCase[] = [
     user: ANILIST_USER,
     owner: ANILIST_5,
     keys: ANILIST_KEYS,
-    pc: (opts = {}) => makePc({ ...opts, anilist: { user: ANILIST_USER } })
+    remote: (malId) => ANILIST_MEDIA_IDS[malId] * 10,
+    hasUnmapped: true,
+    pc: (opts = {}) => makePc({ ...opts, anilist: { user: ANILIST_USER } }),
+    tracker: (pc) => pc.anilist!
+  },
+  {
+    id: 'mal',
+    label: 'MyAnimeList',
+    user: MAL_USER,
+    owner: MAL_5,
+    keys: MYANIMELIST_KEYS,
+    remote: (malId) => malId,
+    hasUnmapped: false,
+    pc: (opts = {}) => makePc({ ...opts, mal: { user: MAL_USER } }),
+    tracker: (pc) => pc.mal!
   }
 ]
 
 describe.each(TRACKER_CASES)('an $label-owned library: the owner tracker’s leg (#715)', (tc) => {
-  const REMOTE = ANILIST_MEDIA_IDS[MAL] * 10
+  const REMOTE = tc.remote(MAL)
   const party = `${tc.id}-${tc.user.id}`
-  const fakeOf = (pc: Pc) => pc.anilist!.fake
-  const syncOf = (pc: Pc) => pc.anilist!.sync
+  // The replies both personalities share ('auth', 'item', …) type-check on either.
+  const fakeOf = (pc: Pc) => tc.tracker(pc).fake as unknown as FakeTracker<'anilist'>
+  const syncOf = (pc: Pc) => tc.tracker(pc).sync
   const trackerQueue = (pc: Pc) => (pc.store.get(tc.keys.updateQueue) ?? []) as any[]
   const pendingPath = (pc: Pc) =>
     path.join(pc.userData, 'sync-pending', `${tc.id}-${tc.user.id}.json`)
@@ -2247,7 +2266,7 @@ describe.each(TRACKER_CASES)('an $label-owned library: the owner tracker’s leg
   }
   const cacheRow = (malId: number, animeId: number, v: RateV, at: number) => ({
     malId,
-    remoteId: ANILIST_MEDIA_IDS[malId] * 10,
+    remoteId: tc.remote(malId),
     values: vals(v),
     updatedAt: at,
     smotretAnime: { id: animeId, title: `Title ${animeId}`, posterUrlSmall: 'p.jpg' }
@@ -2571,26 +2590,29 @@ describe.each(TRACKER_CASES)('an $label-owned library: the owner tracker’s leg
     expect(fs.readFileSync(shikiBase, 'utf8')).toBe(shikiBytes)
   })
 
-  it('a title with no AniList id mapping is skipped there: nothing queued, nothing waiting', async () => {
-    const UNMAPPED_ANIME = 199
-    const lib = await makeLibrary({
-      tracker: tc.owner,
-      titles: [UNMAPPED_ANIME],
-      doc: doc({
-        [String(UNMAPPED_ANIME)]: {
-          rate: rate({ score: 8 }, T0 + 500, 'pc-other', UNMAPPED_MAL_ID)
-        }
+  it.runIf(tc.hasUnmapped)(
+    'a title with no AniList id mapping is skipped there: nothing queued, nothing waiting',
+    async () => {
+      const UNMAPPED_ANIME = 199
+      const lib = await makeLibrary({
+        tracker: tc.owner,
+        titles: [UNMAPPED_ANIME],
+        doc: doc({
+          [String(UNMAPPED_ANIME)]: {
+            rate: rate({ score: 8 }, T0 + 500, 'pc-other', UNMAPPED_MAL_ID)
+          }
+        })
       })
-    })
-    const pc = tc.pc({ store: { malIdMap: { [UNMAPPED_MAL_ID]: { id: UNMAPPED_ANIME } } } })
-    await pc.attach(lib.root)
-    const res = await pc.runner.runAll('manual')
-    expect(res.libraries[0]).toMatchObject({
-      tracker: { id: tc.id, status: 'ok' },
-      waitingMalIds: []
-    })
-    expect(trackerQueue(pc)).toEqual([])
-  })
+      const pc = tc.pc({ store: { malIdMap: { [UNMAPPED_MAL_ID]: { id: UNMAPPED_ANIME } } } })
+      await pc.attach(lib.root)
+      const res = await pc.runner.runAll('manual')
+      expect(res.libraries[0]).toMatchObject({
+        tracker: { id: tc.id, status: 'ok' },
+        waitingMalIds: []
+      })
+      expect(trackerQueue(pc)).toEqual([])
+    }
+  )
 
   it('the owner’s tracker disconnected: the pending file stays and nothing is queued anywhere; a reconnect as the same user pushes it', async () => {
     const { pc, libraryId } = await setup({
@@ -2663,6 +2685,63 @@ describe.each(TRACKER_CASES)('an $label-owned library: the owner tracker’s leg
       leg: { tracker: tc.id, status: 'skipped' }
     })
   })
+
+  // MyAnimeList's "Needs setup" (#715 § 5, #717): a rejected client ID is a
+  // `config` error, both from the leg's own read and thrown out of the leg
+  // (the owner-grouping catch); the queued push and the pending file wait.
+  it.runIf(tc.id === 'mal')(
+    'a config error is tracker.reason config, from the read and thrown out of the leg; the queue and pending file are kept',
+    async () => {
+      const { pc, libraryId } = await setup({
+        base: { score: 6 },
+        drive: { score: 6 },
+        server: { score: 6 },
+        trackerBase: { score: 6 }
+      })
+      seedTrackerPending(pc, { [MAL]: { score: pend(8, T0 + 100, libraryId, [6, T0]) } })
+      const queued = [
+        {
+          malId: MAL,
+          rateId: REMOTE,
+          before: vals({ score: 6 }),
+          after: vals({ score: 8 }),
+          queuedAt: T0 + 100,
+          fields: ['score']
+        }
+      ]
+      pc.store.set(tc.keys.updateQueue, structuredClone(queued))
+      const bytes = fs.readFileSync(pendingPath(pc), 'utf8')
+      const drain = vi.spyOn(syncOf(pc), 'syncQueue').mockResolvedValue(undefined)
+      const mal = tc.tracker(pc).fake as unknown as FakeTracker<'mal'>
+
+      // A rejected client ID fails every MAL request, the drain's included.
+      mal.fail('config', { times: 1000 })
+      expect((await pc.runner.runAll('manual')).libraries[0]).toMatchObject({
+        shikimori: 'skipped',
+        tracker: { id: 'mal', status: 'error', reason: 'config' }
+      })
+      expect(trackerQueue(pc)).toEqual(queued)
+      expect(fs.readFileSync(pendingPath(pc), 'utf8')).toBe(bytes)
+
+      // Past a read that succeeds: the leg itself throws, the owner-grouping
+      // catch classifies it; the drain still meets the rejected ID.
+      mal.reset()
+      mal.set(MAL, vals({ score: 6 }) as never, { at: T0 })
+      mal.fail('config', { member: 'upsertEntry', times: 1000 })
+      const has = vi.spyOn(syncOf(pc), 'hasTitle').mockImplementation(() => {
+        throw REPLIES.mal.config()
+      })
+      expect((await pc.runner.runAll('manual')).libraries[0]).toMatchObject({
+        shikimori: 'skipped',
+        tracker: { id: 'mal', status: 'error', reason: 'config' }
+      })
+      expect(has).toHaveBeenCalled()
+      expect(trackerQueue(pc)).toEqual(queued)
+      expect(fs.readFileSync(pendingPath(pc), 'utf8')).toBe(bytes)
+      has.mockRestore()
+      drain.mockRestore()
+    }
+  )
 
   it('a review item of a mal:<id> record shows its title and poster from the tracker cache alone', async () => {
     const pc = tc.pc({

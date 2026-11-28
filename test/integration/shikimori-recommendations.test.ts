@@ -1,9 +1,11 @@
 /**
  * Recommendations read-path integration tests (#193, PR #194 review).
  *
- * Drives the real `SHIKIMORI_GET_RECOMMENDATIONS` handler (registered via the
- * shikimori IPC router against the in-memory store + stubbed HTTP client) to
- * pin the two review fixes at the seam where they live:
+ * Drives the real `TRACKER_GET_RECOMMENDATIONS` handler with Shikimori as the
+ * `forYou` source (its branch is the Shikimori router's reader, registered via
+ * both IPC routers against the in-memory store + stubbed HTTP client; it was
+ * `SHIKIMORI_GET_RECOMMENDATIONS` until #717) to pin the two review fixes at
+ * the seam where they live:
  *
  *  1. a cache whose entries have ALL since been rated falls through to a
  *     synchronous rebuild instead of returning `[]` (empty-state flash), and
@@ -12,7 +14,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
-import { CHANNELS } from '../../src/shared/ipc/channels'
+import { CHANNELS, EVENT_CHANNELS } from '../../src/shared/ipc/channels'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 
 const ensureFreshToken = vi.fn()
@@ -36,9 +38,14 @@ vi.mock('../../src/main/shikimori', async () => {
 })
 
 import { register } from '../../src/main/ipc/shikimori.ipc'
+import { register as registerTrackers } from '../../src/main/ipc/trackers.ipc'
+import type { AppDeps } from '../../src/main/ipc/index'
 import { createTrackerFanOut } from '../../src/main/services/trackers/fan-out'
 import { createTrackerRates } from '../../src/main/services/trackers/rates'
+import { createTrackerRecommendations } from '../../src/main/trackers/recommendations'
+import { shikimoriRateCache } from '../../src/main/trackers/shikimori.provider'
 import { trackerAccounts } from '../helpers/tracker-fan-out'
+import { testRateCodec } from '../helpers/test-rate-codec'
 
 type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>
 
@@ -117,26 +124,47 @@ function boot(initial: Record<string, unknown>) {
   }
   const fanOut = createTrackerFanOut({ store: store as never, trackers: [] })
   const trackerRates = createTrackerRates({ store: store as never, trackers: fanOut })
-  register({
+  const lookupByMalIds = vi.fn(async () => ({}))
+  // As `index.ts` builds it (#711): Shikimori's feed is its router's reader,
+  // and "already rated" is the union over every connected tracker's cache.
+  const trackerRecommendations = createTrackerRecommendations({
+    store: store as never,
+    sources: {},
+    generation: () => 0,
+    rateCache: (id) => (id === 'shikimori' ? shikimoriRateCache : testRateCodec(id)) as never,
+    lookupByMalIds,
+    broadcast,
+    refreshedChannel: EVENT_CHANNELS.TRACKER_RECOMMENDATIONS_REFRESHED
+  })
+  const deps = {
     store,
     shikimoriSyncService: sync,
     // No rate is written here: a fan-out with no tracker takes the primary branch.
     trackers: fanOut,
     trackerRates,
     ...trackerAccounts(store as never, trackerRates),
-    lookupByMalIds: vi.fn(async () => ({})),
+    trackerRecommendations,
+    lookupByMalIds,
     maybeBroadcastCleanupPrompt: vi.fn(),
     runAutoDownloadTick: vi.fn(async () => undefined),
     broadcast
-  } as unknown as Parameters<typeof register>[0])
+  } as unknown as AppDeps
+  register(deps)
+  registerTrackers(deps)
 
   // The router registers many handlers and `beforeEach` doesn't reset the
   // global ipcMain spy between `register` calls — grab the LAST registration
-  // for the channel so each test drives its own store.
+  // for the channel so each test drives its own store. Since #717 the feed is
+  // read through `tracker:get-recommendations`, Shikimori its source.
   const calls = (ipcMain.handle as ReturnType<typeof vi.fn>).mock.calls.filter(
-    ([channel]) => channel === CHANNELS.SHIKIMORI_GET_RECOMMENDATIONS
+    ([channel]) => channel === CHANNELS.TRACKER_GET_RECOMMENDATIONS
   )
-  const handler = calls[calls.length - 1][1] as Handler
+  const routed = calls[calls.length - 1][1] as Handler
+  const handler: Handler = async (event) => {
+    const res = (await routed(event)) as TrackerRecommendationsResult
+    expect(res.trackerId).toBe('shikimori')
+    return res.entries
+  }
   return { store, broadcast, handler }
 }
 
@@ -148,7 +176,7 @@ beforeEach(() => {
   getOngoingRanked.mockReset().mockResolvedValue([])
 })
 
-describe('SHIKIMORI_GET_RECOMMENDATIONS read path', () => {
+describe('Shikimori’s For You read path (tracker:get-recommendations)', () => {
   it('falls through to a synchronous rebuild when the read-time filter empties the cache', async () => {
     // Cached feed contains only malId 100 — which the user has since rated.
     // Old behavior: return [] and kick a background refresh (empty-state
@@ -265,6 +293,78 @@ describe('SHIKIMORI_GET_RECOMMENDATIONS read path', () => {
       const result = (await handler({})) as Array<{ malId: number }>
 
       expect(result.map((r) => r.malId)).toEqual([500])
+    })
+  })
+
+  // #717 (#711 § 3): "already rated" is rated on any connected tracker, for
+  // the Shikimori feed as for AniList's and MAL's. The seeds and the taste
+  // stay Shikimori's. Red on the tree right before this slice (after T11d),
+  // where the Shikimori feed read `shikimoriUserRates` only.
+  describe('rated on any connected tracker (#717)', () => {
+    /** Signed in to AniList too, with `malIds` on its list (any status). */
+    const anilistListing = (...malIds: number[]) => ({
+      anilistUser: { id: 55, nickname: 'al', avatar: null },
+      anilistCredentials: { v: 1, enc: 'plain', data: 'token' },
+      anilistUserRates: malIds.map((malId) => ({
+        malId,
+        remoteId: malId * 10,
+        values: { episodes: 0, status: 'planned', score: 0, rewatches: 0 },
+        updated_at: 'listed'
+      }))
+    })
+
+    it('a build leaves out a candidate that is only on the AniList list', async () => {
+      getSimilar.mockResolvedValue([similarAnime(200), similarAnime(201)])
+      const { handler } = boot({
+        ...anilistListing(201),
+        shikimoriUserRates: [ratedEntry(1)],
+        shikimoriAnimeDetails: {
+          '200': detailsEntry(['Драма']),
+          '201': detailsEntry(['Драма'])
+        }
+      })
+
+      const result = (await handler({})) as Array<{ malId: number }>
+
+      expect(result.map((r) => r.malId)).toEqual([200])
+    })
+
+    it('a cached feed is re-filtered on read against the AniList list too', async () => {
+      const { store, handler } = boot({
+        ...anilistListing(301),
+        shikimoriRecommendations: [recEntry(300), recEntry(301)],
+        shikimoriUserRates: [ratedEntry(1)]
+      })
+
+      const result = (await handler({})) as Array<{ malId: number }>
+
+      expect(result.map((r) => r.malId)).toEqual([300])
+      expect(
+        (store.get('shikimoriRecommendations') as Array<{ malId: number }>).map((r) => r.malId)
+      ).toEqual([300])
+    })
+
+    it('Shikimori alone: the same feed as before, its own list the only rated set', async () => {
+      getSimilar.mockResolvedValue([similarAnime(200), similarAnime(201)])
+      const { handler } = boot({
+        shikimoriUserRates: [ratedEntry(1)],
+        anilistUserRates: [
+          {
+            malId: 201,
+            remoteId: 2010,
+            values: { episodes: 0, status: 'planned', score: 0, rewatches: 0 },
+            updated_at: 'listed'
+          }
+        ],
+        shikimoriAnimeDetails: {
+          '200': detailsEntry(['Драма']),
+          '201': detailsEntry(['Драма'])
+        }
+      })
+
+      // AniList's leftover rows don't count while AniList isn't connected.
+      const result = (await handler({})) as Array<{ malId: number }>
+      expect(result.map((r) => r.malId).sort()).toEqual([200, 201])
     })
   })
 

@@ -5,9 +5,10 @@ import { watch } from 'vue'
 type Listener<T> = (data: T) => void
 
 // The facade takes rates, the queue length and the sync status from the
-// `tracker:*` twins (#697). `rateUpdated` and its three siblings send the
-// legacy payload the way main's bridge does, as the twin with
+// `tracker:*` events (#697). `rateUpdated` and its three siblings send the
+// raw Shikimori payload the way main's bridge shapes it, as the event with
 // `trackerId: 'shikimori'` and `raw`, so the cases below read as before.
+// Since #717 the requests are the `tracker*` ones with `'shikimori'` too.
 type Captured = {
   rateUpdated: Listener<ShikiAnimeRateEntry>[]
   ratesRefreshed: Listener<ShikiAnimeRateEntry[]>[]
@@ -18,17 +19,10 @@ type Captured = {
   trackerRatesRefreshed: Listener<TrackerRatesRefreshedEvent>[]
   trackerOfflineQueue: Listener<TrackerOfflineQueueChangedEvent>[]
   trackerSyncStatus: Listener<TrackerSyncStatusEvent>[]
-  legacyRateUpdated: Listener<ShikiAnimeRateEntry>[]
-  legacyRatesRefreshed: Listener<ShikiAnimeRateEntry[]>[]
-  legacyOfflineQueue: Listener<{ length: number }>[]
-  legacySyncStatus: Listener<unknown>[]
   profileRefreshed: Listener<ShikimoriProfile>[]
   friendsRefreshed: Listener<ShikiFriendCard[]>[]
-  recommendationsRefreshed: Listener<RecommendationEntry[]>[]
   getUser: ReturnType<typeof vi.fn>
   getProfile: ReturnType<typeof vi.fn>
-  getFriends: ReturnType<typeof vi.fn>
-  getRecommendations: ReturnType<typeof vi.fn>
   getRates: ReturnType<typeof vi.fn>
   getSyncStatus: ReturnType<typeof vi.fn>
   getOfflineQueueLength: ReturnType<typeof vi.fn>
@@ -77,38 +71,29 @@ function installApi(): void {
     trackerRatesRefreshed: [],
     trackerOfflineQueue: [],
     trackerSyncStatus: [],
-    legacyRateUpdated: [],
-    legacyRatesRefreshed: [],
-    legacyOfflineQueue: [],
-    legacySyncStatus: [],
     profileRefreshed: [],
     friendsRefreshed: [],
-    recommendationsRefreshed: [],
     getUser: vi.fn(async () => null),
     getProfile: vi.fn(async () => null),
-    getFriends: vi.fn(async () => []),
-    getRecommendations: vi.fn(async () => []),
-    getRates: vi.fn(async () => []),
+    getRates: vi.fn(async (trackerId: TrackerId) => ({
+      trackerId,
+      entries: [],
+      queuedAfter: {},
+      raw: []
+    })),
     getSyncStatus: vi.fn(async () => ({
       state: 'idle',
       queueLength: 4,
       lastSyncAt: 1234,
       lastSyncError: null,
-      sessionExpired: false
+      sessionExpired: false,
+      needsSetup: false
     })),
     getOfflineQueueLength: vi.fn(async () => 7),
     triggerSync: vi.fn(async () => undefined)
   }
   ;(globalThis as { window?: { api: unknown } }).window = {
     api: {
-      onShikimoriRateUpdated: (cb: Listener<ShikiAnimeRateEntry>) => {
-        captured.legacyRateUpdated.push(cb)
-        return () => {}
-      },
-      onShikimoriRatesRefreshed: (cb: Listener<ShikiAnimeRateEntry[]>) => {
-        captured.legacyRatesRefreshed.push(cb)
-        return () => {}
-      },
       onTrackerRateUpdated: (cb: Listener<TrackerRateUpdatedEvent>) => {
         captured.trackerRateUpdated.push(cb)
         captured.rateUpdated.push((raw) => cb({ trackerId: 'shikimori', entry: entryOf(raw), raw }))
@@ -141,14 +126,6 @@ function installApi(): void {
         captured.detailsUpdated.push(cb)
         return () => {}
       },
-      onShikimoriOfflineQueueChanged: (cb: Listener<{ length: number }>) => {
-        captured.legacyOfflineQueue.push(cb)
-        return () => {}
-      },
-      onShikimoriSyncStatus: (cb: Listener<unknown>) => {
-        captured.legacySyncStatus.push(cb)
-        return () => {}
-      },
       onShikimoriProfileRefreshed: (cb: Listener<ShikimoriProfile>) => {
         captured.profileRefreshed.push(cb)
         return () => {}
@@ -157,18 +134,12 @@ function installApi(): void {
         captured.friendsRefreshed.push(cb)
         return () => {}
       },
-      onShikimoriRecommendationsRefreshed: (cb: Listener<RecommendationEntry[]>) => {
-        captured.recommendationsRefreshed.push(cb)
-        return () => {}
-      },
       shikimoriGetUser: captured.getUser,
       shikimoriGetProfile: captured.getProfile,
-      shikimoriGetFriends: captured.getFriends,
-      shikimoriGetRecommendations: captured.getRecommendations,
-      shikimoriGetAnimeRates: captured.getRates,
-      shikimoriGetSyncStatus: captured.getSyncStatus,
-      shikimoriGetOfflineQueueLength: captured.getOfflineQueueLength,
-      shikimoriTriggerSync: captured.triggerSync
+      trackerGetRates: captured.getRates,
+      trackerGetSyncStatus: captured.getSyncStatus,
+      trackerGetOfflineQueueLength: captured.getOfflineQueueLength,
+      trackerTriggerSync: captured.triggerSync
     }
   }
 }
@@ -188,7 +159,9 @@ beforeEach(() => {
 })
 
 describe('useShikimoriStore', () => {
-  it('subscribes once to each tracker twin it uses and not to the legacy four', async () => {
+  // The mock has no `onShikimori{Rate,Rates,OfflineQueue,SyncStatus}*` or
+  // recommendations subscriptions (#717 removed them), so a call would throw.
+  it('subscribes once to each tracker event it uses', async () => {
     const { useShikimoriStore } = await import('../../../src/renderer/src/stores/shikimori')
     useShikimoriStore()
     expect(captured.trackerRateUpdated.length).toBe(1)
@@ -196,10 +169,8 @@ describe('useShikimoriStore', () => {
     expect(captured.trackerOfflineQueue.length).toBe(1)
     expect(captured.trackerSyncStatus.length).toBe(1)
     expect(captured.detailsUpdated.length).toBe(1)
-    expect(captured.legacyRateUpdated.length).toBe(0)
-    expect(captured.legacyRatesRefreshed.length).toBe(0)
-    expect(captured.legacyOfflineQueue.length).toBe(0)
-    expect(captured.legacySyncStatus.length).toBe(0)
+    expect(captured.profileRefreshed.length).toBe(1)
+    expect(captured.friendsRefreshed.length).toBe(1)
   })
 
   it('an anilist event leaves the facade untouched', async () => {
@@ -231,7 +202,7 @@ describe('useShikimoriStore', () => {
     expect(store.sessionExpired).toBe(false)
   })
 
-  it('a double-emitted pair (legacy then tracker twin, as main sends it) updates rates once', async () => {
+  it('one tracker event (as main sends it since #717) updates rates once', async () => {
     const { useShikimoriStore } = await import('../../../src/renderer/src/stores/shikimori')
     const store = useShikimoriStore()
     let replacements = 0
@@ -240,18 +211,14 @@ describe('useShikimoriStore', () => {
       () => replacements++,
       { flush: 'sync' }
     )
-    const emitPair = (raw: ShikiAnimeRateEntry): void => {
-      captured.legacyRateUpdated.forEach((l) => l(raw))
-      captured.trackerRateUpdated.forEach((l) =>
-        l({ trackerId: 'shikimori', entry: entryOf(raw), raw })
-      )
-    }
-    emitPair(mkRate(100, 3))
+    const raw = mkRate(100, 3)
+    captured.trackerRateUpdated.forEach((l) =>
+      l({ trackerId: 'shikimori', entry: entryOf(raw), raw })
+    )
     expect(replacements).toBe(1)
     expect(store.rates.length).toBe(1)
 
     const refreshed = [mkRate(50, 5)]
-    captured.legacyRatesRefreshed.forEach((l) => l(refreshed))
     captured.trackerRatesRefreshed.forEach((l) =>
       l({ trackerId: 'shikimori', entries: refreshed.map(entryOf), raw: refreshed })
     )
@@ -358,14 +325,43 @@ describe('useShikimoriStore', () => {
       queueLength: 2,
       lastSyncAt: 0,
       lastSyncError: null,
-      sessionExpired: true
+      sessionExpired: true,
+      needsSetup: true
     })
     const { useShikimoriStore } = await import('../../../src/renderer/src/stores/shikimori')
     const store = useShikimoriStore()
 
     expect(captured.getSyncStatus).toHaveBeenCalledTimes(1)
+    expect(captured.getSyncStatus).toHaveBeenCalledWith('shikimori')
     await vi.waitFor(() => expect(store.sessionExpired).toBe(true))
     expect(store.offlineQueueLength).toBe(2)
+    // The facade's status keeps 6.x's five fields: "Needs setup" is the trackers store's.
+    expect(store.syncStatus).toEqual({
+      state: 'idle',
+      queueLength: 2,
+      lastSyncAt: 0,
+      lastSyncError: null,
+      sessionExpired: true
+    })
+  })
+
+  it("refreshRates and refreshOfflineQueueLength read Shikimori's tracker:* channels", async () => {
+    const rows = [mkRate(10, 2)]
+    captured.getRates.mockResolvedValueOnce({
+      trackerId: 'shikimori',
+      entries: rows.map(entryOf),
+      queuedAfter: {},
+      raw: rows
+    })
+    const { useShikimoriStore } = await import('../../../src/renderer/src/stores/shikimori')
+    const store = useShikimoriStore()
+    await store.refreshRates('watching')
+    expect(captured.getRates).toHaveBeenCalledWith('shikimori', 'watching')
+    expect(store.rates).toEqual(rows)
+
+    await store.refreshOfflineQueueLength()
+    expect(captured.getOfflineQueueLength).toHaveBeenCalledWith('shikimori')
+    expect(store.offlineQueueLength).toBe(7)
   })
 
   it('sessionExpired mirrors the sync-status broadcast in both directions', async () => {
@@ -397,6 +393,7 @@ describe('useShikimoriStore', () => {
     const store = useShikimoriStore()
     await store.triggerSync()
     expect(captured.triggerSync).toHaveBeenCalledTimes(1)
+    expect(captured.triggerSync).toHaveBeenCalledWith('shikimori')
   })
 
   it('refreshProfile pulls the profile from the IPC bridge into state', async () => {
@@ -436,24 +433,6 @@ describe('useShikimoriStore', () => {
     expect(store.profile?.genres[0].name).toBe('Action')
   })
 
-  it('refreshFriends pulls the friend cards from the IPC bridge', async () => {
-    const cards = [{ id: 11, nickname: 'alice', online: true } as unknown as ShikiFriendCard]
-    captured.getFriends.mockResolvedValueOnce(cards)
-    const { useShikimoriStore } = await import('../../../src/renderer/src/stores/shikimori')
-    const store = useShikimoriStore()
-    expect(store.friends).toEqual([])
-    await store.refreshFriends()
-    expect(store.friends).toEqual(cards)
-  })
-
-  it('refreshFriends coerces a null IPC result to an empty array', async () => {
-    captured.getFriends.mockResolvedValueOnce(null)
-    const { useShikimoriStore } = await import('../../../src/renderer/src/stores/shikimori')
-    const store = useShikimoriStore()
-    await store.refreshFriends()
-    expect(store.friends).toEqual([])
-  })
-
   it('replaces friends when onShikimoriFriendsRefreshed fires', async () => {
     const { useShikimoriStore } = await import('../../../src/renderer/src/stores/shikimori')
     const store = useShikimoriStore()
@@ -464,46 +443,13 @@ describe('useShikimoriStore', () => {
     expect(store.friends.map((f) => f.nickname)).toEqual(['bob'])
   })
 
-  it('refreshRecommendations pulls the feed and coerces null to an empty array', async () => {
-    const recs = [
-      {
-        malId: 1,
-        animeId: 5,
-        title: 'X',
-        posterUrl: '',
-        kind: 'tv',
-        communityScore: 8,
-        reason: 'r'
-      }
-    ] as RecommendationEntry[]
-    captured.getRecommendations.mockResolvedValueOnce(recs)
+  // For You lives in `useTrackersStore` (#711); the facade's copy went in #717.
+  it('holds no recommendations feed and no friends request', async () => {
     const { useShikimoriStore } = await import('../../../src/renderer/src/stores/shikimori')
-    const store = useShikimoriStore()
-    expect(store.recommendations).toEqual([])
-    await store.refreshRecommendations()
-    expect(store.recommendations).toEqual(recs)
-
-    captured.getRecommendations.mockResolvedValueOnce(null)
-    await store.refreshRecommendations()
-    expect(store.recommendations).toEqual([])
-  })
-
-  it('replaces recommendations when onShikimoriRecommendationsRefreshed fires', async () => {
-    const { useShikimoriStore } = await import('../../../src/renderer/src/stores/shikimori')
-    const store = useShikimoriStore()
-    expect(captured.recommendationsRefreshed.length).toBe(1)
-    captured.recommendationsRefreshed[0]([
-      {
-        malId: 9,
-        animeId: null,
-        title: 'Steins;Gate',
-        posterUrl: '',
-        kind: 'tv',
-        communityScore: 9,
-        reason: 'Because you liked «X»'
-      }
-    ] as RecommendationEntry[])
-    expect(store.recommendations.map((r) => r.title)).toEqual(['Steins;Gate'])
+    const store = useShikimoriStore() as unknown as Record<string, unknown>
+    expect(store).not.toHaveProperty('recommendations')
+    expect(store).not.toHaveProperty('refreshRecommendations')
+    expect(store).not.toHaveProperty('refreshFriends')
   })
 
   it('rateByMalId returns null for a falsy malId', async () => {

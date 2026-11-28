@@ -20,6 +20,7 @@ import {
 import { nextWatchedRate, type RateValues } from '../../src/main/lib/shikimori-rate'
 import { TrackerApiError } from '../../src/main/trackers/errors'
 import { classifyMalError } from '../../src/main/trackers/mal/classify'
+import { DETAILS_STALE_MS } from '../../src/main/trackers/details-freshness'
 
 const USER = { id: 1234567, nickname: 'fake_mal_user', avatar: null }
 const TOKEN = 'fake-access-token-mal-1'
@@ -101,6 +102,8 @@ describe('listEntries', () => {
       anime: {
         title: 'Fullmetal Alchemist: Brotherhood',
         poster: 'https://cdn.myanimelist.net/images/anime/1208/94745l.jpg',
+        // #707: `large` is MAL's biggest picture, so the list page's pick is the same.
+        posterOriginal: 'https://cdn.myanimelist.net/images/anime/1208/94745l.jpg',
         kind: 'tv',
         episodes: 64,
         episodesAired: 64,
@@ -173,6 +176,32 @@ describe('the rate cache codec', () => {
     })
     expect(malRateCache.entryOf(patched)).not.toHaveProperty('native')
   })
+
+  // #752: a live read written back with the server's own `updated_at`.
+  it("patchFromRead replaces list_status with readEntry's, updated_at included, and keeps node", async () => {
+    fake.on('GET', api('/anime/5114'), { json: malFixture('anime-entry.json') })
+    const r = rig()
+    const entry = (await r.provider.getEntry(r.session, { malId: 5114, remoteId: 5114 }))!
+    const listed = listRows().find((row) => row.node.id === 5114)!
+    const row = {
+      node: listed.node,
+      list_status: {
+        ...listed.list_status,
+        num_episodes_watched: 3,
+        updated_at: '2026-01-01T00:00:00+00:00'
+      },
+      smotretAnime: null
+    }
+
+    const patched = malRateCache.patchFromRead(row, entry)
+
+    expect(patched.list_status).toEqual(
+      malFixture<{ my_list_status: unknown }>('anime-entry.json').my_list_status
+    )
+    expect(patched.list_status.updated_at).toBe('2026-03-01T10:00:00+00:00')
+    expect(patched.node).toBe(row.node)
+    expect(malRateCache.read(patched)).toEqual({ remoteId: 5114, values: entry.values })
+  })
 })
 
 describe('getEntry', () => {
@@ -198,6 +227,59 @@ describe('getEntry', () => {
     fake.on('GET', api('/anime/52991'), { json: malFixture('anime-entry-not-listed.json') })
     const r = rig()
     expect(await r.provider.getEntry(r.session, { malId: 52991, remoteId: null })).toBeNull()
+  })
+})
+
+// #744: the entry read with the title's total kept, for the mark's clamp.
+describe('readEntry', () => {
+  it('is getEntry’s entry plus num_episodes, from the same request', async () => {
+    fake.on('GET', api('/anime/5114'), { json: malFixture('anime-entry.json') })
+    const r = rig()
+    const read = await r.provider.readEntry(r.session, { malId: 5114, remoteId: 5114 })
+    const viaGetEntry = await r.provider.getEntry(r.session, { malId: 5114, remoteId: 5114 })
+    expect(read).toEqual({ entry: viaGetEntry, numEpisodes: 64 })
+    const [a, b] = fake.callsTo('GET', api('/anime/5114'))
+    expect(fake.calls).toHaveLength(2)
+    expect(a.url.href).toBe(b.url.href)
+    expect(a.url.searchParams.get('fields')).toBe(
+      'my_list_status{status,score,num_episodes_watched,is_rewatching,num_times_rewatched,updated_at},num_episodes,status'
+    )
+  })
+
+  it('a title off the list still has its total', async () => {
+    fake.on('GET', api('/anime/52991'), { json: malFixture('anime-entry-not-listed.json') })
+    const r = rig()
+    expect(await r.provider.readEntry(r.session, { malId: 52991, remoteId: null })).toEqual({
+      entry: null,
+      numEpisodes: 28
+    })
+  })
+
+  it('num_episodes 0 (MAL’s unknown) is no total', async () => {
+    fake.on('GET', api('/anime/5114'), {
+      json: { ...malFixture<object>('anime-entry.json'), num_episodes: 0 }
+    })
+    const r = rig()
+    expect(
+      (await r.provider.readEntry(r.session, { malId: 5114, remoteId: 5114 })).numEpisodes
+    ).toBe(null)
+  })
+})
+
+// #744 (3): `myanimelistAnimeDetails[id].fetchedAt` against the shared window.
+describe('detailsStale', () => {
+  const seed = (r: ReturnType<typeof rig>, entry: object) =>
+    r.store.set('myanimelistAnimeDetails', { '5114': entry })
+
+  it('a miss is not stale; past DETAILS_STALE_MS is; inside it is not; no fetchedAt is', () => {
+    const r = rig()
+    expect(r.provider.detailsStale!(5114)).toBe(false)
+    seed(r, { details: {}, fetchedAt: Date.now() - DETAILS_STALE_MS - 1000 })
+    expect(r.provider.detailsStale!(5114)).toBe(true)
+    seed(r, { details: {}, fetchedAt: Date.now() - DETAILS_STALE_MS + 60_000 })
+    expect(r.provider.detailsStale!(5114)).toBe(false)
+    seed(r, { details: {} })
+    expect(r.provider.detailsStale!(5114)).toBe(true)
   })
 })
 
@@ -390,17 +472,37 @@ describe('the capability reads (public, by id)', () => {
     )
   })
 
-  it('getRecommendations reads each seed’s recommendations', async () => {
+  it('getRecommendations reads each seed’s recommendations and direct relations (#711)', async () => {
     fake.on('GET', /\/v2\/anime\/\d+$/, { json: malFixture('recommendations.json') })
     const r = rig()
-    const recs = (await r.provider.getRecommendations!([5114, 21])) as {
-      malId: number
-      recommendations: unknown[]
-    }[]
+    const recs = await r.provider.getRecommendations([5114, 21])
     expect(fake.calls.map((c) => c.url.pathname)).toEqual([api('/anime/5114'), api('/anime/21')])
-    expect(fake.calls[0].url.searchParams.get('fields')).toBe('recommendations')
+    expect(fake.calls[0].url.searchParams.get('fields')).toBe('recommendations,related_anime')
+    expect(fake.calls[0].url.searchParams.get('nsfw')).toBe('true')
+    // A public read by id: the client header, no token.
+    expect(fake.calls[0].headers.authorization).toBeUndefined()
     expect(recs.map((x) => x.malId)).toEqual([5114, 21])
-    expect(recs[0].recommendations).toHaveLength(2)
+    expect(recs[0].recommendations.map((n) => n.node.id)).toEqual([11061, 1575])
+    expect(recs[0].related.map((e) => e.relation_type)).toEqual([
+      'alternative_version',
+      'side_story',
+      'other'
+    ])
+  })
+
+  it('getAiringRanking reads the airing ranking with genres, mean, media_type and the picture (#711)', async () => {
+    fake.on('GET', api('/anime/ranking'), { json: malFixture('ranking-airing.json') })
+    const r = rig()
+    const nodes = await r.provider.getAiringRanking(30)
+    const url = fake.calls[0].url
+    expect(url.searchParams.get('ranking_type')).toBe('airing')
+    expect(url.searchParams.get('limit')).toBe('30')
+    expect(url.searchParams.get('fields')).toBe('genres,mean,media_type,main_picture')
+    expect(url.searchParams.get('nsfw')).toBe('true')
+    expect(nodes.map((n) => [n.id, n.mean, n.genres?.length])).toEqual([
+      [52991, 9.3, 3],
+      [51009, 8.8, 2]
+    ])
   })
 
   it('getDetails reads synopsis and genres with nsfw=true and caches them in myanimelistAnimeDetails', async () => {

@@ -12,12 +12,9 @@ import {
   type TasteRate
 } from '../recommendations'
 import { rateFromCacheEntry, type StoredRateEntry } from '../lib/shikimori-rate-cache'
-import {
-  CALENDAR_CACHE_TTL_MS,
-  type CachedCalendar,
-  type CalendarEntry,
-  type ShikiSyncStatus
-} from '../services/shikimori-sync'
+import { type CalendarEntry, type ShikiSyncStatus } from '../services/shikimori-sync'
+import { createShikimoriCalendar } from '../services/shikimori-sync/calendar'
+import { createShikimoriChronology } from '../services/shikimori-sync/chronology'
 import {
   cachedShikimoriRate,
   createShikimoriPrimary,
@@ -25,7 +22,10 @@ import {
   syntheticRate
 } from '../services/trackers/shikimori-primary'
 import type { TrackerStatus } from '../services/trackers/rates'
-import { shikimoriAuthFlow } from '../trackers/shikimori.provider'
+import { assertMayConnect } from '../trackers/flags'
+import { isConnected } from '../trackers/primary'
+import { createShikimoriProvider, shikimoriAuthFlow } from '../trackers/shikimori.provider'
+import { createTrackerFriends } from '../services/trackers/friends'
 import type { AppDeps } from './index'
 
 const SHIKI_BASE = SHIKIMORI_ORIGIN
@@ -42,18 +42,11 @@ export function register({
   runAutoDownloadTick,
   broadcast,
   offlineService,
-  syncRunner
+  syncRunner,
+  secondTrackerEnabled,
+  trackerFriends,
+  trackerRecommendations
 }: AppDeps) {
-  // Null when the account changed while the list was in flight: it is the
-  // previous account's list and must not land in the new one's cache (#588).
-  // The fetch lives in the sync service (#592), shared with Prepare for offline.
-  async function fetchAndCacheShikimoriRates(status?: string): Promise<unknown[] | null> {
-    const result = await sync.fetchAndCacheRates({
-      status: status as shikimori.ShikiUserRateStatus | undefined
-    })
-    return result ? result.entries : null
-  }
-
   // The shared refresh (#694): the calendar, recs and `SHIKIMORI_RATES_REFRESHED`
   // go with the instance's `refreshRates`, and this tail runs after it.
   trackerRates.setRefreshHooks('shikimori', {
@@ -73,44 +66,19 @@ export function register({
     trackerRates.refreshInBackground('shikimori')
   }
 
-  // Friends page cards (#179): friend list joined with presence + per-friend
-  // stats (titles/mean/mutual + current watch). Cache-first like the rate
-  // cache; `null` when logged out. `mutual` is shared rated titles with the
-  // signed-in user, derived from the cached own-rate list.
-  async function fetchAndCacheShikimoriFriends(): Promise<ShikiFriendCard[] | null> {
-    const user = store.get('shikimoriUser') as shikimori.ShikiUser | null
-    if (!user) return null
-    const accessToken = await shikimori.ensureFreshToken(store)
-    const ownRates = store.get('shikimoriUserRates') as {
-      rate: { target_id?: number }
-      shikiAnime?: { id: number }
-    }[]
-    const ownMalIds = new Set<number>()
-    for (const e of ownRates) {
-      const malId = e.rate?.target_id ?? e.shikiAnime?.id
-      if (malId) ownMalIds.add(malId)
-    }
-    const cards = await shikimori.getFriendsWithStats(accessToken, user.id, ownMalIds)
-    // Resolve each friend's current-watch MAL id to a smotret-anime id so the
-    // card can deep-link in-app (one batched lookup for all friends).
-    const watchMalIds = cards.map((c) => c.watching?.malId).filter((m): m is number => m != null)
-    if (watchMalIds.length > 0) {
-      const malMap = await lookupByMalIds(watchMalIds)
-      for (const c of cards) {
-        if (c.watching) c.watching.animeId = malMap[c.watching.malId]?.id ?? null
-      }
-    }
-    store.set('shikimoriFriends', cards)
-    return cards
-  }
-
-  function refreshShikimoriFriendsInBackground(): void {
-    fetchAndCacheShikimoriFriends()
-      .then((cards) => {
-        if (cards) broadcast(EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED, cards)
-      })
-      .catch((err) => console.warn('[shikimori] friends background refresh failed:', err))
-  }
+  // The friends reads (#712) live in `services/trackers/friends.ts`, shared
+  // with `tracker:get-friends*`. A router registered without `trackerFriends`
+  // (the tests) gets a Shikimori-only one over its own deps.
+  const friends =
+    trackerFriends ??
+    createTrackerFriends({
+      store,
+      shikimori: { provider: createShikimoriProvider({ store }), sync },
+      lookupByMalIds,
+      isOffline: () => offlineService?.isOffline() ?? false,
+      broadcast,
+      channels: { shikimoriFriendsRefreshed: EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED }
+    })
 
   // Assemble the profile-dashboard payload (#178): identity from the cached
   // user, status-breakdown + score-distribution from the Shikimori stats block,
@@ -453,17 +421,19 @@ export function register({
   function refreshShikimoriRecommendationsInBackground(): void {
     fetchAndCacheShikimoriRecommendations()
       .then((recs) => {
-        if (recs) broadcast(EVENT_CHANNELS.SHIKIMORI_RECOMMENDATIONS_REFRESHED, recs)
+        if (!recs) return
+        broadcast(EVENT_CHANNELS.SHIKIMORI_RECOMMENDATIONS_REFRESHED, recs)
+        // Its `tracker:*` twin (#711), for the trackers store; #717 drops the alias.
+        broadcast(EVENT_CHANNELS.TRACKER_RECOMMENDATIONS_REFRESHED, {
+          trackerId: 'shikimori',
+          entries: recs
+        } satisfies TrackerRecommendationsRefreshedEvent)
       })
       .catch((err) => console.warn('[shikimori] recommendations background refresh failed:', err))
   }
 
   function invalidateRecommendations(): void {
     sync.invalidateRecommendations()
-  }
-
-  function currentUserId(): number | undefined {
-    return (store.get('shikimoriUser') as shikimori.ShikiUser | null)?.id
   }
 
   // Shikimori's steps in the account lifecycle (#695), which runs login,
@@ -513,7 +483,12 @@ export function register({
   // The four account aliases (#695) delegate to the tracker lifecycle and
   // Shikimori's `authFlow`, with today's payloads, until v7.0 (#717). Unlike
   // `tracker:begin-auth`, none of them refuses while offline.
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_AUTH_URL, () => shikimoriAuthFlow.begin().authorizeUrl)
+  // The second-tracker flag (#701) refuses here as `tracker:begin-auth` does;
+  // the exchange below meets the lifecycle's commit-time check.
+  ipcMain.handle(CHANNELS.SHIKIMORI_GET_AUTH_URL, () => {
+    assertMayConnect(secondTrackerEnabled, 'shikimori', (t) => isConnected(store, t))
+    return shikimoriAuthFlow.begin().authorizeUrl
+  })
 
   // The live queue only ever holds the signed-in user's changes (#588); the
   // lifecycle writes nothing until `getUser` resolves (`trackers/lifecycle.ts`).
@@ -537,20 +512,8 @@ export function register({
     return store.get('shikimoriUser') as shikimori.ShikiUser | null
   })
 
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_FRIENDS, async () => {
-    if (!store.get('shikimoriUser')) return null
-    const cached = store.get('shikimoriFriends') as ShikiFriendCard[]
-    if (cached && cached.length > 0) {
-      refreshShikimoriFriendsInBackground()
-      return cached
-    }
-    try {
-      return await fetchAndCacheShikimoriFriends()
-    } catch (err) {
-      console.warn('[shikimori] friends fetch failed:', err)
-      return null
-    }
-  })
+  // `tracker:get-friends`'s Shikimori half, with today's payload until v7.0 (#717).
+  ipcMain.handle(CHANNELS.SHIKIMORI_GET_FRIENDS, () => friends.shikimoriCards())
 
   ipcMain.handle(CHANNELS.SHIKIMORI_GET_PROFILE, async () => {
     if (!store.get('shikimoriUser')) return null
@@ -567,7 +530,11 @@ export function register({
     }
   })
 
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_RECOMMENDATIONS, async () => {
+  // `tracker:get-recommendations`' Shikimori branch (#711) is this same body.
+  ipcMain.handle(CHANNELS.SHIKIMORI_GET_RECOMMENDATIONS, () => readShikimoriRecommendations())
+  trackerRecommendations?.setShikimoriReader(() => readShikimoriRecommendations())
+
+  async function readShikimoriRecommendations(): Promise<RecommendationEntry[] | null> {
     if (!store.get('shikimoriUser')) return null
     const cached = store.get('shikimoriRecommendations') as RecommendationEntry[]
     if (cached && cached.length > 0) {
@@ -592,7 +559,7 @@ export function register({
       console.warn('[shikimori] recommendations fetch failed:', err)
       return null
     }
-  })
+  }
 
   // The nine handlers below are aliases of their `tracker:*` channels until
   // v7.0 (#717): each calls the shared function in `services/trackers/rates.ts`
@@ -639,12 +606,9 @@ export function register({
     }
   )
 
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_FRIENDS_RATES, async (_event, malId: number) => {
-    const accessToken = await shikimori.ensureFreshToken(store)
-    const user = store.get('shikimoriUser') as shikimori.ShikiUser | null
-    if (!user) throw new Error('Not logged in to Shikimori')
-    return shikimori.getFriendsRatesForAnime(accessToken, user.id, malId)
-  })
+  ipcMain.handle(CHANNELS.SHIKIMORI_GET_FRIENDS_RATES, (_event, malId: number) =>
+    friends.shikimoriRates(malId)
+  )
 
   ipcMain.handle(
     CHANNELS.SHIKIMORI_GET_ANIME_RATES,
@@ -698,257 +662,38 @@ export function register({
     trackerRates.triggerSync('shikimori')
   })
 
-  // Offline (#568) both lists come from the sync service's snapshot, whatever
+  // Offline (#568) the activity comes from the sync service's snapshot, whatever
   // its age, before anything that could reach the network; with none, an empty
   // stale shape. Online a failed fetch falls back to the snapshot the same way.
-  function fresh<T>(snapshot: { data: T; fetchedAt: number }): ShikiSnapshotResult<T> {
-    return { data: snapshot.data, fetchedAt: snapshot.fetchedAt, stale: false }
-  }
-
-  function stale<E>(snapshot: { data: E[]; fetchedAt: number } | null): ShikiSnapshotResult<E[]> {
-    return snapshot
-      ? { data: snapshot.data, fetchedAt: snapshot.fetchedAt, stale: true }
-      : { data: [], fetchedAt: null, stale: true }
-  }
-
+  // The body is shared with `tracker:get-friends-activity` (#712).
   ipcMain.handle(
     CHANNELS.SHIKIMORI_GET_FRIENDS_ACTIVITY,
-    async (): Promise<ShikiSnapshotResult<ShikiFriendActivityEntry[]>> => {
-      if (offlineService?.isOffline()) return stale(sync.getCachedFriendsActivity())
-      try {
-        const accessToken = await shikimori.ensureFreshToken(store)
-        const user = store.get('shikimoriUser') as shikimori.ShikiUser | null
-        if (!user) throw new Error('Not logged in to Shikimori')
-
-        const activities = await shikimori.getFriendsActivity(accessToken, user.id)
-        const malIds = Array.from(new Set(activities.map((a) => a.malId)))
-        const malMap = await lookupByMalIds(malIds)
-
-        const data = activities.map((a) => ({
-          ...a,
-          smotretAnime: malMap[a.malId] ?? null
-        }))
-        return fresh(sync.setCachedFriendsActivity(user.id, data))
-      } catch (err) {
-        const snapshot = sync.getCachedFriendsActivity()
-        if (!snapshot) throw err
-        console.warn('[shikimori] friends activity fetch failed, serving the snapshot:', err)
-        return stale(snapshot)
-      }
-    }
+    (): Promise<ShikiSnapshotResult<ShikiFriendActivityEntry[]>> => friends.shikimoriActivity()
   )
+
+  // The body is shared with `tracker:get-calendar`'s Shikimori branch (#709);
+  // this alias keeps its key and behaviour until v7.0 (#717).
+  const getShikimoriCalendar = createShikimoriCalendar({
+    store,
+    sync,
+    lookupByMalIds,
+    isOffline: () => offlineService?.isOffline() ?? false
+  })
 
   ipcMain.handle(
     CHANNELS.SHIKIMORI_GET_CALENDAR,
-    async (_event, force = false): Promise<ShikiSnapshotResult<CalendarEntry[]>> => {
-      const cachedCalendar = sync.getCachedCalendar()
-      if (offlineService?.isOffline()) return stale(cachedCalendar)
-      if (
-        !force &&
-        cachedCalendar &&
-        !cachedCalendar.invalidated &&
-        Date.now() - cachedCalendar.fetchedAt < CALENDAR_CACHE_TTL_MS
-      ) {
-        return fresh(cachedCalendar)
-      }
-      try {
-        return fresh(await fetchCalendar())
-      } catch (err) {
-        const snapshot = sync.getCachedCalendar()
-        if (!snapshot) throw err
-        console.warn('[shikimori] calendar fetch failed, serving the snapshot:', err)
-        return stale(snapshot)
-      }
-    }
+    (_event, force = false): Promise<ShikiSnapshotResult<CalendarEntry[]>> =>
+      getShikimoriCalendar(force)
   )
 
-  async function fetchCalendar(): Promise<CachedCalendar> {
-    const userId = currentUserId() ?? null
+  // The body is shared with `tracker:get-related`'s Shikimori branch (#710);
+  // this alias keeps its key and behaviour (statuses from `shikimoriUserRates`)
+  // until v7.0 (#717).
+  const getShikimoriRelated = createShikimoriChronology({ store, lookupByMalIds })
 
-    let cachedRates = store.get('shikimoriUserRates') as {
-      rate: { target_id?: number; episodes: number; status: shikimori.ShikiUserRateStatus }
-      shikiAnime?: { id: number }
-    }[]
-
-    if (cachedRates.length === 0) {
-      try {
-        await fetchAndCacheShikimoriRates()
-        cachedRates = store.get('shikimoriUserRates') as typeof cachedRates
-      } catch (err) {
-        console.warn('[shikimori] calendar: rate fetch failed:', err)
-      }
-    }
-
-    // Older cached entries may lack `rate.target_id`; fall back to `shikiAnime.id`
-    // (also the MAL ID) — same compatibility shim used by `home:get-continue-watching`.
-    function malIdOf(r: (typeof cachedRates)[number]): number | undefined {
-      return r.rate.target_id ?? r.shikiAnime?.id
-    }
-
-    const tracked = new Set<number>()
-    const statusByMal = new Map<number, shikimori.ShikiUserRateStatus>()
-    for (const r of cachedRates) {
-      const malId = malIdOf(r)
-      if (!malId) continue
-      statusByMal.set(malId, r.rate.status)
-      if (
-        r.rate.status === 'watching' ||
-        r.rate.status === 'rewatching' ||
-        r.rate.status === 'planned'
-      ) {
-        tracked.add(malId)
-      }
-    }
-
-    if (tracked.size === 0) return sync.setCachedCalendar([], userId)
-
-    const calendar = await shikimori.getCalendar()
-    const filtered = calendar.filter((c) => c.next_episode_at && tracked.has(c.anime.id))
-
-    const malIds = Array.from(new Set(filtered.map((c) => c.anime.id)))
-    const malMap = await lookupByMalIds(malIds)
-
-    function absoluteImage(url: string): string {
-      return url.startsWith('http') ? url : `${SHIKI_BASE}${url}`
-    }
-
-    const entries: CalendarEntry[] = filtered.map((c) => {
-      const malId = c.anime.id
-      const smotret = malMap[malId] ?? null
-      const posterUrl =
-        smotret?.posterUrlSmall ||
-        absoluteImage(c.anime.image.preview || c.anime.image.x96 || c.anime.image.original)
-      return {
-        malId,
-        animeId: smotret?.id ?? null,
-        name: c.anime.russian || c.anime.name,
-        posterUrl,
-        kind: c.anime.kind,
-        episodeInt: String(c.next_episode ?? c.anime.episodes_aired + 1),
-        nextEpisodeAt: c.next_episode_at!,
-        userStatus: statusByMal.get(malId) ?? 'planned'
-      }
-    })
-
-    return sync.setCachedCalendar(entries, userId)
-  }
-
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_RELATED, async (_event, malId: number) => {
-    const franchise = await shikimori.getFranchise(malId)
-
-    const CANONICAL_RELATIONS = new Set([
-      'sequel',
-      'prequel',
-      'side_story',
-      'parent_story',
-      'alternative_version',
-      'summary',
-      'full_story',
-      'spin_off',
-      'alternative_setting'
-    ])
-
-    const adjacency = new Map<number, { nodeId: number; relation: string }[]>()
-    for (const link of franchise.links) {
-      if (!CANONICAL_RELATIONS.has(link.relation)) continue
-      if (!adjacency.has(link.source_id)) adjacency.set(link.source_id, [])
-      adjacency.get(link.source_id)!.push({ nodeId: link.target_id, relation: link.relation })
-      if (!adjacency.has(link.target_id)) adjacency.set(link.target_id, [])
-      adjacency.get(link.target_id)!.push({ nodeId: link.source_id, relation: link.relation })
-    }
-
-    const reachable = new Set<number>([franchise.current_id])
-    const queue = [franchise.current_id]
-    for (let i = 0; i < queue.length; i++) {
-      const cur = queue[i]
-      for (const { nodeId } of adjacency.get(cur) || []) {
-        if (reachable.has(nodeId)) continue
-        reachable.add(nodeId)
-        queue.push(nodeId)
-      }
-    }
-
-    const filteredNodes = franchise.nodes.filter((n) => reachable.has(n.id))
-    const malIds = Array.from(new Set(filteredNodes.map((n) => n.id)))
-    const malMap = await lookupByMalIds(malIds)
-
-    const relationByNodeId = new Map<number, string>()
-    for (const link of franchise.links) {
-      if (link.source_id === franchise.current_id) {
-        relationByNodeId.set(link.target_id, link.relation)
-      }
-    }
-
-    const cachedDetails = store.get('shikimoriAnimeDetails') as Record<
-      string,
-      { details: shikimori.ShikiAnimeDetails; fetchedAt: number }
-    >
-    const cachedRates = store.get('shikimoriUserRates') as {
-      rate: { status: shikimori.ShikiUserRateStatus }
-      shikiAnime: { id: number; kind?: string }
-    }[]
-    const kindByMalId = new Map<number, string>()
-    const statusByMalId = new Map<number, shikimori.ShikiUserRateStatus>()
-    for (const r of cachedRates) {
-      const id = r.shikiAnime?.id
-      if (id == null) continue
-      if (r.shikiAnime.kind) kindByMalId.set(id, r.shikiAnime.kind)
-      if (r.rate?.status) statusByMalId.set(id, r.rate.status)
-    }
-
-    function normalizeKind(
-      node: shikimori.ShikiFranchiseNode,
-      smotretType: string | undefined
-    ): string | null {
-      const cached = cachedDetails[String(node.id)]?.details?.kind
-      if (cached) return cached
-      const rated = kindByMalId.get(node.id)
-      if (rated) return rated
-      if (smotretType) return smotretType.toLowerCase()
-      const k = (node.kind || '').toLowerCase()
-      if (k.includes('проморолик') || k === 'pv') return 'pv'
-      if (k.includes('реклама') || k === 'cm') return 'cm'
-      if (k.includes('клип') || k === 'music') return 'music'
-      if (k.includes('тв-спешл') || k === 'tv_special') return 'tv_special'
-      if (k.includes('спешл') || k === 'special') return 'special'
-      if (k.includes('полнометраж') || k === 'movie') return 'movie'
-      if (k.includes('ova')) return 'ova'
-      if (k.includes('ona')) return 'ona'
-      if (k.includes('tv')) return 'tv'
-      return node.kind ?? null
-    }
-
-    const EXCLUDED_KINDS = new Set(['pv', 'cm', 'music'])
-
-    const sorted = [...filteredNodes].sort((a, b) => {
-      if (a.date == null && b.date == null) return 0
-      if (a.date == null) return 1
-      if (b.date == null) return -1
-      return a.date - b.date
-    })
-
-    return sorted
-      .map((n) => {
-        const smotret = malMap[n.id] ?? null
-        const kind = normalizeKind(n, smotret?.type)
-        return {
-          relation: relationByNodeId.get(n.id) ?? null,
-          shikiAnime: {
-            id: n.id,
-            name: n.name,
-            image_url: n.image_url,
-            url: n.url,
-            year: n.year,
-            kind,
-            date: n.date
-          },
-          smotretAnime: smotret,
-          isCurrent: n.id === franchise.current_id,
-          watchStatus: statusByMalId.get(n.id) ?? null
-        }
-      })
-      .filter((e) => e.isCurrent || !(e.shikiAnime.kind && EXCLUDED_KINDS.has(e.shikiAnime.kind)))
-  })
+  ipcMain.handle(CHANNELS.SHIKIMORI_GET_RELATED, (_event, malId: number) =>
+    getShikimoriRelated(malId)
+  )
 
   // The rate funnels, for a caller that writes with `stamp: false` and supplies
   // its own clocks (the Shared Library merge, #584).

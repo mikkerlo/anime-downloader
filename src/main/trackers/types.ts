@@ -51,7 +51,13 @@ export interface TrackerRateEntry<TNative> {
   updatedAt: number | null
   anime: {
     title: string
+    /** The Home rail's pick (#698): a small image first. */
     poster: string | null
+    /**
+     * The provider's largest image, absolute, for the list page (#707);
+     * absent or null when the provider has none beyond `poster`.
+     */
+    posterOriginal?: string | null
     kind: string | null
     episodes: number | null
     episodesAired: number | null
@@ -69,8 +75,34 @@ export interface TrackerRateEntry<TNative> {
  */
 export type TrackerRateEntryPayload = Omit<TrackerRateEntry<unknown>, 'native'>
 
-export interface TrackerListOptions {
+/**
+ * A request's class at a host limiter that has classes (AniList's, #703 § 3):
+ * `'reconcile'` for #708's review (its list read, its drain items and its
+ * removes), below the user's own requests. A provider without classes ignores it.
+ */
+export type TrackerRequestClass = 'interactive' | 'reconcile'
+
+/** The per-call options a data member takes after its arguments (#708). */
+export interface TrackerCallOptions {
+  priority?: TrackerRequestClass
+}
+
+/**
+ * A listed row with no MAL id (AniList media without `idMal`, #708): the
+ * cross-tracker key is missing, so the list read leaves it out. Reported for
+ * the reconcile review's "can't be matched" rows only.
+ */
+export interface TrackerUnkeyedEntry {
+  remoteId: number | null
+  title: string
+  poster: string | null
+  values: RateValues
+}
+
+export interface TrackerListOptions extends TrackerCallOptions {
   status?: RateValues['status']
+  /** Called once with the rows the read left out for having no MAL id. */
+  onUnkeyed?: (rows: TrackerUnkeyedEntry[]) => void
 }
 
 /**
@@ -194,7 +226,11 @@ export interface TrackerProvider<TSession, TNative, TRate = unknown> {
   classifyError(err: unknown): TrackerErrorClass
 
   listEntries(session: TSession, opts?: TrackerListOptions): Promise<TrackerRateEntry<TNative>[]>
-  getEntry(session: TSession, ref: TrackerRef): Promise<TrackerEntry<TRate> | null>
+  getEntry(
+    session: TSession,
+    ref: TrackerRef,
+    opts?: TrackerCallOptions
+  ): Promise<TrackerEntry<TRate> | null>
   /**
    * Creates the entry when `ref.remoteId` is null, otherwise updates it.
    * `changedFields` names what the user changed; a provider may still send
@@ -204,10 +240,14 @@ export interface TrackerProvider<TSession, TNative, TRate = unknown> {
     session: TSession,
     ref: TrackerRef,
     values: RateValues,
-    changedFields: readonly TrackerRateField[]
+    changedFields: readonly TrackerRateField[],
+    opts?: TrackerCallOptions
   ): Promise<TrackerEntry<TRate>>
-  /** Only reconcile's "remove" (T10) deletes; nothing in the app does today. */
-  deleteEntry?(session: TSession, ref: TrackerRef): Promise<void>
+  /**
+   * Only the reconcile review's "remove" (#708) deletes. An entry that is
+   * already gone (a 404) counts as deleted.
+   */
+  deleteEntry?(session: TSession, ref: TrackerRef, opts?: TrackerCallOptions): Promise<void>
   /**
    * False when the title isn't on this tracker, so #692's fan-out queues
    * nothing for it there (T7: "not on AniList"). Absent means every title is.
@@ -231,6 +271,12 @@ export interface TrackerProvider<TSession, TNative, TRate = unknown> {
    * Each provider keeps its cache in its own shape and normalizes it here.
    */
   cachedDetails?(malId: number): TrackerDetails | null
+  /**
+   * Whether that cache entry is past its window and should be fetched again
+   * (#744). False on a miss, which `tracker:get-details` already fetches.
+   * Absent, nothing is stale (AniList's prefetch walk refetches on its own).
+   */
+  detailsStale?(malId: number): boolean
 }
 
 /** Each tracker's name in the sync service's strings (`Shikimori rate limit — will retry`). */
@@ -239,9 +285,10 @@ export { TRACKER_LABELS } from '@shared/trackers/labels'
 /**
  * How a tracker's rate cache (its `userRates` key) is written (#691). Rows are
  * built from each listed entry's `native`, never from the lossy normalized
- * fields, so Shikimori's `shikimoriUserRates` keeps its bytes.
+ * fields, so Shikimori's `shikimoriUserRates` keeps its bytes. `TRate` is the
+ * provider's single-entry rate, the `native` of what `getEntry` returns.
  */
-export interface TrackerRateCacheCodec<TNative, TRow> {
+export interface TrackerRateCacheCodec<TNative, TRow, TRate = unknown> {
   /** The cache rows for a listed page, from each entry's `native` and `smotretAnime`. */
   fromEntries(entries: readonly TrackerRateEntry<TNative>[]): TRow[]
   /** A row's MAL id, as a refresh with `keepQueued` matches it. */
@@ -255,6 +302,13 @@ export interface TrackerRateCacheCodec<TNative, TRow> {
    * `remoteId`, when given, becomes the row's id; otherwise the id is left alone.
    */
   patch(row: TRow, values: RateValues, remoteId?: number): TRow
+  /**
+   * `row` with a live single-entry read written over its rate fields (#752):
+   * the fields `entry.values` came from, taken from `entry.native` with the
+   * server's own update time, so `read` of the result returns `entry.values`.
+   * The row's media block and smotret join are left alone.
+   */
+  patchFromRead(row: TRow, entry: TrackerEntry<TRate>): TRow
   /**
    * A cached row as the read side normalizes it (#694): what `tracker:*`
    * replies and broadcasts carry. It reads the row and writes nothing.
@@ -273,7 +327,7 @@ export interface TrackerSyncProvider<
   TRate,
   TRow
 > extends TrackerProvider<TSession, TNative, TRate> {
-  readonly rateCache: TrackerRateCacheCodec<TNative, TRow>
+  readonly rateCache: TrackerRateCacheCodec<TNative, TRow, TRate>
   /**
    * True when an `auth()` failure means the stored credentials are gone, so the
    * timer stops. Narrower than the `auth` class: Shikimori's is

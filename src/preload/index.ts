@@ -485,6 +485,12 @@ const api = {
       malId,
       epNum
     ) as Promise<TrackerRateValues | null>,
+  trackerCopyFromPrimary: (trackerId: TrackerId, malId: number) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_COPY_FROM_PRIMARY,
+      trackerId,
+      malId
+    ) as Promise<TrackerRateValues | null>,
   trackerGetSyncStatus: (trackerId: TrackerId) =>
     ipcRenderer.invoke(CHANNELS.TRACKER_GET_SYNC_STATUS, trackerId) as Promise<TrackerSyncStatus>,
   trackerGetOfflineQueueLength: (trackerId: TrackerId) =>
@@ -505,6 +511,9 @@ const api = {
   onTrackerOfflineQueueChanged: subscribe<TrackerOfflineQueueChangedEvent>(
     EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED
   ),
+  // The calendar from the resolved `calendar` source (#709).
+  trackerGetCalendar: (force = false) =>
+    ipcRenderer.invoke(CHANNELS.TRACKER_GET_CALENDAR, force) as Promise<TrackerCalendarResult>,
   // Details (#706): `trackerId` defaults to the `details` source.
   trackerGetDetails: (malId: number, trackerId?: TrackerId) =>
     ipcRenderer.invoke(
@@ -514,6 +523,30 @@ const api = {
     ) as Promise<TrackerDetails | null>,
   onTrackerDetailsUpdated: subscribe<TrackerDetailsUpdatedEvent>(
     EVENT_CHANNELS.TRACKER_DETAILS_UPDATED
+  ),
+  // The chronology from the resolved `chronology` source (#710).
+  trackerGetRelated: (malId: number) =>
+    ipcRenderer.invoke(CHANNELS.TRACKER_GET_RELATED, malId) as Promise<ShikiRelatedEntry[]>,
+  // The merged Friends page and detail block (#712).
+  trackerGetFriends: () =>
+    ipcRenderer.invoke(CHANNELS.TRACKER_GET_FRIENDS) as Promise<TrackerFriendsResult>,
+  trackerGetFriendsActivity: () =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_GET_FRIENDS_ACTIVITY
+    ) as Promise<TrackerFriendsActivityResult>,
+  trackerGetFriendsRates: (malId: number) =>
+    ipcRenderer.invoke(CHANNELS.TRACKER_GET_FRIENDS_RATES, malId) as Promise<TrackerFriendRates[]>,
+  onTrackerFriendsRefreshed: subscribe<TrackerFriendsRefreshedEvent>(
+    EVENT_CHANNELS.TRACKER_FRIENDS_REFRESHED
+  ),
+  // For You from the resolved `forYou` source (#711).
+  trackerGetRecommendations: (opts: TrackerGetRecommendationsOptions = {}) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_GET_RECOMMENDATIONS,
+      opts
+    ) as Promise<TrackerRecommendationsResult>,
+  onTrackerRecommendationsRefreshed: subscribe<TrackerRecommendationsRefreshedEvent>(
+    EVENT_CHANNELS.TRACKER_RECOMMENDATIONS_REFRESHED
   ),
   // Accounts, auth and logout (#695).
   trackerListAccounts: () =>
@@ -564,6 +597,28 @@ const api = {
     ) as Promise<TrackerAccountsState>,
   onTrackerAccountsChanged: subscribe<TrackerAccountsState>(
     EVENT_CHANNELS.TRACKER_ACCOUNTS_CHANGED
+  ),
+  // The connect-time reconcile review (#708).
+  trackerReconcileStart: (trackerId: TrackerId) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_RECONCILE_START,
+      trackerId
+    ) as Promise<TrackerReconcileState>,
+  trackerReconcileGet: (trackerId: TrackerId) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_RECONCILE_GET,
+      trackerId
+    ) as Promise<TrackerReconcileState | null>,
+  trackerReconcileApply: (trackerId: TrackerId, decisions: TrackerReconcileDecision[]) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_RECONCILE_APPLY,
+      trackerId,
+      decisions
+    ) as Promise<TrackerReconcileState>,
+  trackerReconcileCancel: (trackerId: TrackerId) =>
+    ipcRenderer.invoke(CHANNELS.TRACKER_RECONCILE_CANCEL, trackerId) as Promise<void>,
+  onTrackerReconcileProgress: subscribe<TrackerReconcileProgressEvent>(
+    EVENT_CHANNELS.TRACKER_RECONCILE_PROGRESS
   ),
 
   // Syncplay (Watch Together)

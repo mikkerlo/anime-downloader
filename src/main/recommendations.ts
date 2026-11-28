@@ -1,41 +1,52 @@
 // Recommendations engine (#193) — pure, I/O-free ranking logic.
 //
-// Shikimori has no personalized-recommendation endpoint, so the "what to watch
-// next" feed is assembled locally: the IPC router seeds from the user's
-// highest-rated titles, fans out `getSimilar` per seed, then hands the merged
-// candidate pool to `rankRecommendations` here. Keeping the scoring side-effect
-// free makes the ranking unit-testable without mocking `electron` or `fetch`.
+// No tracker has a personalized-recommendation endpoint, so the "what to watch
+// next" feed is assembled locally: the builder seeds from the user's
+// highest-rated titles on the `forYou` source, collects each seed's candidates
+// (Shikimori `/similar`, AniList `Media.recommendations`, MyAnimeList
+// `recommendations`, #711), then hands the merged candidate pool to
+// `rankRecommendations` here. Keeping the scoring side-effect free makes the
+// ranking unit-testable without mocking `electron` or `fetch`.
 
 import type { ShikiUserRateStatus } from './shikimori'
 
-/** A genre's display name, deduped across the two locales Shikimori exposes. */
+/**
+ * A genre's display name, in the source tracker's vocabulary: Shikimori's
+ * Russian (else English) names, AniList's and MyAnimeList's English ones. A
+ * taste profile and its candidates always come from one source.
+ */
 export type GenreName = string
 
 /** One of the user's rated entries, reduced to what scoring needs. */
 export interface TasteRate {
   malId: number
+  /** The canonical status (T0): AniList's and MyAnimeList's map onto it. */
   status: ShikiUserRateStatus
+  /** The app's 0–10 score, after T0's normalization (`trackers/scores.ts`). */
   score: number
   /** Genres for this rated title, when its detail payload is cached. */
   genres: GenreName[]
 }
 
-/** A seed title that surfaced a candidate via Shikimori `/similar`. */
+/** A seed title that surfaced a candidate through its tracker's recommendations. */
 export interface CandidateSeed {
   title: string
   /** The user's 1–10 score for the seed (0 when watched-but-unscored). */
   score: number
 }
 
-/** A merged `/similar` result, enriched with cached genres + seed provenance. */
+/** A merged candidate, with its genres and seed provenance. */
 export interface RecommendationCandidate {
   malId: number
   title: string
   posterUrl: string
   kind: string | null
-  /** Shikimori community score (0–10), parsed from the API's string field. */
+  /**
+   * The community score on 0–10: Shikimori's `score` (parsed from a string),
+   * AniList's `averageScore / 10`, MyAnimeList's `mean`.
+   */
   communityScore: number
-  /** Candidate's own genres, when its detail payload is cached locally. */
+  /** Candidate's own genres: cached details, or inline in the source's read (AniList). */
   genres: GenreName[]
   /** Distinct seed titles that surfaced this candidate (provenance + consensus). */
   seeds: CandidateSeed[]

@@ -5,6 +5,10 @@ import type { CredentialVault } from '../trackers/credential-vault'
 import type { TrackerLifecycle } from '../trackers/lifecycle'
 import type { TrackerAuthSessions } from '../trackers/auth-session'
 import type { MalSetup } from '../trackers/mal/setup'
+import type { AniListCalendar } from '../trackers/anilist/calendar'
+import type { AniListRelated } from '../trackers/anilist/related'
+import type { MalRelated } from '../trackers/mal/related'
+import type { TrackerRecommendations } from '../trackers/recommendations'
 import type { TrackerRateEntry } from '../trackers/types'
 import type { SmotretApi, AnimeDetail, AnimeSearchResult } from '../smotret-api'
 import type { AnimeCacheService } from '../services/anime-cache'
@@ -14,6 +18,8 @@ import type { ShikimoriSyncService } from '../services/shikimori-sync'
 import type { TrackerFanOut } from '../services/trackers/fan-out'
 import type { TrackerRates } from '../services/trackers/rates'
 import type { TrackerChoices } from '../services/trackers/choices'
+import type { TrackerFriends } from '../services/trackers/friends'
+import type { TrackerReconcile } from '../services/trackers/reconcile'
 import type { DownloadManager } from '../download-manager'
 import type { ShikiUserRateStatus } from '../shikimori'
 import type { AutoDlReason, AutoDlTickResult } from '../auto-downloader'
@@ -138,8 +144,38 @@ export interface AppDeps {
    * `tracker:complete-auth` refuse both trackers.
    */
   newTrackerCardsEnabled: boolean
+  /**
+   * Connecting a second tracker (`trackers/flags.ts`, #701), computed once
+   * from `app.isPackaged`; the lifecycle gets the same value. While false,
+   * `tracker:begin-auth` and `shikimori:get-auth-url` refuse a tracker when
+   * another one has a user, so no browser opens and no port is bound.
+   */
+  secondTrackerEnabled: boolean
   /** The MAL card's redirect URL and client-ID Test (#702). */
   malSetup?: MalSetup
+  /** AniList's calendar, `tracker:get-calendar`'s AniList branch (#709). */
+  anilistCalendar?: AniListCalendar
+  /** AniList's chronology walk, `tracker:get-related`'s AniList branch (#710). */
+  anilistRelated?: AniListRelated
+  /** MyAnimeList's chronology walk and its 1-hour cache, `tracker:get-related`'s MAL branch (#710). */
+  malRelated?: MalRelated
+  /**
+   * The merged Friends reads (#712), behind `tracker:get-friends*` and their
+   * `shikimori:*` aliases. Without it the `tracker:*` reads have no sources
+   * and the aliases build a Shikimori-only one.
+   */
+  trackerFriends?: TrackerFriends
+  /**
+   * For You from the resolved `forYou` source (#711), behind
+   * `tracker:get-recommendations`. The Shikimori router hands it its own
+   * build as the Shikimori branch. Without it the channel has no source.
+   */
+  trackerRecommendations?: TrackerRecommendations
+  /**
+   * The connect-time reconcile review (#708) behind `tracker:reconcile-*`.
+   * Without it those channels refuse.
+   */
+  trackerReconcile?: TrackerReconcile
   /** Resolves smotret-anime entries for a batch of MAL ids (poster-enriched). */
   lookupByMalIds: (malIds: number[]) => Promise<Record<number, AnimeSearchResult>>
   /** Emits `cleanup:prompt` when a downloaded show transitions to `completed`. */

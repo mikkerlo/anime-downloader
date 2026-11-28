@@ -13,7 +13,11 @@
 
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { resolveFeatureSource, type FeatureKey } from '@shared/trackers/feature-source'
+import {
+  resolveFeatureSource,
+  TRACKER_ORDER,
+  type FeatureKey
+} from '@shared/trackers/feature-source'
 
 export type TrackerSyncSummaryState =
   | 'session-expired'
@@ -56,6 +60,9 @@ const EMPTY_SYNC_STATUS: TrackerSyncStatus = {
 }
 
 type PerTracker<T> = Partial<Record<TrackerId, T>>
+
+/** A row's pick in the reconcile sheet (#708): a choice main holds once applied, or a skip. */
+export type TrackerReconcilePick = TrackerReconcileChoice | 'skip'
 
 /** The Auto-download hint when an account is connected but nothing can be the `airing` source (#706). */
 export const AIRING_UNAVAILABLE_HINT =
@@ -114,6 +121,13 @@ export const useTrackersStore = defineStore('trackers', () => {
   const detailsByTracker = ref<PerTracker<Record<number, TrackerDetails>>>({})
   // The AniList and MyAnimeList cards (#703/#702): false until a payload says true.
   const newTrackerCardsEnabled = ref(false)
+  // Connecting a second tracker (#701): false until a payload says true.
+  const secondTrackerEnabled = ref(false)
+  // The trackers main has a primary write path for: the primary picker's options.
+  const primaryCapable = ref<TrackerId[]>([])
+  // The mirror-on "Review differences" action (#701). #708 sets it below to
+  // `openReconcileSheet`; while null, T5b's offer stays hidden.
+  const openReconcile = ref<((trackerId: TrackerId) => void) | null>(null)
   const ratesByTracker = ref<PerTracker<TrackerRateEntry[]>>({})
   const queuedAfterByTracker = ref<PerTracker<Record<number, TrackerRateValues>>>({})
   const syncByTracker = ref<PerTracker<TrackerSyncStatus>>({})
@@ -122,6 +136,9 @@ export const useTrackersStore = defineStore('trackers', () => {
   const queueLengthByTracker = ref<PerTracker<number>>({})
   // `tracker:get-rate` results per held title, per connected tracker.
   const rateStates = ref<Record<number, PerTracker<TrackerRateResult | null>>>({})
+  // The Friends page's cards per source (#712), and each source's last state.
+  const friendsByTracker = ref<PerTracker<TrackerFriendCard[]>>({})
+  const friendsSources = ref<PerTracker<TrackerFriendsSourceState>>({})
 
   const connected = computed<TrackerId[]>(() =>
     accounts.value.filter((a) => a.user !== null).map((a) => a.trackerId)
@@ -142,6 +159,162 @@ export const useTrackersStore = defineStore('trackers', () => {
       connected: connected.value,
       primary: primary.value,
       overrides: featureSources.value
+    })
+  }
+
+  // What `feature` resolves to with no override: the "Default (‹tracker›)"
+  // option. The same resolver call with that feature's override left out.
+  function defaultFeatureSource(feature: FeatureKey): TrackerId | null {
+    const overrides = { ...featureSources.value }
+    delete overrides[feature]
+    return resolveFeatureSource(feature, {
+      connected: connected.value,
+      primary: primary.value,
+      overrides
+    })
+  }
+
+  // ---- Multi-account controls (#701) ----------------------------------------
+  // Shown only with two or more connected accounts, an expired one included.
+  const multiAccount = computed(() => connected.value.length >= 2)
+
+  // A missing entry means on (`trackerMirror`).
+  const mirrorOn = (id: TrackerId): boolean => mirror.value[id] !== false
+
+  // The setters write through main (#696), never `set-setting`, which refuses
+  // these keys. The state follows the `tracker:accounts-changed` they emit.
+  async function setPrimary(id: TrackerId): Promise<void> {
+    await window.api.trackerSetPrimary(id)
+  }
+
+  /** Off without `confirm` only counts (`pendingMirrorChanges`); with it, main discards. */
+  function setMirror(
+    id: TrackerId,
+    enabled: boolean,
+    opts?: TrackerSetMirrorOptions
+  ): Promise<TrackerSetMirrorResult> {
+    return opts
+      ? window.api.trackerSetMirror(id, enabled, opts)
+      : window.api.trackerSetMirror(id, enabled)
+  }
+
+  /** `null` clears the override (the Default option). */
+  async function setFeatureSource(feature: FeatureKey, id: TrackerId | null): Promise<void> {
+    await window.api.trackerSetFeatureSource(feature, id)
+  }
+
+  // "Copy from primary" (#705): main builds the values from the primary's
+  // projection. The held title's refetch follows the queue event it emits.
+  function copyFromPrimary(id: TrackerId, malId: number): Promise<TrackerRateValues | null> {
+    return window.api.trackerCopyFromPrimary(id, malId)
+  }
+
+  // ---- The reconcile review (#708) ------------------------------------------
+  // Main holds the review per reviewed tracker; the sheet's picks (skips
+  // included) live here for the session, so closing the sheet and opening it
+  // again resumes. Nothing is stored: a skipped row comes back on the next review.
+  const reconcileOpenFor = ref<TrackerId | null>(null)
+  const reconcileStates = ref<PerTracker<TrackerReconcileState>>({})
+  const reconcileErrors = ref<PerTracker<string>>({})
+  const reconcileReadProgress = ref<PerTracker<TrackerReconcileProgressEvent>>({})
+  const reconcilePicks = ref<PerTracker<Record<string, TrackerReconcilePick>>>({})
+
+  function setReconcileState(id: TrackerId, state: TrackerReconcileState): void {
+    reconcileStates.value = { ...reconcileStates.value, [id]: state }
+    // A row main put back to undecided is decided again on its fresh values.
+    const picks = { ...(reconcilePicks.value[id] ?? {}) }
+    let changed = false
+    for (const row of state.rows) {
+      if (row.returned && picks[row.key] !== undefined) {
+        delete picks[row.key]
+        changed = true
+      }
+    }
+    if (changed) reconcilePicks.value = { ...reconcilePicks.value, [id]: picks }
+  }
+
+  async function openReconcileSheet(id: TrackerId): Promise<void> {
+    reconcileOpenFor.value = id
+    reconcileErrors.value = without(reconcileErrors.value, id)
+    try {
+      setReconcileState(id, await window.api.trackerReconcileStart(id))
+    } catch (err) {
+      reconcileErrors.value = {
+        ...reconcileErrors.value,
+        [id]: err instanceof Error ? err.message : String(err)
+      }
+    }
+  }
+  openReconcile.value = (id) => void openReconcileSheet(id)
+
+  /** Closes the sheet; main keeps the review and this store keeps the picks. */
+  function closeReconcile(): void {
+    reconcileOpenFor.value = null
+  }
+
+  async function refreshReconcile(id: TrackerId): Promise<void> {
+    const state = await window.api.trackerReconcileGet(id)
+    if (state) setReconcileState(id, state)
+    else reconcileStates.value = without(reconcileStates.value, id)
+  }
+
+  function setReconcilePick(id: TrackerId, key: string, pick: TrackerReconcilePick | null): void {
+    const picks = { ...(reconcilePicks.value[id] ?? {}) }
+    if (pick === null) delete picks[key]
+    else picks[key] = pick
+    reconcilePicks.value = { ...reconcilePicks.value, [id]: picks }
+  }
+
+  /** Sends the picked decisions; their picks leave the store, now that main holds them. */
+  async function applyReconcile(
+    id: TrackerId,
+    decisions: TrackerReconcileDecision[]
+  ): Promise<void> {
+    const state = await window.api.trackerReconcileApply(id, decisions)
+    const sent = new Set(decisions.map((d) => `mal:${d.malId}`))
+    const picks = Object.fromEntries(
+      Object.entries(reconcilePicks.value[id] ?? {}).filter(([key]) => !sent.has(key))
+    )
+    reconcilePicks.value = { ...reconcilePicks.value, [id]: picks }
+    setReconcileState(id, state)
+  }
+
+  /** Ends the review: main drops it (queued winners stay queued) and the picks go. */
+  async function cancelReconcile(id: TrackerId): Promise<void> {
+    await window.api.trackerReconcileCancel(id)
+    reconcileStates.value = without(reconcileStates.value, id)
+    reconcilePicks.value = without(reconcilePicks.value, id)
+    reconcileReadProgress.value = without(reconcileReadProgress.value, id)
+    if (reconcileOpenFor.value === id) reconcileOpenFor.value = null
+  }
+
+  /**
+   * After a sign-in's successful auth result (#708 § 5): with 2+ trackers
+   * connected once that account is in, the review opens for it. The count
+   * comes from a fresh accounts read, since the broadcast may not have landed;
+   * a reconnect of the same account opens nothing.
+   */
+  async function reviewAfterConnect(id: TrackerId, previousUserId?: number): Promise<void> {
+    let next: TrackerAccountsState
+    try {
+      next = await window.api.trackerListAccounts()
+    } catch {
+      return
+    }
+    const user = next.accounts.find((a) => a.trackerId === id)?.user
+    if (!user || user.id === previousUserId) return
+    const count = next.accounts.filter((a) => a.user !== null).length
+    if (count >= 2 && next.primary !== id) await openReconcileSheet(id)
+  }
+
+  // Coalesced per tracker: a page settling emits per item.
+  const reconcileRefresh = new Set<TrackerId>()
+  function scheduleReconcileRefresh(id: TrackerId): void {
+    if (reconcileRefresh.has(id) || !reconcileStates.value[id]) return
+    reconcileRefresh.add(id)
+    queueMicrotask(() => {
+      reconcileRefresh.delete(id)
+      void refreshReconcile(id).catch(() => {})
     })
   }
 
@@ -166,12 +339,15 @@ export const useTrackersStore = defineStore('trackers', () => {
     return cached ? cached.values : null
   }
 
-  // The primary's cache rows, overlaid. A title only in the queue has no
+  // A tracker's cache rows, overlaid. A title only in the queue has no
   // `anime` block to render, so it isn't a row here; `rateFor` reaches it.
+  function ratesFor(id: TrackerId): TrackerRateEntry[] {
+    return (ratesByTracker.value[id] ?? []).map((e) => overlaid(id, e))
+  }
+
   const primaryRates = computed<TrackerRateEntry[]>(() => {
     const id = primary.value
-    if (!id) return []
-    return (ratesByTracker.value[id] ?? []).map((e) => overlaid(id, e))
+    return id ? ratesFor(id) : []
   })
 
   const aggregateSyncState = computed<AggregateSyncState>(() => {
@@ -242,6 +418,63 @@ export const useTrackersStore = defineStore('trackers', () => {
     queueLengthByTracker.value = { ...queueLengthByTracker.value, [id]: length }
   }
 
+  // ---- Friends (#712) --------------------------------------------------------
+  // Merged in `TRACKER_ORDER`: Shikimori's cards, then AniList's. A refresh
+  // broadcast replaces only its own source's cards; a `tracker:get-friends`
+  // reply that a broadcast overtook keeps that source's newer cards.
+  const friends = computed<TrackerFriendCard[]>(() =>
+    TRACKER_ORDER.flatMap((id) => friendsByTracker.value[id] ?? [])
+  )
+  const friendsGen = new Map<TrackerId, number>()
+
+  async function refreshFriends(): Promise<void> {
+    const gens = new Map(TRACKER_ORDER.map((id) => [id, friendsGen.get(id) ?? 0] as const))
+    const epochs = new Map(TRACKER_ORDER.map((id) => [id, epoch.get(id) ?? 0] as const))
+    const res = await window.api.trackerGetFriends()
+    const cards: PerTracker<TrackerFriendCard[]> = {}
+    for (const id of Object.keys(res.sources) as TrackerId[]) cards[id] = []
+    for (const card of res.cards) (cards[card.source] ??= []).push(card)
+    const next: PerTracker<TrackerFriendCard[]> = {}
+    for (const id of Object.keys(cards) as TrackerId[]) {
+      if ((epoch.get(id) ?? 0) !== epochs.get(id) || !isConnected(id)) continue
+      const overtaken = (friendsGen.get(id) ?? 0) !== gens.get(id)
+      next[id] = overtaken ? (friendsByTracker.value[id] ?? []) : cards[id]
+    }
+    friendsByTracker.value = next
+    friendsSources.value = res.sources
+  }
+
+  // ---- For You (#711) ---------------------------------------------------------
+  // The resolved `forYou` source's feed, from `tracker:get-recommendations`
+  // and `tracker:recommendations-refreshed`. A refreshed event for any other
+  // tracker leaves it alone, and a feed whose tracker is no longer the source
+  // reads as empty. Before the first accounts payload, the reply stands.
+  const recommendationsFeed = ref<{ trackerId: TrackerId; entries: RecommendationEntry[] } | null>(
+    null
+  )
+  const recommendationsTrackerId = computed<TrackerId | null>(() => {
+    const feed = recommendationsFeed.value
+    if (!feed) return null
+    return !accountsLoaded.value || feed.trackerId === featureSource('forYou')
+      ? feed.trackerId
+      : null
+  })
+  const recommendations = computed<RecommendationEntry[]>(() =>
+    recommendationsTrackerId.value ? recommendationsFeed.value!.entries : []
+  )
+
+  // Mount reads without `force`; Refresh passes `force: true`.
+  async function refreshRecommendations(
+    opts: TrackerGetRecommendationsOptions = {}
+  ): Promise<TrackerRecommendationsResult> {
+    const res = await window.api.trackerGetRecommendations(opts)
+    if (res.trackerId === null) recommendationsFeed.value = null
+    // A failed or dropped build (null) keeps the feed already shown for that tracker.
+    else if (res.entries !== null || recommendationsFeed.value?.trackerId !== res.trackerId)
+      recommendationsFeed.value = { trackerId: res.trackerId, entries: res.entries ?? [] }
+    return res
+  }
+
   function syncStatusFor(id: TrackerId | null): TrackerSyncStatus {
     return (id && syncByTracker.value[id]) || EMPTY_SYNC_STATUS
   }
@@ -274,6 +507,13 @@ export const useTrackersStore = defineStore('trackers', () => {
     queuedAfterByTracker.value = without(queuedAfterByTracker.value, id)
     syncByTracker.value = without(syncByTracker.value, id)
     queueLengthByTracker.value = without(queueLengthByTracker.value, id)
+    friendsByTracker.value = without(friendsByTracker.value, id)
+    friendsSources.value = without(friendsSources.value, id)
+    if (recommendationsFeed.value?.trackerId === id) recommendationsFeed.value = null
+    // Main ends a review whose account went away; so does the sheet.
+    reconcileStates.value = without(reconcileStates.value, id)
+    reconcilePicks.value = without(reconcilePicks.value, id)
+    if (reconcileOpenFor.value === id) reconcileOpenFor.value = null
     const states: typeof rateStates.value = {}
     for (const [malId, byTracker] of Object.entries(rateStates.value)) {
       states[Number(malId)] = without(byTracker, id)
@@ -360,6 +600,8 @@ export const useTrackersStore = defineStore('trackers', () => {
     mirror.value = next.mirror
     featureSources.value = next.featureSources
     newTrackerCardsEnabled.value = next.newTrackerCardsEnabled === true
+    secondTrackerEnabled.value = next.secondTrackerEnabled === true
+    primaryCapable.value = next.primaryCapable ?? []
     accountsLoaded.value = true
   }
 
@@ -421,6 +663,25 @@ export const useTrackersStore = defineStore('trackers', () => {
     if (!isConnected(trackerId)) return
     applySyncStatus(trackerId, status)
   })
+  // One source's cards: the other source's stay as they are.
+  void window.api.onTrackerFriendsRefreshed(({ trackerId, cards }) => {
+    if (!isConnected(trackerId)) return
+    friendsGen.set(trackerId, (friendsGen.get(trackerId) ?? 0) + 1)
+    friendsByTracker.value = { ...friendsByTracker.value, [trackerId]: cards }
+  })
+  // Only the current `forYou` source's rebuild replaces the feed.
+  void window.api.onTrackerRecommendationsRefreshed(({ trackerId, entries }) => {
+    if (trackerId !== featureSource('forYou')) return
+    recommendationsFeed.value = { trackerId, entries }
+  })
+  // The review's read and apply progress (#708): the read phase's counts are
+  // kept for the sheet's bar; every event refreshes a held review's rows.
+  void window.api.onTrackerReconcileProgress((e) => {
+    if (e.phase === 'read') {
+      reconcileReadProgress.value = { ...reconcileReadProgress.value, [e.trackerId]: e }
+    }
+    scheduleReconcileRefresh(e.trackerId)
+  })
   // Details aren't the account's, so they land whether or not it is connected.
   void window.api.onTrackerDetailsUpdated(({ trackerId, malId, details }) => {
     detailsByTracker.value = {
@@ -456,6 +717,28 @@ export const useTrackersStore = defineStore('trackers', () => {
     featureSources,
     detailsByTracker,
     newTrackerCardsEnabled,
+    secondTrackerEnabled,
+    primaryCapable,
+    openReconcile,
+    reconcileOpenFor,
+    reconcileStates,
+    reconcileErrors,
+    reconcileReadProgress,
+    reconcilePicks,
+    openReconcileSheet,
+    closeReconcile,
+    refreshReconcile,
+    setReconcilePick,
+    applyReconcile,
+    cancelReconcile,
+    reviewAfterConnect,
+    multiAccount,
+    mirrorOn,
+    setPrimary,
+    setMirror,
+    setFeatureSource,
+    copyFromPrimary,
+    defaultFeatureSource,
     ratesByTracker,
     queuedAfterByTracker,
     syncByTracker,
@@ -467,6 +750,7 @@ export const useTrackersStore = defineStore('trackers', () => {
     featureSource,
     canAutoDl,
     detailsFor,
+    ratesFor,
     rateFor,
     rateStateFor,
     holdTitle,
@@ -475,6 +759,13 @@ export const useTrackersStore = defineStore('trackers', () => {
     refreshOfflineQueueLength,
     syncStatusFor,
     queueLengthFor,
-    triggerSync
+    triggerSync,
+    friendsByTracker,
+    friendsSources,
+    friends,
+    refreshFriends,
+    recommendations,
+    recommendationsTrackerId,
+    refreshRecommendations
   }
 })

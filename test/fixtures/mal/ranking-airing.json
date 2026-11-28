@@ -1,0 +1,41 @@
+{
+  "data": [
+    {
+      "node": {
+        "id": 52991,
+        "title": "Sousou no Frieren",
+        "main_picture": {
+          "medium": "https://cdn.myanimelist.net/images/anime/1015/138006.jpg",
+          "large": "https://cdn.myanimelist.net/images/anime/1015/138006l.jpg"
+        },
+        "genres": [
+          { "id": 2, "name": "Adventure" },
+          { "id": 8, "name": "Drama" },
+          { "id": 10, "name": "Fantasy" }
+        ],
+        "mean": 9.3,
+        "media_type": "tv"
+      },
+      "ranking": { "rank": 1 }
+    },
+    {
+      "node": {
+        "id": 51009,
+        "title": "Jujutsu Kaisen 2nd Season",
+        "main_picture": {
+          "medium": "https://cdn.myanimelist.net/images/anime/1792/138022.jpg"
+        },
+        "genres": [
+          { "id": 1, "name": "Action" },
+          { "id": 37, "name": "Supernatural" }
+        ],
+        "mean": 8.8,
+        "media_type": "tv"
+      },
+      "ranking": { "rank": 2 }
+    }
+  ],
+  "paging": {
+    "next": "https://api.myanimelist.net/v2/anime/ranking?offset=2&ranking_type=airing&limit=2"
+  }
+}

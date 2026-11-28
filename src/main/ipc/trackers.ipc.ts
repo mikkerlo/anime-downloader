@@ -1,7 +1,10 @@
 // The `tracker:*` account, auth and logout channels (#695), the primary,
 // mirror and feature-source setters (#696), the rate, sync-status and
-// queue channels (#694, epic #688), and the details read (#706). Each handler validates its
-// arguments, calls the shared function its `shikimori:*` alias calls too (in
+// queue channels (#694, epic #688), the details read (#706), the calendar
+// (#709), the chronology (#710), "Copy from primary" (#705), the merged
+// Friends reads (#712), the reconcile review (#708) and For You (#711). Each
+// handler validates its arguments, calls the shared
+// function its `shikimori:*` alias calls too (in
 // `services/trackers/rates.ts`, or `trackers/lifecycle.ts` for the accounts),
 // and shapes the reply per `trackerId`. This router names none of the
 // `EVENT_CHANNELS.TRACKER_*` symbols: the bridge emits them, configured from
@@ -14,11 +17,18 @@ import { STATUS_ORDER } from '../lib/shikimori-rate'
 import { isTrackerId } from '../services/trackers/rates'
 import { isFeatureKey } from '@shared/trackers/feature-source'
 import type { ApplyOutcome } from '../services/trackers/fan-out'
+import type { ReconcileDecision } from '../lib/tracker-reconcile-diff'
 import { AniListUnmappedError } from '../trackers/anilist/errors'
 import { storedAnilistMediaId } from '../trackers/anilist/id-map'
 import { getClientConfig, setClientConfig } from '../trackers/client-config'
 import { storedFeatureSource } from '../trackers/feature-source'
+import { assertMayConnect } from '../trackers/flags'
+import { isConnected } from '../trackers/primary'
+import { createShikimoriCalendar } from '../services/shikimori-sync/calendar'
+import { createShikimoriChronology } from '../services/shikimori-sync/chronology'
+import { adapterKindOf, buildChronology } from '../trackers/chronology'
 import { TRACKER_LABELS } from '../trackers/types'
+import type { ShikiUserRateStatus } from '../shikimori'
 import type { AppDeps } from './index'
 
 function trackerIdArg(value: unknown): TrackerId {
@@ -92,9 +102,48 @@ function logoutArg(value: unknown): TrackerLogoutOptions {
   return { pending }
 }
 
+const RECONCILE_CHOICES: readonly TrackerReconcileChoice[] = [
+  'primary',
+  'other',
+  'add-to-other',
+  'add-to-primary',
+  'remove'
+]
+const RATE_FIELD_NAMES: readonly SyncRateField[] = ['episodes', 'status', 'score', 'rewatches']
+
+function decisionsArg(value: unknown): ReconcileDecision[] {
+  if (!Array.isArray(value)) throw new Error('Invalid decisions')
+  return value.map((raw): ReconcileDecision => {
+    const d = (raw ?? {}) as Record<string, unknown>
+    const choice = d.choice as TrackerReconcileChoice
+    if (!RECONCILE_CHOICES.includes(choice)) throw new Error(`Invalid choice: ${String(d.choice)}`)
+    const fields = Array.isArray(d.fields) ? d.fields : []
+    for (const f of fields) {
+      if (!RATE_FIELD_NAMES.includes(f as SyncRateField)) throw new Error(`Invalid field: ${f}`)
+    }
+    // A `differs` choice carries its losing side as shown; an add or a remove doesn't.
+    const differs = choice === 'primary' || choice === 'other'
+    return {
+      malId: malIdArg(d.malId),
+      choice,
+      fields: fields as SyncRateField[],
+      values: rateValuesArg(d.values),
+      loser: differs ? rateValuesArg(d.loser) : null
+    }
+  })
+}
+
 function featureArg(value: unknown): TrackerFeature {
   if (!isFeatureKey(value)) throw new Error(`Unknown feature: ${String(value)}`)
   return value
+}
+
+function recommendationsOptionsArg(value: unknown): TrackerGetRecommendationsOptions {
+  if (value === undefined || value === null) return {}
+  const force = (value as { force?: unknown }).force
+  if (force === undefined) return {}
+  if (typeof force !== 'boolean') throw new Error(`Invalid force: ${String(force)}`)
+  return { force }
 }
 
 function mirrorOptionsArg(value: unknown): TrackerSetMirrorOptions {
@@ -113,8 +162,29 @@ export function register({
   trackerAuth: auth,
   trackerChoices: choices,
   newTrackerCardsEnabled,
-  malSetup
+  secondTrackerEnabled,
+  malSetup,
+  shikimoriSyncService,
+  lookupByMalIds,
+  offlineService,
+  anilistCalendar,
+  anilistRelated,
+  malRelated,
+  trackerFriends,
+  trackerRecommendations,
+  trackerReconcile
 }: AppDeps): void {
+  // `shikimori:get-calendar`'s body (#709): the same function, so the two
+  // channels can't disagree while Shikimori is the `calendar` source.
+  const getShikimoriCalendar = createShikimoriCalendar({
+    store,
+    sync: shikimoriSyncService,
+    lookupByMalIds,
+    isOffline: () => offlineService?.isOffline() ?? false
+  })
+  // `shikimori:get-related`'s body (#710), with the primary's statuses passed in.
+  const getShikimoriRelated = createShikimoriChronology({ store, lookupByMalIds })
+
   const clientConfigView = (): TrackerClientConfig => ({
     ...getClientConfig(store),
     ...(malSetup ? { redirectUri: malSetup.redirectUri() } : {})
@@ -139,7 +209,13 @@ export function register({
 
   ipcMain.handle(
     CHANNELS.TRACKER_BEGIN_AUTH,
-    (_event, trackerId: unknown): Promise<TrackerAuthResult> => auth.begin(signInArg(trackerId))
+    (_event, trackerId: unknown): Promise<TrackerAuthResult> => {
+      const id = signInArg(trackerId)
+      // The second-tracker flag (#701), before the attempt: no bind, no
+      // browser. The commit re-checks it (`trackers/lifecycle.ts`).
+      assertMayConnect(secondTrackerEnabled, id, (t) => isConnected(store, t))
+      return auth.begin(id)
+    }
   )
 
   ipcMain.handle(
@@ -186,6 +262,35 @@ export function register({
         trackerId === null ? null : trackerIdArg(trackerId)
       )
   )
+
+  // The connect-time reconcile review (#708): the tracker under review against
+  // the current primary. `docs/trackers.md` § The reconcile review.
+  const reconcile = (): NonNullable<typeof trackerReconcile> => {
+    if (!trackerReconcile) throw new Error("The review isn't available")
+    return trackerReconcile
+  }
+
+  ipcMain.handle(
+    CHANNELS.TRACKER_RECONCILE_START,
+    (_event, trackerId: unknown): Promise<TrackerReconcileState> =>
+      reconcile().start(trackerIdArg(trackerId))
+  )
+
+  ipcMain.handle(
+    CHANNELS.TRACKER_RECONCILE_GET,
+    (_event, trackerId: unknown): TrackerReconcileState | null =>
+      reconcile().get(trackerIdArg(trackerId))
+  )
+
+  ipcMain.handle(
+    CHANNELS.TRACKER_RECONCILE_APPLY,
+    (_event, trackerId: unknown, decisions: unknown): TrackerReconcileState =>
+      reconcile().apply(trackerIdArg(trackerId), decisionsArg(decisions))
+  )
+
+  ipcMain.handle(CHANNELS.TRACKER_RECONCILE_CANCEL, (_event, trackerId: unknown): void => {
+    reconcile().cancel(trackerIdArg(trackerId))
+  })
 
   ipcMain.handle(
     CHANNELS.TRACKER_GET_CLIENT_CONFIG,
@@ -239,18 +344,29 @@ export function register({
         read = await rates.readRate(id, mal)
       } catch (err) {
         // A title AniList doesn't have: no row, and no media id (T8b's "not on AniList").
-        if (err instanceof AniListUnmappedError) return { values: null, stale: false }
+        if (err instanceof AniListUnmappedError) {
+          return { values: null, stale: false, ...rates.titleSignals(id, mal) }
+        }
         throw err
       }
       const t = rates.instance(id)
       if (!read || !t) return null
       // AniList's own media id, from a positive id-map entry only (#703 § 5).
       const mediaId = id === 'anilist' ? storedAnilistMediaId(store, mal) : null
-      const extra = mediaId !== null ? { mediaId } : {}
+      // The per-title signals (#705), read after the read: it can record a negative entry.
+      const extra = { ...(mediaId !== null ? { mediaId } : {}), ...rates.titleSignals(id, mal) }
       if (!read.stale)
         return { values: read.entry ? read.entry.values : null, stale: false, ...extra }
       return { values: read.row ? t.rateCache.read(read.row).values : null, stale: true, ...extra }
     }
+  )
+
+  // "Copy from primary" (#705 § 3): main reads the primary's projection, so a
+  // copy never sends values the renderer saw before a queued edit landed.
+  ipcMain.handle(
+    CHANNELS.TRACKER_COPY_FROM_PRIMARY,
+    (_event, trackerId: unknown, malId: unknown): Promise<TrackerRateValues | null> =>
+      rates.copyFromPrimary(trackerIdArg(trackerId), malIdArg(malId))
   )
 
   ipcMain.handle(
@@ -310,6 +426,95 @@ export function register({
     }
   )
 
+  // The airing calendar from the resolved `calendar` source (#709), read at
+  // call time. MyAnimeList has no schedule, so with no source (no account, or
+  // MAL only) it is the empty shape and no request is made.
+  ipcMain.handle(
+    CHANNELS.TRACKER_GET_CALENDAR,
+    async (_event, force?: unknown): Promise<TrackerCalendarResult> => {
+      const refetch = force === true
+      const source = storedFeatureSource(store, 'calendar')
+      if (source === 'shikimori') {
+        return { trackerId: source, ...(await getShikimoriCalendar(refetch)) }
+      }
+      if (source === 'anilist' && anilistCalendar) {
+        return { trackerId: source, ...(await anilistCalendar.get(refetch)) }
+      }
+      return { trackerId: null, data: [], fetchedAt: null, stale: false }
+    }
+  )
+
+  // The merged Friends page and detail block (#712): every connected friends
+  // source, caught per source (`services/trackers/friends.ts`).
+  ipcMain.handle(
+    CHANNELS.TRACKER_GET_FRIENDS,
+    async (): Promise<TrackerFriendsResult> =>
+      trackerFriends ? trackerFriends.getFriends() : { cards: [], sources: {} }
+  )
+
+  ipcMain.handle(
+    CHANNELS.TRACKER_GET_FRIENDS_ACTIVITY,
+    async (): Promise<TrackerFriendsActivityResult> =>
+      trackerFriends
+        ? trackerFriends.getActivity()
+        : { data: [], fetchedAt: null, stale: false, sources: {} }
+  )
+
+  ipcMain.handle(
+    CHANNELS.TRACKER_GET_FRIENDS_RATES,
+    async (_event, malId: unknown): Promise<TrackerFriendRates[]> => {
+      const id = malIdArg(malId)
+      return trackerFriends ? trackerFriends.getRates(id) : []
+    }
+  )
+
+  // For You from the resolved `forYou` source (#711), read at call time
+  // (`trackers/recommendations.ts`). Shikimori's branch is
+  // `shikimori:get-recommendations`' body and ignores `force`.
+  ipcMain.handle(
+    CHANNELS.TRACKER_GET_RECOMMENDATIONS,
+    async (_event, opts?: unknown): Promise<TrackerRecommendationsResult> => {
+      const { force } = recommendationsOptionsArg(opts)
+      return trackerRecommendations
+        ? trackerRecommendations.get({ force })
+        : { trackerId: null, entries: null }
+    }
+  )
+
+  // The chronology from the resolved `chronology` source (#710), read at call
+  // time. Shikimori's branch is `shikimori:get-related`'s body; it is also the
+  // public, token-less answer with no source and for a title AniList doesn't
+  // map. Status chips come from the primary's normalized cache: none without one.
+  ipcMain.handle(
+    CHANNELS.TRACKER_GET_RELATED,
+    async (_event, malId: unknown): Promise<ShikiRelatedEntry[]> => {
+      const mal = malIdArg(malId)
+      const source = storedFeatureSource(store, 'chronology')
+      const statusByMalId = new Map<number, ShikiUserRateStatus>()
+      for (const e of rates.primaryEntries()) statusByMalId.set(e.malId, e.values.status)
+      if (source === 'anilist' && anilistRelated) {
+        const graph = await anilistRelated.walk(mal)
+        if (graph) {
+          return buildChronology(graph, {
+            lookupByMalIds,
+            kindOf: adapterKindOf,
+            statusByMalId,
+            isOnList: anilistRelated.isOnList
+          })
+        }
+      } else if (source === 'mal' && malRelated) {
+        return buildChronology(await malRelated.walk(mal), {
+          lookupByMalIds,
+          kindOf: adapterKindOf,
+          // A node MAL listed but the walk didn't fetch has no year of its own.
+          yearOf: (node, smotret) => node.year ?? smotret?.year ?? null,
+          statusByMalId
+        })
+      }
+      return getShikimoriRelated(mal, statusByMalId)
+    }
+  )
+
   // A non-Shikimori tracker's cached details (#706): never the network. A miss
   // kicks that tracker's prefetch, whose write arrives as
   // `tracker:details-updated`. Shikimori's stay on `shikimori:get-anime-details`.
@@ -325,7 +530,8 @@ export function register({
       const t = rates.instance(id)
       if (!t) return null
       const details = t.cachedDetails(mal)
-      if (!details) t.requestDetails(mal)
+      // A stale entry is still answered; its refetch arrives as `tracker:details-updated`.
+      if (!details || t.detailsStale(mal)) t.requestDetails(mal)
       return details
     }
   )

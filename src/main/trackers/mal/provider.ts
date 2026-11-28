@@ -19,8 +19,10 @@ import {
   type TrackerRateEntry,
   type TrackerRateEntryPayload,
   type TrackerRateField,
+  type TrackerRef,
   type TrackerSyncProvider
 } from '../types'
+import { DETAILS_STALE_MS } from '../details-freshness'
 import { fetchMalUser, type MalAuth } from './auth'
 import { classifyMalError } from './classify'
 import type { MalClient, MalFormValue } from './client'
@@ -79,7 +81,54 @@ export interface MalRelatedRead {
   }[]
 }
 
-export type MalProvider = TrackerSyncProvider<MalSession, MalListRow, MalListStatus, MalCachedRow>
+/** An entry read with the title's total (#744): `num_episodes`, null when MAL has none (0). */
+export interface MalEntryRead {
+  entry: TrackerEntry<MalListStatus> | null
+  numEpisodes: number | null
+}
+
+/** A `recommendations[]` element of `GET /anime/{id}`. */
+export interface MalRecommendationNode {
+  node: { id: number; title?: string; main_picture?: { medium?: string; large?: string } }
+  num_recommendations?: number
+}
+
+/** A `related_anime[]` element: MAL's `relation_type` is the canonical relation, one to one. */
+export interface MalRelatedEdge {
+  node: { id: number; title?: string }
+  relation_type: string
+}
+
+/** One seed's For You read (#711): its recommendations and its direct relations. */
+export interface MalRecommendationsRead {
+  malId: number
+  recommendations: MalRecommendationNode[]
+  related: MalRelatedEdge[]
+}
+
+/** A `GET /anime/ranking` node with For You's fields (#711): genres and `mean` inline. */
+export interface MalRankedNode {
+  id: number
+  title?: string
+  main_picture?: { medium?: string; large?: string }
+  genres?: { id?: number; name?: string }[]
+  mean?: number
+  media_type?: string
+}
+
+export interface MalProvider extends TrackerSyncProvider<
+  MalSession,
+  MalListRow,
+  MalListStatus,
+  MalCachedRow
+> {
+  /** `getEntry`'s request, with the total it already asks for (`num_episodes`) kept. */
+  readEntry(session: MalSession, ref: TrackerRef): Promise<MalEntryRead>
+  /** Each seed's `recommendations` and `related_anime`, one request at a time (#711). */
+  getRecommendations(seedMalIds: readonly number[]): Promise<MalRecommendationsRead[]>
+  /** `GET /anime/ranking?ranking_type=airing` with genres, `mean`, `media_type` and the picture (#711). */
+  getAiringRanking(limit: number): Promise<MalRankedNode[]>
+}
 
 /**
  * How many rewatches MAL's `num_times_rewatched` is behind the app's count on
@@ -97,6 +146,10 @@ const LIST_STATUS_FIELDS =
 const LIST_FIELDS = `list_status{${LIST_STATUS_FIELDS}},num_episodes,status,media_type,main_picture`
 const ENTRY_FIELDS = `my_list_status{${LIST_STATUS_FIELDS}},num_episodes,status`
 const RELATED_FIELDS = 'title,main_picture,media_type,start_date,related_anime'
+// For You (#711): T6's fixtures carry no `genres` or `mean` on a recommendation
+// node, so the builder enriches the top candidates through `getDetails`.
+const RECOMMENDATIONS_FIELDS = 'recommendations,related_anime'
+const RANKING_FIELDS = 'genres,mean,media_type,main_picture'
 const DETAILS_FIELDS = [
   'title',
   'main_picture',
@@ -212,6 +265,8 @@ function animeOf(node: MalNode | undefined): TrackerRateEntryPayload['anime'] {
   return {
     title: node?.title ?? '',
     poster: posterOf(node),
+    // `posterOf` already picks `large`, MAL's biggest picture.
+    posterOriginal: posterOf(node),
     kind: node?.media_type ?? null,
     // 0 is MAL's "unknown".
     episodes: total,
@@ -238,7 +293,7 @@ function payloadOf(
 }
 
 /** `myanimelistUserRates`: the `native` rows as read, with their smotret join. */
-export const malRateCache: TrackerRateCacheCodec<MalListRow, MalCachedRow> = {
+export const malRateCache: TrackerRateCacheCodec<MalListRow, MalCachedRow, MalListStatus> = {
   fromEntries: (entries) =>
     entries.map((e) => ({
       node: e.native.node,
@@ -249,6 +304,8 @@ export const malRateCache: TrackerRateCacheCodec<MalListRow, MalCachedRow> = {
   indexOf: (rows, malId) => rows.findIndex((r) => r.node?.id === malId),
   read: (row) => ({ remoteId: row.node.id, values: malValues(row.list_status) }),
   patch: (row, values) => ({ ...row, list_status: listStatusOf(values, row.list_status) }),
+  // `readEntry`'s `my_list_status` as read, its `updated_at` included.
+  patchFromRead: (row, { native }) => ({ ...row, list_status: { ...native } }),
   entryOf: (row) => payloadOf(row, row.smotretAnime ?? null)
 }
 
@@ -393,18 +450,28 @@ export function createMalProvider(deps: MalProviderDeps): MalProviderWithDetails
     },
 
     async getEntry(session, ref) {
+      return (await provider.readEntry(session, ref)).entry
+    },
+
+    async readEntry(session, ref) {
       const url = `${base()}/anime/${ref.malId}?fields=${encodeURIComponent(ENTRY_FIELDS)}&nsfw=true`
       const anime = (await userRequest(session, async (headers) => {
         return (await client.request({ url, headers })).body
-      })) as { my_list_status?: MalListStatus }
+      })) as { my_list_status?: MalListStatus; num_episodes?: number }
+      const n = anime.num_episodes
+      // 0 is MAL's "unknown".
+      const numEpisodes = typeof n === 'number' && n > 0 ? n : null
       const ls = anime.my_list_status
-      if (!ls) return null
+      if (!ls) return { entry: null, numEpisodes }
       return {
-        trackerId: 'mal',
-        malId: ref.malId,
-        remoteId: ref.malId,
-        values: malValues(ls),
-        native: ls
+        entry: {
+          trackerId: 'mal',
+          malId: ref.malId,
+          remoteId: ref.malId,
+          values: malValues(ls),
+          native: ls
+        },
+        numEpisodes
       }
     },
 
@@ -445,15 +512,28 @@ export function createMalProvider(deps: MalProviderDeps): MalProviderWithDetails
       )) as MalRelatedRead
     },
 
+    // One read per seed, each awaited before the next is queued, so a write
+    // queued meanwhile waits behind one of them at most (#711).
     async getRecommendations(seedMalIds) {
-      const out: { malId: number; recommendations: unknown[] }[] = []
+      const out: MalRecommendationsRead[] = []
       for (const malId of seedMalIds) {
-        const body = (await publicRead(`/anime/${malId}?fields=recommendations&nsfw=true`)) as {
-          recommendations?: unknown[]
-        }
-        out.push({ malId, recommendations: body.recommendations ?? [] })
+        const body = (await publicRead(
+          `/anime/${malId}?fields=${encodeURIComponent(RECOMMENDATIONS_FIELDS)}&nsfw=true`
+        )) as { recommendations?: MalRecommendationNode[]; related_anime?: MalRelatedEdge[] }
+        out.push({
+          malId,
+          recommendations: body.recommendations ?? [],
+          related: body.related_anime ?? []
+        })
       }
       return out
+    },
+
+    async getAiringRanking(limit) {
+      const body = (await publicRead(
+        `/anime/ranking?ranking_type=airing&limit=${limit}&fields=${encodeURIComponent(RANKING_FIELDS)}&nsfw=true`
+      )) as { data?: { node: MalRankedNode }[] }
+      return (body.data ?? []).map((row) => row?.node).filter((n): n is MalRankedNode => !!n)
     },
 
     // On demand only, cached in `myanimelistAnimeDetails` by MAL id as
@@ -476,6 +556,16 @@ export function createMalProvider(deps: MalProviderDeps): MalProviderWithDetails
       const cache = store.get('myanimelistAnimeDetails') as Record<string, MalCachedDetails> | null
       const entry = cache?.[String(malId)]
       return entry ? malTrackerDetailsOf(entry.details) : null
+    },
+
+    // A miss isn't stale: `tracker:get-details` already fetches on one. An
+    // entry with no `fetchedAt` is, as `capDetails` reads it as 0.
+    detailsStale(malId) {
+      const cache = store.get('myanimelistAnimeDetails') as Record<string, MalCachedDetails> | null
+      const entry = cache?.[String(malId)]
+      if (!entry) return false
+      if (typeof entry.fetchedAt !== 'number') return true
+      return Date.now() - entry.fetchedAt >= DETAILS_STALE_MS
     },
 
     requestPrefetch(malId) {

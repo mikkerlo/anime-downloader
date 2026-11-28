@@ -5,34 +5,82 @@
         {
           "id": 101,
           "idMal": 1,
+          "relations": {
+            "edges": [
+              { "relationType": "SEQUEL", "node": { "id": 111, "idMal": 11, "type": "ANIME" } },
+              { "relationType": "CHARACTER", "node": { "id": 112, "idMal": 12, "type": "ANIME" } },
+              {
+                "relationType": "ADAPTATION",
+                "node": { "id": 30101, "idMal": 41, "type": "MANGA" }
+              }
+            ]
+          },
           "recommendations": {
             "nodes": [
               {
-                "rating": 120,
                 "mediaRecommendation": {
                   "id": 301,
                   "idMal": 31,
                   "type": "ANIME",
-                  "isAdult": false,
-                  "format": "TV",
                   "title": { "romaji": "Jujutsu Kaisen", "english": "JUJUTSU KAISEN" },
                   "coverImage": {
                     "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx301.jpg"
+                  },
+                  "format": "TV",
+                  "averageScore": 86,
+                  "genres": ["Action", "Drama", "Supernatural"],
+                  "isAdult": false,
+                  "relations": {
+                    "edges": [
+                      { "relationType": "SOURCE", "node": { "idMal": 51, "type": "MANGA" } },
+                      { "relationType": "PREQUEL", "node": { "idMal": 33, "type": "ANIME" } }
+                    ]
                   }
                 }
               },
               {
-                "rating": 40,
                 "mediaRecommendation": {
                   "id": 302,
                   "idMal": 32,
                   "type": "ANIME",
-                  "isAdult": true,
-                  "format": "OVA",
                   "title": { "romaji": "Adult Recommendation", "english": null },
                   "coverImage": {
                     "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx302.jpg"
-                  }
+                  },
+                  "format": "OVA",
+                  "averageScore": 61,
+                  "genres": ["Hentai"],
+                  "isAdult": true,
+                  "relations": { "edges": [] }
+                }
+              },
+              { "mediaRecommendation": null },
+              {
+                "mediaRecommendation": {
+                  "id": 30304,
+                  "idMal": 34,
+                  "type": "MANGA",
+                  "title": { "romaji": "A Manga", "english": null },
+                  "coverImage": { "large": null },
+                  "format": "MANGA",
+                  "averageScore": 70,
+                  "genres": ["Drama"],
+                  "isAdult": false,
+                  "relations": { "edges": [] }
+                }
+              },
+              {
+                "mediaRecommendation": {
+                  "id": 305,
+                  "idMal": null,
+                  "type": "ANIME",
+                  "title": { "romaji": "Not on MyAnimeList", "english": null },
+                  "coverImage": { "large": null },
+                  "format": "ONA",
+                  "averageScore": null,
+                  "genres": [],
+                  "isAdult": false,
+                  "relations": { "edges": [] }
                 }
               }
             ]

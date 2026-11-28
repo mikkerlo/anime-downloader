@@ -130,17 +130,45 @@ export const RELATED_BATCH = `query RelatedBatch($ids: [Int]) {
   }
 }`
 
+/** Recommendation nodes read per seed (#711): 8 seeds × 10 is at most 80 candidates. */
+export const RECOMMENDATIONS_PER_SEED = 10
+/** The airing pool's size, as Shikimori's `getOngoingRanked(30)` (#711). */
+export const AIRING_POOL_SIZE = 30
+
+// A candidate's fields (#711): genres and the score inline, so there is no
+// enrichment read, and its own edges, so a sequel of a rated title can be
+// dropped. `type` on the edge's node keeps a manga's MAL id (its own id space)
+// from matching an anime's.
+const RECOMMENDATION_MEDIA = `id idMal type title { romaji english } coverImage { large } format averageScore genres isAdult
+      relations { edges { relationType node { idMal type } } }`
+
+/**
+ * For You's seed batch (#711): AniList media ids, each seed's own edges (the
+ * franchise exclusion) and its top recommendations. Pinned by the
+ * `recommendations` fixture; a complexity refusal splits the batch in two.
+ */
 export const RECOMMENDATIONS = `query Recommendations($ids: [Int]) {
   Page(perPage: ${PAGE_SIZE}) {
     media(id_in: $ids, type: ANIME) {
       id
       idMal
-      recommendations(sort: RATING_DESC, perPage: 10) {
+      relations { edges { relationType node { id idMal type } } }
+      recommendations(sort: RATING_DESC, perPage: ${RECOMMENDATIONS_PER_SEED}) {
         nodes {
-          rating
-          mediaRecommendation { id idMal type isAdult format title { romaji english } coverImage { large } }
+          mediaRecommendation {
+            ${RECOMMENDATION_MEDIA}
+          }
         }
       }
+    }
+  }
+}`
+
+/** For You's airing pool (#711): the most popular releasing titles. */
+export const AIRING_POOL = `query AiringPool {
+  Page(perPage: ${AIRING_POOL_SIZE}) {
+    media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC) {
+      ${RECOMMENDATION_MEDIA}
     }
   }
 }`
@@ -159,9 +187,32 @@ export const FRIENDS_RATES = `query FriendsRates($mediaId: Int, $page: Int) {
   }
 }`
 
-export const FRIENDS_ACTIVITY = `query FriendsActivity($page: Int) {
+/**
+ * The following list (#712). `Page.following` takes only `userId` and `sort`,
+ * and `userId` is `Int!`: a nullable `$userId` is a 400 before the query runs.
+ * `statistics.anime.meanScore` takes no `format`: it is on the 0–100 scale.
+ */
+export const FOLLOWING = `query Following($userId: Int!, $page: Int) {
   Page(page: $page, perPage: ${PAGE_SIZE}) {
-    activities(isFollowing: true, type_in: [ANIME_LIST], sort: ID_DESC) {
+    pageInfo { hasNextPage }
+    following(userId: $userId, sort: [USERNAME]) {
+      id
+      name
+      avatar { medium }
+      statistics { anime { count meanScore } }
+    }
+  }
+}`
+
+/**
+ * `userId_not` (#756) asks AniList to leave out the viewer's own rows, which
+ * `isFollowing: true` alone still returns. Live AniList honours it next to
+ * `isFollowing` (`docs/trackers.md` § Verify tasks settled, 2026-11-28).
+ */
+export const FRIENDS_ACTIVITY = `query FriendsActivity($page: Int, $userId: Int) {
+  Page(page: $page, perPage: ${PAGE_SIZE}) {
+    pageInfo { hasNextPage }
+    activities(isFollowing: true, type_in: [ANIME_LIST], userId_not: $userId, sort: ID_DESC) {
       ... on ListActivity {
         id
         status

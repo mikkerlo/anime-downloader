@@ -134,6 +134,10 @@ export const STORE_DEFAULTS = {
   anilistParkedQueues: {} as ParkedQueues,
   anilistAnimeDetails: {} as Record<string, unknown>,
   anilistIdMap: {} as Record<string, unknown>,
+  // The Friends page's AniList cards (#712): a display cache, like `shikimoriFriends`.
+  anilistFriends: [] as unknown[],
+  // The For You feed from AniList (#711): a cache, like `shikimoriRecommendations`.
+  anilistRecommendations: [] as RecommendationEntry[],
   myanimelistCredentials: null as VaultBlob | null,
   myanimelistUser: null as TrackerUser | null,
   myanimelistSessionExpired: false,
@@ -143,6 +147,8 @@ export const STORE_DEFAULTS = {
   myanimelistAnimeDetails: {} as Record<string, unknown>,
   myanimelistClientConfig: null as MalClientConfig | null,
   myanimelistClientSecret: null as VaultBlob | null,
+  // The For You feed from MyAnimeList (#711): a cache, rebuilt only on invalidation or Refresh.
+  myanimelistRecommendations: [] as RecommendationEntry[],
   // Null until #696 (T3c) resolves it: the stored primary if connected, else
   // the first connected tracker. A missing `trackerMirror` entry means on; a
   // missing `trackerFeatureSource` entry means automatic.

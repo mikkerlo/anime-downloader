@@ -12,7 +12,10 @@ const api = {
   getUserRate: vi.fn(),
   createUserRate: vi.fn(),
   updateUserRate: vi.fn(),
-  getUserAnimeRates: vi.fn()
+  getUserAnimeRates: vi.fn(),
+  getFriendsWithStats: vi.fn(),
+  getFriendsActivity: vi.fn(),
+  getFriendsRatesForAnime: vi.fn()
 }
 
 vi.mock('../../src/main/shikimori', async (orig) => ({
@@ -22,7 +25,10 @@ vi.mock('../../src/main/shikimori', async (orig) => ({
   getUserRate: (...a: unknown[]) => api.getUserRate(...a),
   createUserRate: (...a: unknown[]) => api.createUserRate(...a),
   updateUserRate: (...a: unknown[]) => api.updateUserRate(...a),
-  getUserAnimeRates: (...a: unknown[]) => api.getUserAnimeRates(...a)
+  getUserAnimeRates: (...a: unknown[]) => api.getUserAnimeRates(...a),
+  getFriendsWithStats: (...a: unknown[]) => api.getFriendsWithStats(...a),
+  getFriendsActivity: (...a: unknown[]) => api.getFriendsActivity(...a),
+  getFriendsRatesForAnime: (...a: unknown[]) => api.getFriendsRatesForAnime(...a)
 }))
 
 import {
@@ -178,12 +184,44 @@ describe('data members', () => {
     expect(p.classifyError(new TypeError('fetch failed'))).toBe('network')
   })
 
-  it('is the shikimori provider and implements getAiringInfo only (#706)', () => {
+  it('is the shikimori provider and implements getAiringInfo (#706) and the friends reads (#712)', () => {
     const p = provider()
     expect(p.id).toBe('shikimori')
     expect(Object.keys(p.capabilities).sort()).toEqual([...TRACKER_CAPABILITIES].sort())
-    expect(Object.entries(p.capabilities).filter(([, v]) => v)).toEqual([['getAiringInfo', true]])
+    expect(
+      Object.entries(p.capabilities)
+        .filter(([, v]) => v)
+        .map(([k]) => k)
+        .sort()
+    ).toEqual(['getAiringInfo', 'getFriends', 'getFriendsActivity', 'getFriendsRates'])
     expect(p.deleteEntry).toBeUndefined()
+  })
+})
+
+// The Friends page and detail block (#712): today's three calls, from the session.
+describe('the friends reads', () => {
+  const session = { token: 'token-b', userId: B.id }
+
+  it('getFriends is getFriendsWithStats with the session and the cached own list’s MAL ids', async () => {
+    store.set('shikimoriUserRates', [
+      { rate: { target_id: 5114 } },
+      { rate: {}, shikiAnime: { id: 9 } },
+      { rate: { target_id: null } }
+    ])
+    const cards = [{ id: 3 }]
+    api.getFriendsWithStats.mockResolvedValueOnce(cards)
+    expect(await provider().getFriends(session)).toBe(cards)
+    expect(api.getFriendsWithStats).toHaveBeenCalledWith('token-b', B.id, new Set([5114, 9]))
+  })
+
+  it('getFriendsActivity and getFriendsRates pass the session’s token and user id', async () => {
+    api.getFriendsActivity.mockResolvedValueOnce(['a'])
+    api.getFriendsRatesForAnime.mockResolvedValueOnce(['r'])
+    const p = provider()
+    expect(await p.getFriendsActivity(session)).toEqual(['a'])
+    expect(api.getFriendsActivity).toHaveBeenCalledWith('token-b', B.id)
+    expect(await p.getFriendsRates(session, 77)).toEqual(['r'])
+    expect(api.getFriendsRatesForAnime).toHaveBeenCalledWith('token-b', B.id, 77)
   })
 })
 
@@ -286,6 +324,8 @@ describe('listEntries', () => {
         title: 'Стальной алхимик: Братство',
         // The Home rail's pick (#698): preview first, absolute on the Shikimori origin.
         poster: `${SHIKIMORI_ORIGIN}/system/animes/preview/5114.jpg`,
+        // The list page's pick (#707): original, as 6.0.21's ShikimoriView.
+        posterOriginal: `${SHIKIMORI_ORIGIN}/system/animes/original/5114.jpg`,
         kind: 'tv',
         episodes: 64,
         episodesAired: 64,
@@ -295,6 +335,30 @@ describe('listEntries', () => {
       native: ROWS[0]
     })
     expect(fma.native).toBe(ROWS[0])
+  })
+
+  // #707: the list page keeps 6.0.21's `image.original` rule while `poster`
+  // stays the Home rail's preview-first pick.
+  it('posterOriginal is image.original, made absolute only when relative, null when empty', async () => {
+    const absolute = {
+      ...ROWS[1],
+      anime: {
+        ...ROWS[1].anime,
+        image: { ...ROWS[1].anime.image, original: 'https://cdn.example/o.jpg' }
+      }
+    }
+    const empty = {
+      ...ROWS[1],
+      anime: { ...ROWS[1].anime, image: { ...ROWS[1].anime.image, original: '' } }
+    }
+    api.getUserAnimeRates.mockResolvedValueOnce([ROWS[0], absolute, empty])
+    const entries = await provider().listEntries(session)
+    expect(entries.map((e) => e.anime.posterOriginal)).toEqual([
+      `${SHIKIMORI_ORIGIN}/system/animes/original/5114.jpg`,
+      'https://cdn.example/o.jpg',
+      null
+    ])
+    expect(entries[0].anime.poster).toBe(`${SHIKIMORI_ORIGIN}/system/animes/preview/5114.jpg`)
   })
 
   it('the title is russian, or name when russian is empty', async () => {
@@ -366,6 +430,66 @@ describe('the rate-cache codec', () => {
       expect(Object.keys(settled.rate)).toEqual(Object.keys(row.rate))
       expect(settled.shikiAnime).toBe(row.shikiAnime)
       expect(shikimoriRateCache.patch(row, values).rate.id).toBe(row.rate.id)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // #752: a live read's write-back carries the server's clock on both fields.
+  it("patchFromRead takes the live rate's updated_at as both clocks and keeps the media and smotret join", () => {
+    const [row] = buildRateCacheEntries([ROWS[0]], SMOTRET)
+    const at = '2026-11-20T10:00:00.000Z'
+    const live = { ...rate(row.rate.id, row.rate.target_id, 9), status: 'completed' as const }
+    const patched = shikimoriRateCache.patchFromRead(row, {
+      trackerId: 'shikimori',
+      malId: row.rate.target_id,
+      remoteId: live.id,
+      values: { episodes: 9, status: 'completed', score: 7, rewatches: 1 },
+      native: { ...live, updated_at: at }
+    })
+    expect(patched.rate).toEqual({
+      ...row.rate,
+      episodes: 9,
+      status: 'completed',
+      score: 7,
+      rewatches: 1,
+      updated_at: at,
+      serverUpdatedAt: at
+    })
+    expect(Object.keys(patched.rate)).toEqual(Object.keys(row.rate))
+    expect(patched.shikiAnime).toBe(row.shikiAnime)
+    expect(patched.smotretAnime).toBe(row.smotretAnime)
+    expect(shikimoriRateCache.read(patched).values).toEqual({
+      episodes: 9,
+      status: 'completed',
+      score: 7,
+      rewatches: 1
+    })
+  })
+
+  it('patch still leaves serverUpdatedAt alone (#572)', () => {
+    const [row] = buildRateCacheEntries([ROWS[0]], SMOTRET)
+    const values = { episodes: 9, status: 'completed' as const, score: 10, rewatches: 1 }
+    expect(shikimoriRateCache.patch(row, values).rate.serverUpdatedAt).toBe(
+      row.rate.serverUpdatedAt
+    )
+  })
+
+  it("patchFromRead with no updated_at keeps the row's serverUpdatedAt and stamps updated_at locally", () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 10, 1) })
+    try {
+      const [row] = buildRateCacheEntries([ROWS[0]], SMOTRET)
+      const live = rate(row.rate.id, row.rate.target_id, 9)
+      const patched = shikimoriRateCache.patchFromRead(row, {
+        trackerId: 'shikimori',
+        malId: row.rate.target_id,
+        remoteId: live.id,
+        values: { episodes: 9, status: 'watching', score: 7, rewatches: 1 },
+        native: live
+      })
+      expect(patched.rate.episodes).toBe(9)
+      expect(patched.rate.serverUpdatedAt).toBe(row.rate.serverUpdatedAt)
+      expect(patched.rate.updated_at).toBe('2026-11-01T00:00:00.000Z')
     } finally {
       vi.useRealTimers()
     }

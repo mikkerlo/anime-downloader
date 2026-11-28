@@ -21,7 +21,9 @@ import {
 } from '../../lib/shikimori-queue'
 import { rateValues, type RateValues } from '../../lib/shikimori-rate'
 import type { StorageService } from '../../store/types'
+import { storedAnilistScoreFormat } from '../../trackers/anilist/provider'
 import { TRACKER_KEYS } from '../../trackers/keys'
+import { rateDiff } from '../../trackers/rate-diff'
 import { TRACKER_LABELS, type TrackerEntry, type TrackerRateEntry } from '../../trackers/types'
 import type { ApplyOutcome, PrimaryResults, TrackerFanOut } from './fan-out'
 import type { TrackerDrainStatus, TrackerSyncService } from './sync'
@@ -34,6 +36,19 @@ export function isTrackerId(value: unknown): value is TrackerId {
 }
 
 type Instance = TrackerSyncService<unknown, unknown>
+type CachedRate = NonNullable<ReturnType<Instance['cachedRate']>>
+
+const RATE_FIELDS = ['episodes', 'status', 'score', 'rewatches'] as const
+
+function sameValues(a: RateValues, b: RateValues): boolean {
+  return RATE_FIELDS.every((f) => a[f] === b[f])
+}
+
+/** The same `remoteId` and the same four values. */
+function sameCachedRate(a: CachedRate | null, b: CachedRate | null): boolean {
+  if (a === null || b === null) return a === b
+  return a.remoteId === b.remoteId && sameValues(a.values, b.values)
+}
 
 /**
  * What `readRate` answered: the live entry (null when the user has none), or,
@@ -54,6 +69,19 @@ export interface ParkedBucketSummary {
 
 /** A tracker's status with its "Needs setup". */
 export type TrackerStatus = TrackerDrainStatus & { needsSetup: boolean }
+
+/** `tracker:get-rate`'s per-title fields (#705), from main's own state: no network. */
+export interface TitleSignals {
+  /** That tracker's live queue holds an entry for the title. */
+  queued: boolean
+  /** A fresh negative id-map entry: the tracker can't hold the title (AniList's only). */
+  unmapped: boolean
+  /**
+   * Where its projection differs from the primary's (`rateDiff`); [] for the
+   * primary. A projection's cached row includes the last live read (#752).
+   */
+  differs: SyncRateField[]
+}
 
 /** The tail a tracker adds to the shared rate refreshes (Shikimori's router sets its own). */
 export interface TrackerRefreshHooks {
@@ -82,7 +110,14 @@ export interface TrackerRates {
    * `[]` with no primary, or for a primary whose instance hasn't landed.
    */
   primaryEntries(): TrackerRateEntry<unknown>[]
-  /** Null with no instance. Rejects as today's `shikimori:get-rate` does. */
+  /**
+   * Null with no instance. Rejects as today's `shikimori:get-rate` does. A
+   * live entry that differs from the cached row is written into it
+   * (`patchCachedRateFromRead`) unless the row changed while the read was in
+   * flight or the title is queued; a live entry with no row, or a null one
+   * over a row, kicks one background refresh per tracker, account and title
+   * per session (#752).
+   */
   readRate(trackerId: TrackerId, malId: number): Promise<RateRead | null>
   /**
    * The rate cache's rows, cache-first: a cached list answers at once and
@@ -120,6 +155,21 @@ export interface TrackerRates {
     epNum: number,
     target: K | null
   ): Promise<ApplyOutcome<PrimaryResults[K]> | null>
+  /**
+   * The title's signals on that tracker (#705 § 1). `differs` is [] for the
+   * primary, with no primary, for an unmapped title, and when the primary has
+   * no row, cached or queued.
+   */
+  titleSignals(trackerId: TrackerId, malId: number): TitleSignals
+  /**
+   * "Copy from primary" (#705 § 3): the primary's projection (its cached row
+   * includes the last live read, #752), as a `'user'`
+   * set to that tracker alone (`applyChange`'s non-primary branch, queued
+   * with `via: 'copy'`). Refuses the primary, a tracker that isn't connected,
+   * an unmapped title and a primary with no row; calls nothing when nothing
+   * differs. Resolves the target's projection afterwards.
+   */
+  copyFromPrimary(trackerId: TrackerId, malId: number): Promise<RateValues | null>
   /** The instance's status, or with no instance the default idle one from the store keys. */
   getSyncStatus(trackerId: TrackerId): TrackerStatus
   /** The tracker's queue store key's length. */
@@ -147,6 +197,9 @@ export function createTrackerRates(deps: TrackerRatesDeps): TrackerRates {
   const log = deps.log ?? console
   const isOffline = (): boolean => deps.isOffline?.() ?? false
   const hooks = new Map<TrackerId, TrackerRefreshHooks>()
+  // `${tracker}:${user}:${malId}` keys whose presence mismatch already kicked a
+  // refresh this session. Never cleared: the key carries the account (#752).
+  const presenceKicked = new Set<string>()
 
   function instance(id: TrackerId): Instance | null {
     return trackers.syncServices().find((t) => t.trackerId === id) ?? null
@@ -185,13 +238,55 @@ export function createTrackerRates(deps: TrackerRatesDeps): TrackerRates {
       if (userAtStart === undefined) throw new Error(`Not logged in to ${TRACKER_LABELS[id]}`)
       return { stale: true, row: fromCache(t, malId, new OfflineError()) }
     }
+    const before = t.cachedRate(malId)
+    let entry: TrackerEntry<unknown> | null
     try {
-      return { stale: false, entry: await t.fetchEntry(malId) }
+      entry = await t.fetchEntry(malId)
     } catch (err) {
       // After an account switch the cache is the new account's list.
       if (!t.isQueueableError(err) || userIdOf(id) !== userAtStart) throw err
       return { stale: true, row: fromCache(t, malId, err) }
     }
+    // Best-effort: the live read is the answer even when the write-back fails.
+    if (userAtStart !== undefined) {
+      try {
+        settleLiveRead(t, malId, userAtStart, before, entry)
+      } catch (err) {
+        log.warn(`[${id}] live-read write-back failed:`, err)
+      }
+    }
+    return { stale: false, entry }
+  }
+
+  // #752: a live read lands in the cache, so the projection, `differs` and the
+  // copy read what the panel shows. Every write that can trip the in-flight
+  // check broadcasts `rate-updated` or `rates-refreshed`, and the store then
+  // refetches a held title, so a stand-down heals on the next read.
+  function settleLiveRead(
+    t: Instance,
+    malId: number,
+    owner: number,
+    before: CachedRate | null,
+    entry: TrackerEntry<unknown> | null
+  ): void {
+    const id = t.trackerId
+    const row = t.cachedRate(malId)
+    if ((entry === null) !== (row === null) && userIdOf(id) === owner) {
+      // A single read can't create a row or announce a removal: the list refresh does both.
+      const key = `${id}:${owner}:${malId}`
+      if (!presenceKicked.has(key)) {
+        presenceKicked.add(key)
+        refreshInBackground(id)
+      }
+    }
+    if (!entry || !row) return
+    // The row moved while the read was in flight: a drain, an enqueue or another read wrote it.
+    if (!sameCachedRate(row, before)) return
+    // A queued title's projection overlays the queue, and its drain settles the row itself.
+    if (liveQueue(id).some((q) => q.malId === malId)) return
+    // Equal values never patch: that is what ends the `rate-updated` → refetch chain.
+    if (sameValues(row.values, entry.values)) return
+    t.patchCachedRateFromRead(owner, malId, entry)
   }
 
   function refreshInBackground(id: TrackerId): void {
@@ -262,6 +357,47 @@ export function createTrackerRates(deps: TrackerRatesDeps): TrackerRates {
     )
   }
 
+  // The one evaluation point of the difference rule for the chips and the
+  // copy, so the chip never offers a copy the handler then skips.
+  function differsFromPrimary(id: TrackerId, malId: number, p: TrackerId | null): SyncRateField[] {
+    if (p === null || p === id || !instance(p)) return []
+    return rateDiff(
+      { trackerId: p, values: trackers.projection(p, malId) },
+      { trackerId: id, values: trackers.projection(id, malId) },
+      storedAnilistScoreFormat(store)
+    )
+  }
+
+  function titleSignals(id: TrackerId, malId: number): TitleSignals {
+    const t = instance(id)
+    const queued = liveQueue(id).some((q) => q.malId === malId)
+    // The provider's `hasTitle` is false only for a fresh negative entry: a
+    // cold map is mappable.
+    const unmapped = t ? !t.hasTitle(malId) : false
+    const differs = !t || unmapped ? [] : differsFromPrimary(id, malId, trackers.primary())
+    return { queued, unmapped, differs }
+  }
+
+  async function copyFromPrimary(id: TrackerId, malId: number): Promise<RateValues | null> {
+    const t = instance(id)
+    if (!t || userIdOf(id) === undefined) throw new Error(`Not logged in to ${TRACKER_LABELS[id]}`)
+    const p = trackers.primary()
+    if (p === null) throw new Error('No tracker is the primary')
+    if (p === id) throw new Error(`${TRACKER_LABELS[id]} is the primary`)
+    if (!t.hasTitle(malId)) throw new Error(`This title is not on ${TRACKER_LABELS[id]}`)
+    const source = trackers.projection(p, malId)
+    // Copying "nothing" would be a delete, which only the reconcile offers.
+    if (!source) throw new Error(`${TRACKER_LABELS[p]} has no entry for this title`)
+    if (differsFromPrimary(id, malId, p).length > 0) {
+      await trackers.applyChange(
+        malId,
+        { kind: 'set', values: rateValues(source) },
+        { target: id, cause: 'user' }
+      )
+    }
+    return trackers.projection(id, malId)
+  }
+
   function getSyncStatus(id: TrackerId): TrackerStatus {
     const t = instance(id)
     if (t) return { ...t.getSyncStatus(), needsSetup: t.needsSetup() }
@@ -311,6 +447,8 @@ export function createTrackerRates(deps: TrackerRatesDeps): TrackerRates {
     writeTarget,
     updateRate,
     markEpisodeWatched,
+    titleSignals,
+    copyFromPrimary,
     getSyncStatus,
     getOfflineQueueLength: (id) => liveQueue(id).length,
     triggerSync,

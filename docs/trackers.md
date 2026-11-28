@@ -21,7 +21,10 @@ unknown>`. `TSession` is the provider's session, `TNative` its list row, and
 - **Every data member takes that session first:** `listEntries(session, opts?)`,
   `getEntry(session, ref)`, `upsertEntry(session, ref, values, changedFields)`,
   and the optional `deleteEntry(session, ref)`, which only reconcile's "remove"
-  (#708, T10) uses. `upsertEntry` creates the entry when `ref.remoteId` is null
+  (#708, T10) uses. `getEntry`, `upsertEntry` and `deleteEntry` take an
+  optional last `TrackerCallOptions` (`{ priority: 'reconcile' }` for the
+  review's requests); `listEntries`' options take it too, with `onUnkeyed`.
+  `upsertEntry` creates the entry when `ref.remoteId` is null
   and updates it otherwise. `changedFields` names what the user changed; a
   provider may still send every field, and Shikimori does (today's behaviour).
 - **Members with no session:** `getUser(token)`, which is what produces the
@@ -31,8 +34,8 @@ unknown>`. `TSession` is the provider's session, `TNative` its list row, and
   never re-reads its credentials or its user inside a data member. That is what
   keeps an in-flight item on the old account after an account switch (#588): if
   a member re-read the store, a switch mid-drain would send A's item with B's
-  token. The drain reads the owner once (`services/trackers/sync.ts:447`) and
-  takes its session once (`services/trackers/sync.ts:458`), and keeps both for
+  token. The drain reads the owner once (`services/trackers/sync.ts:475`) and
+  takes its session once (`services/trackers/sync.ts:486`), and keeps both for
   the run.
 - **Capabilities** are optional members, and `TrackerCapabilities` says which a
   provider has: `getAiringInfo`, `getCalendar`, `getRelated`,
@@ -73,13 +76,25 @@ kind, episodes, episodesAired, status }, smotretAnime, native }`.
 - **`updatedAt` is in ms, and `null`** when the row has no timestamp or it
   doesn't parse. Never `NaN`.
 - **`smotretAnime`** is the smotret catalog join (`lookupByMalIds`), as the rate
-  refresh does it today; null for a title the catalog doesn't have.
+  refresh does it today; null for a title the catalog doesn't have. Every
+  provider shares one lookup (`createMalIdLookup`, `src/main/lib/mal-id-lookup.ts`,
+  #744): `malIdMap` hits come from the cache and only the uncached ids go to
+  smotret. A smotret failure doesn't fail the list read: the uncached ids are
+  `null` for that read and nothing is cached for them, so the next successful
+  lookup fills them in; the cache hits keep their join.
 - **Shikimori's `anime.title` is `russian || name`**, the app's display rule;
   `name` stays available as `native.anime.name`.
 - **`anime.poster` is an absolute URL, or null.** Shikimori's is the Home
   rail's pick (#698): `preview`, then `x96`, then `original`, with a relative
   path prefixed with `SHIKIMORI_ORIGIN`. AniList's and MAL's are absolute
   already, so continue-watching uses the poster as it is.
+- **`anime.posterOriginal` (optional) is the provider's largest image** (#707),
+  absolute, for the list page, which reads it before `poster`. Shikimori's is
+  `image.original`, made absolute the same way, so the list page keeps the
+  poster 6.0.21's `ShikimoriView` showed while the Home rail keeps its
+  preview-first pick. AniList's is `coverImage.large`, and MAL's is
+  `main_picture.large`, else `medium`. Both are the same as their `poster`,
+  because no query asks for a bigger image.
 
 ### The primary's entries: `primaryEntries()`
 
@@ -130,23 +145,23 @@ an API error as a network error.
 ### What each class implies
 
 The drain ([the sync service](#the-sync-service), #691) implements this table,
-reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:573-574`):
+reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:607-608`):
 
 | Class | The drain | The queue entry | Also |
 |---|---|---|---|
 | `network` | aborts | kept | |
-| `auth` | aborts | kept | on an `auth()` failure: stop the timer when the session is gone (Shikimori: `instanceof ShikiAuthError`, `services/trackers/sync.ts:479`); after an account switch, the failure belongs to the previous account and is ignored, and the drain re-kicks (`services/trackers/sync.ts:463-466`) |
+| `auth` | aborts | kept | on an `auth()` failure: stop the timer when the session is gone (Shikimori: `instanceof ShikiAuthError`, `services/trackers/sync.ts:507`); after an account switch, the failure belongs to the previous account and is ignored, and the drain re-kicks (`services/trackers/sync.ts:491-494`) |
 | `rate-limit` | aborts | kept | |
 | `server` | continues with the next item | kept; dropped once that item has seen 24 h of server errors | |
 | `item` | continues with the next item | dropped immediately | |
 | `config` | aborts | kept | sets the tracker's "Needs setup" state |
 
 - For Shikimori this is the 6.x drain, decision for decision. `network`, `auth`
-  (401/403) and `rate-limit` (429) abort (`services/trackers/sync.ts:578-593`).
+  (401/403) and `rate-limit` (429) abort (`services/trackers/sync.ts:612-627`).
   A 5xx keeps the item and moves on until `recordConsumedServerError`
-  (`services/trackers/sync.ts:318-342`) reports that item's 24 h window has
-  expired, and then drops it (`services/trackers/sync.ts:595-613`). Anything
-  else drops (`services/trackers/sync.ts:615-617`). Shikimori never produces
+  (`services/trackers/sync.ts:335-359`) reports that item's 24 h window has
+  expired, and then drops it (`services/trackers/sync.ts:629-647`). Anything
+  else drops (`services/trackers/sync.ts:649-651`). Shikimori never produces
   `config`.
 - `item` is the only class that drops on the first error; `server` drops only
   after the 24 h window.
@@ -155,19 +170,19 @@ reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:573-574`):
   `<Tracker> rate limit — will retry`, a kept `server` item writes `<Tracker>
   server error — will retry`, and `network` writes nothing.
 - **The `auth()` failure path** (the token step,
-  `services/trackers/sync.ts:459-481`). A failure there has no item, so whatever
+  `services/trackers/sync.ts:487-509`). A failure there has no item, so whatever
   its class it aborts the run and leaves the queue untouched. In order:
   1. The account-switch check runs first, for every class: if the owner changed
      since the drain started, the error is dropped silently, with no
      `lastSyncError` and no timer change, and the drain re-kicks
-     (`services/trackers/sync.ts:463-466`).
+     (`services/trackers/sync.ts:491-494`).
   2. Otherwise `lastSyncError` is set only for a failure that is not
-     `network`-class (`services/trackers/sync.ts:469-472`).
-  3. A `config`-class failure sets "Needs setup" (`services/trackers/sync.ts:474`),
+     `network`-class (`services/trackers/sync.ts:497-500`).
+  3. A `config`-class failure sets "Needs setup" (`services/trackers/sync.ts:502`),
      so MyAnimeList's `invalid_client` on refresh parks the queue instead of
      refreshing again on every tick.
   4. The timer stops only when the session is gone (the provider's
-     `isSessionGone`, `services/trackers/sync.ts:479`). For Shikimori that is
+     `isSessionGone`, `services/trackers/sync.ts:507`). For Shikimori that is
      `instanceof ShikiAuthError`, which is narrower than the `auth` class: a
      plain `ShikiApiError(403)` from the refresh endpoint classifies as `auth`
      but leaves the timer running, as in 6.x.
@@ -180,7 +195,7 @@ Each classifier lives beside its adapter, not in `errors.ts`: it needs
 
 - **Shikimori** (`src/main/trackers/shikimori.errors.ts`) mirrors the 6.x
   drain's branches in their order, which the generic drain now applies through
-  the class (`services/trackers/sync.ts:571-619`); the first matching row wins,
+  the class (`services/trackers/sync.ts:605-653`); the first matching row wins,
   and it never returns `config`:
   1. `network`: `isNetworkError`, which is false for any `ShikiApiError`, even
      one whose `cause` carries a network code.
@@ -272,6 +287,20 @@ one tracker: `createTrackerSyncService(provider, keys, deps)`.
   then the `rateUpdatedChannel` broadcast. A settled rate passes its `remoteId`;
   an enqueue patch leaves the row's id alone. It invalidates no
   recommendations, and the queue broadcast is the caller's.
+- **`patchCachedRateFromRead(ownerId, malId, entry)`** (#752) is the
+  server-sourced twin: the same owner guard, no-row no-op and `store.set` →
+  `onRateUpdated` → `rateUpdatedChannel` sequence, with the codec's
+  `patchFromRead(row, entry)` in place of `patch`. `patchFromRead` writes the
+  row's rate fields from the live entry's `native` (the codec's third type
+  parameter, `TRate`), the server's update time included, and leaves the
+  media block and smotret join alone: Shikimori sets `rate.updated_at` and
+  `rate.serverUpdatedAt` from the `/api/v2/user_rates` rate's `updated_at`
+  (a rate without one keeps `serverUpdatedAt` and stamps `updated_at`
+  locally), AniList writes the native `id`, `status`, raw `score`,
+  `progress`, `repeat` and `updatedAt`, and MAL replaces `list_status` with
+  `readEntry`'s. Each writes the fields `entry.values` came from, so `read` of
+  the result is `entry.values`, AniList's lossy score scales included. Only
+  `readRate` calls it; the drain's settle keeps `patch`.
 - **The emit order is a contract:** on both the create and the update branch
   the drain patches the cache before it drops the consumed entries, so a
   drained item broadcasts `rateUpdatedChannel` before
@@ -288,7 +317,8 @@ one tracker: `createTrackerSyncService(provider, keys, deps)`.
   Shikimori's wrapper wires `onRateUpdated` to `invalidateCalendarCache()` and
   `onRatesRefreshed` to `invalidateCalendarCache()` then
   `invalidateRecommendations()`, 6.x's order and counts. #709 and #706 consume
-  the first two for AniList; #702 passes the third.
+  the first two for AniList (`anilistCalendarSyncHooks` invalidates AniList's
+  calendar on both, then runs #706's tick on a refresh); #702 passes the third.
 - **"Needs setup"** is in-memory, read through `needsSetup()`, and not part of
   `getSyncStatus()`, so Shikimori's status keeps its five fields. A `config`
   result sets it, at the item step or the token step. While it is set no drain
@@ -366,7 +396,9 @@ row behind) or null (mark-watched).
 - **A user change to a non-primary tracker** (T8b's "Copy from primary") is
   diffed against that tracker's projection, queued only with `via: 'copy'`,
   never fans out, never prompts, and is skipped when nothing differs. A
-  non-primary mark-watched has no caller and returns null.
+  non-primary mark-watched has no caller and returns null. The fan-out's
+  `projection(trackerId, malId)` exposes the view every builder diffs
+  against, for #705's `differs` and its copy.
 - **`'mirror'` and `'reconcile'` changes** use the same builder with
   `via: 'mirror'` / `via: 'reconcile'`, restricted to `fields` when given; a
   `'mirror'` change keeps a carried `origin` (#716) and never writes
@@ -441,6 +473,95 @@ stripped entry for `f` to `before[f]` = the `after[f]` of the nearest survivor
 before it that has `f` (else that earliest stripped `before[f]`), and also
 `after[f]` when it doesn't carry `f`. Non-`via` survivors are never rebased.
 
+## The reconcile review
+
+#708 (T10) adds the connect-time review: the tracker under review (the one
+just connected, or the mirror switched back on; "other" in the code) against
+the current primary. The diff engine is pure,
+`src/main/lib/tracker-reconcile-diff.ts`; the service is
+`src/main/services/trackers/reconcile.ts`; the sheet is
+`components/trackers/ReconcileSheet.vue`.
+
+- **The read phase.** `tracker:reconcile-start` re-reads the reviewed list into
+  its cache (`refreshRates` with `keepQueued`) at the AniList limiter's
+  `reconcile` class. When one side is AniList, the other side's titles that the
+  list read didn't seed are looked up in the id map (`idMal_in`, chunks of 50,
+  also at `reconcile`); the list read and each chunk count toward the read
+  progress. Only a successful lookup that omits a title makes it "can't be
+  matched". A failed lookup (any class) leaves its titles "pending lookup" with
+  the error; the next start looks them up again.
+- **The diff** runs on the two projections (`TrackerFanOut.projection`: each
+  cache with its live queue laid over it, the last live read included, #752),
+  so a winner already queued no longer differs. The categories are differs
+  (with the differing fields), only on the primary, only on the other, can't
+  be matched (a title the AniList side can't hold, or an AniList entry whose
+  media has no `idMal`: the list read reports those through `onUnkeyed`), and
+  pending lookup. "Is this a difference?" is #705's `rateDiff`
+  (`trackers/rate-diff.ts`): score rounding under the AniList user's
+  `scoreFormat` and a score at that scale's step are no difference, in both
+  directions. Rewatch counts are compared as-is: the adapters already deliver
+  them in the app's count-at-start semantics, so the diff applies no shift.
+- **Writing winners.** Each goes through `applyChange(malId, change, { target,
+  cause: 'reconcile' })`: "primary wins" and "add to ‹other›" target the
+  reviewed tracker, "‹other› wins" and "add to ‹primary›" the primary. The
+  entry is field-scoped (`fields` = the decided fields, every field for an
+  add) and carries `via: 'reconcile'`, never `origin`. So it takes the drain's
+  field-scoped drift policy, never fans out again, stays its own work item,
+  survives `discardQueue`, stamps no rate clock and raises no cleanup prompt.
+- **The enqueue-time recompute.** Main holds the decisions and queues them in
+  pages of 25 per target; a target's next page is queued only once the
+  previous one settled. When a page is queued, both projections are read
+  again: a decided field whose winner value no longer equals the value
+  decided on, or whose loser value no longer equals the one shown (a
+  `differs` decision carries `loser`), is dropped and its row returns to
+  undecided (shown again with the fresh values), so a newer edit on either
+  side, a mirror-off edit on the primary included, is never rolled back; a
+  decided field whose pair no longer differs is dropped, and the decision's
+  other fields are still written. An add (and a remove) is all or nothing:
+  if the target now has an entry, or the winner's entry changed, the row
+  returns to undecided.
+- **Priority.** The drain sends a `via: 'reconcile'` item's `getEntry` and
+  `upsertEntry` with `{ priority: 'reconcile' }` (`TrackerCallOptions`); AniList
+  maps it to its limiter class, so a live user request goes first, and a user
+  edit queued behind a page waits for that page only. Shikimori and MAL have
+  no classes and ignore it (MAL keeps its conservative spacing).
+- **Progress and the ETA.** `tracker:reconcile-progress` reports the read phase
+  and each target's apply phase ("N of M sent"). Only a target whose limiter
+  exposes a rate gets an ETA: AniList's remaining items × 2 requests ÷ its
+  current limit. Shikimori and MAL targets report `etaMs: null`.
+- **Failure isolation.** A target's paused drain (rate limit, session expired,
+  "Needs setup", offline) pauses only that target's pages; the review state
+  names the reason per target, and the other target's winners still drain.
+  A reconcile item the drain drops (an `item`-class error, or 24 h of 5xx)
+  counts as not sent (the target's `failed`, "N of M sent · K not sent"),
+  never as sent; its row returns with the error, and the target's list is
+  re-read once that page settles so the diff shows what the server kept. If
+  that re-read fails, the row is still shown, rebuilt from what the sheet
+  showed, and the next page or start re-reads the list again. A re-read that
+  finds the pair equal (the server holds the winner's value after all) ends
+  the row, and it counts as sent. A new decision for the row retries it.
+- **Remove** is a direct `deleteEntry` on the reviewed tracker, at the
+  `reconcile` class, made only while online and never on Shikimori or into a
+  queue. A 404 is success (both providers say so), and success drops the
+  cached row (`removeCachedRate`), so a re-run doesn't list it again. A failed
+  remove counts as not sent and stays on its row with the error, to retry.
+- **Adds.** The drain's create has no cached row to patch, so the target's
+  list is re-read after its last page; until then a settled add stays out.
+- **Resumable, with nothing stored.** The review lives in main for the session,
+  per reviewed tracker; a primary change, or a logout or switch on either
+  side, ends it. Across a restart the queues carry what was applied, and a
+  re-run recomputes the rest. Skips are never sent, so skipped rows come back
+  on every re-run; the sheet says so.
+- **When it is offered.** On a sign-in's successful auth result with 2 or more
+  trackers connected once that account is in (the store reads the accounts
+  afresh for the count, and a reconnect of the same account opens nothing),
+  never on `tracker:accounts-changed` alone; on the mirror-on offer (the store
+  sets `openReconcile`); and from "Review differences" on each non-primary
+  card. A single-tracker user sees none of it.
+- **The second-tracker flag** still gates a packaged build: its one-line flip
+  in `trackers/flags.ts` waits for #716 (T13d), the last of the slices that
+  must land first (§ The second-tracker flag).
+
 ## The IPC surface
 
 #694 (T3a) adds the tracker-generic rate, sync-status and queue channels
@@ -471,12 +592,58 @@ is a shared function in `src/main/services/trackers/rates.ts`
   tracker takes the § 3a copy). It replies with the values written or queued.
   `mark-episode-watched` goes to the primary and resolves `null`, calling no
   provider, when no tracker is connected.
-- **`get-rate`'s per-title fields.** The result is `{ values, stale, mediaId? }`,
-  with `values` null when a connected tracker has no row for the title.
-  `mediaId` is the tracker's own media id where it isn't the MAL id (T7 fills
-  it for AniList). T8b (#705) adds `queued`, `unmapped` and `differs`. A
-  queued-only change emits `tracker:offline-queue-changed` and no
-  `tracker:rate-updated`, so the renderer refetches the result on both events.
+- **`get-rate`'s per-title fields.** The result is `{ values, stale, mediaId?,
+  queued, unmapped, differs }`, with `values` null when a connected tracker has
+  no row for the title. `mediaId` is the tracker's own media id where it isn't
+  the MAL id (T7 fills it for AniList). T8b (#705) adds the other three,
+  computed in main from its own state (`titleSignals` in `rates.ts`):
+  `queued` when that tracker's live queue holds an entry for the title,
+  `unmapped` when the provider's `hasTitle` is false (AniList's fresh negative
+  id-map entry; a cold map is mappable), and `differs`, which applies [the
+  difference rule](#the-difference-rule) to that tracker's projection and the
+  primary's (`[]` for the primary, for an unmapped title and when the primary
+  has no row, cached or queued). A queued-only change emits
+  `tracker:offline-queue-changed` and no `tracker:rate-updated`, so the
+  renderer refetches the result on both events.
+- **A live read lands in the cache** (#752), before the signals are computed,
+  so the panel (the live read), the chips' `differs` and the copy (the
+  projection) read one snapshot. `readRate` takes `cachedRate(malId)` before
+  the `fetchEntry` await. After it, it calls `patchCachedRateFromRead` with
+  the account the read started for, and only when the read is live, the entry
+  and a cached row both exist, the row still equals that snapshot (same
+  `remoteId` and four values), the live queue (read after the await) has no
+  entry for the title, and the values differ. So a stale or failed read, a
+  queued title, a title with no row, a row another write moved while the read
+  was in flight, and an equal read never patch; the last is what ends the
+  `rate-updated` → held refetch → `get-rate` chain. A stand-down heals for a
+  held title: every write that can move the row broadcasts `rate-updated`
+  (`patchCachedRate`, the read-patch) or `rates-refreshed` (`refreshRates`),
+  and the store refetches the held title on either, so the next read starts
+  from the new row. The one unbroadcast cache write, `getRates`'
+  `fetchAndCacheRates`, runs only into an empty cache, where there is no row
+  to protect. A presence mismatch against the post-await cache kicks
+  `refreshInBackground` once per `${tracker}:${user}:${malId}` per session: a
+  live entry with no row (a site-side add, or an in-app first add whose
+  enqueue and settle had no row to patch), or a null entry over a row (a
+  site-side removal). The key is never cleared, and an account switch during
+  the read kicks nothing. The patch queues nothing, stamps no rate clock and
+  mirrors nothing. It runs for every user, single-tracker ones included,
+  through both `tracker:get-rate` and the `shikimori:get-rate` alias. The
+  write-back is best-effort: a throw in it is logged, and `get-rate` still
+  answers with the live read.
+- **"Copy from primary"** (#705, `tracker:copy-from-primary`,
+  `copyFromPrimary` in `rates.ts`) reads the primary's projection, gates on
+  the same `differs`, and only when it is non-empty calls `applyChange(malId,
+  { kind: 'set', values }, { target, cause: 'user' })`, which takes the
+  non-primary branch above (`via: 'copy'`, field-scoped, queued, no fan-out,
+  no prompt). It refuses the primary, a tracker that isn't connected, a title
+  `hasTitle` rejects and a primary with no row, and resolves the target's
+  projection. The renderer never assembles the values, so a copy can't send
+  what it saw before a queued edit landed. On drift the copy is field-scoped
+  like any mirror entry: a mirror the user changed on its own site keeps that
+  value, the settle pulls it into the cache, and the chip shows the
+  difference again. That is intended; never switch the copy to
+  `resolvedFields`.
 - **The `shikimori:*` aliases** (get-rate, update-rate, mark-episode-watched,
   get-anime-rates, the queue length, the sync status, trigger-sync and the two
   parked-queue channels) call the same functions with `'shikimori'` and reply
@@ -630,8 +797,9 @@ pending-verifier key exists.
 - **User-scoped state** (`USER_SCOPED_STATE`): Shikimori's `shikimoriUserRates`,
   `shikimoriAnimeDetails`, `shikimoriProfile`, `shikimoriFriends`,
   `shikimoriRecommendations`; AniList's `anilistUserRates`,
-  `anilistAnimeDetails`; MAL's `myanimelistUserRates`,
-  `myanimelistAnimeDetails`. T11b, T11d and T12 add theirs.
+  `anilistAnimeDetails`, `anilistFriends` (#712), `anilistRecommendations`
+  (#711); MAL's `myanimelistUserRates`, `myanimelistAnimeDetails`,
+  `myanimelistRecommendations` (#711).
 - **What survives a logout:** `anilistIdMap`, the rate clocks in
   `syncMeta.rates`, the parked queues, and MAL's client config and secret
   (they describe the user's MAL app registration, not the session).
@@ -649,6 +817,40 @@ vault.
 `tracker:set-client-config` are the only reader and writer of
 `myanimelistClientConfig` and `myanimelistClientSecret` for the renderer
 (`setClientConfig`, [Storage](./storage.md)). The secret is never returned.
+
+### The second-tracker flag
+
+#701 (T5b) gates connecting a second tracker until the flag is removed. #708
+(T10) ships the review that removal needs; the one-line flip waits for #716
+(T13d). `secondTrackerEnabled(isPackaged)` (`src/main/trackers/flags.ts`) is
+true unpackaged and false packaged. `index.ts` computes it once and passes the
+one value through `AppDeps.secondTrackerEnabled` and the lifecycle's deps, so a
+test flips it by building deps. It is separate from the AniList and MyAnimeList
+cards' flag (`newTrackerCardsEnabled`, #703), which lifts earlier; the card
+flag must not lift before this one is in.
+
+- **The rule.** While the flag is off, a sign-in for tracker X is refused when
+  another tracker Y ≠ X has a user (an expired session counts). A reconnect of
+  the same tracker isn't a second tracker, so Shikimori's "Sign in again"
+  keeps working. One function, `assertMayConnect`, applies it everywhere; the
+  reason is "Connecting a second tracker isn't available yet".
+- **At begin.** `tracker:begin-auth` and `shikimori:get-auth-url` reject before
+  any attempt starts: no browser opens and no port is bound.
+- **At commit.** An attempt stays open after its `BEGIN` resolves, so a later
+  paste or loopback callback could otherwise commit a second tracker (begin
+  AniList; connect Shikimori; paste the AniList token). `completeLogin` checks
+  again at the head of its synchronous block, after the user read and, for
+  AniList and MAL, after `vault.encrypt` resolves, so a Shikimori commit that
+  landed during the encrypt is seen. The check runs after the stale-attempt
+  check and before the park, the credential commit and #696's second-connect
+  primary write, so a refused login writes nothing: no credentials, no user,
+  no `<provider>SessionExpired`, no park, no `trackerPrimary`. It rejects with
+  `SecondTrackerRefusedError`; the attempt ends in `error` with `kind: 'auth'`,
+  and `shikimori:exchange-code` rejects with the same message.
+- **The renderer.** The accounts state carries the flag as
+  `secondTrackerEnabled`. A card for a tracker that isn't connected hides its
+  Connect action, and says why, while another tracker is connected and the
+  flag is off (the Shikimori card too, for an AniList-only user).
 
 ## Primary, mirrors and feature sources
 
@@ -767,7 +969,7 @@ the renderer so the two can't disagree:
   | *(no feature key)* | `getFriends` | ✅ | ✅ | ❌ |
 
   The `getFriends` row isn't a `FeatureKey`: the sidebar's Friends gate (T9)
-  and the friends fan-out (T12) read it, and the resolver never does. A
+  and the friends fan-out (T12, § Friends) read it, and the resolver never does. A
   provider's `TrackerCapabilities` says which members it implements today; it
   never claims one the matrix lacks (the matrix test checks every real
   provider).
@@ -779,6 +981,21 @@ the renderer so the two can't disagree:
 - **With no tracker connected every feature is null.** A caller with an
   account-less path (Shikimori's public franchise endpoint for chronology)
   falls back to it, not to "hide the feature".
+
+**The `calendar` source** (#709): `CalendarView` gates on
+`featureSource('calendar')` and reads `tracker:get-calendar`, which routes on
+`storedFeatureSource(store, 'calendar')` at call time: Shikimori's handler
+body, or AniList's calendar ([The calendar](#the-calendar-709)). MyAnimeList
+has no schedule, so a MyAnimeList-only account gets the empty shape and the
+view's not-available state.
+
+**The `chronology` source** (#710): the detail page's Chronology panel reads
+`tracker:get-related`, which routes on `storedFeatureSource(store,
+'chronology')` at call time ([The chronology](#the-chronology-710)).
+`shikimori` and `null` (no tracker) run Shikimori's public franchise read,
+`anilist` the AniList walk (or Shikimori's franchise for a title AniList
+doesn't map) and `mal` the MAL walk, which the panel loads on its first
+expand.
 
 **The `airing` source and auto-download.** The auto-downloader's one `airing`
 dep is `createAiringDep({ store, providers })`: `source()` (the resolved
@@ -823,11 +1040,16 @@ Shikimori's words (`anons` / `ongoing` / `released`, null when unknown),
 `episodes`, `episodesAired` and `kind`. `trackerId` defaults to the `details`
 source; for Shikimori it is null, since Shikimori's details stay on
 `shikimori:get-anime-details`. A miss kicks that instance's `prefetchDetails`
-(except offline), and the write arrives as `tracker:details-updated`. The
+(except offline), and the write arrives as `tracker:details-updated`. So does
+a stale hit (#744): the handler answers the cached entry and, when the
+instance's `detailsStale(malId)` is true, kicks the same `requestDetails`. The
 generic sync service carries both halves:
 
-- `cachedDetails(malId)` (the provider's member) and `requestDetails(malId)`
-  behind the handler;
+- `cachedDetails(malId)` (the provider's member), `detailsStale(malId)` (the
+  provider's optional member, `false` when absent: AniList has none, since its
+  prefetch walk refetches past `DETAILS_STALE_MS` on its own) and
+  `requestDetails(malId)` behind the handler. `DETAILS_STALE_MS` (7 days) is
+  one window both providers import from `src/main/trackers/details-freshness.ts`;
 - `broadcastDetails(malId, details)`: the `{ trackerId, malId, details }`
   broadcast on `detailsUpdatedChannel`, which a provider's details writer
   calls after its `store.set`. AniList's provider takes it as
@@ -844,7 +1066,7 @@ generic sync service carries both halves:
 
 **`tracker:accounts-changed`** carries the same `TrackerAccountsState` as
 `tracker:list-accounts`, built by the same `accountsState()`, so a field added
-to the builder (#701's `secondTrackerEnabled`, #702 and #703's
+to the builder (#701's `secondTrackerEnabled` and `primaryCapable`, #702 and #703's
 `newTrackerCardsEnabled`) reaches both. Every emit goes through one seam,
 `trackerLifecycle.notifyAccountsChanged()`; `index.ts` passes the lifecycle
 `broadcast` and the channel. It fires once after:
@@ -866,6 +1088,169 @@ changes. #703 (T7) passes `notifyAccountsChanged()` as AniList's instance's
 `onNeedsSetupChanged` (AniList never produces `config` either, so it stays
 quiet) and calls it from its expiry handling; #702 (T6) does the same for MAL.
 
+### The chronology (#710)
+
+`tracker:get-related(malId)` returns the panel's `ShikiRelatedEntry[]`
+(unchanged, so `ChronologyPanel.vue` is too) from the resolved `chronology`
+source:
+
+| Source | Branch |
+|---|---|
+| `shikimori` | `shikimori:get-related`'s body (`services/shikimori-sync/chronology.ts`): the public franchise read, Shikimori's kind rule |
+| `anilist` | The AniList walk (`trackers/anilist/related.ts`); a title the id map answers with no AniList id falls back to the Shikimori branch |
+| `mal` | The MAL walk (`trackers/mal/related.ts`), from its 1-hour memory cache |
+| `null` | The Shikimori branch, token-less, as for a logged-out user before #710 |
+
+A failed read throws, at level 0 or mid-walk: there is no partial graph and
+nothing is cached. An id-map lookup that fails throws too; only an answer that
+omits the MAL id is "unmapped".
+
+**One shared step.** Each branch builds a `ChronologyGraph` (`{ current, nodes,
+edges }`, in `trackers/chronology.ts`) and `buildChronology(graph, deps)` does
+the rest, reading no store:
+
+- the BFS from `current` over `CANONICAL_RELATIONS` edges (a named export,
+  which T11d imports): `sequel`, `prequel`, `side_story`, `parent_story`,
+  `alternative_version`, `summary`, `full_story`, `spin_off`,
+  `alternative_setting`;
+- then nodes with `malId: null` are dropped (walked through, never returned),
+  then nodes sharing a MAL id are deduped: the current node, else the one
+  `isOnList` marks, else the lowest key (#703's rule);
+- `isCurrent` and the `relation` labels (from edges out of `current`) compare
+  node `key`s, AniList's media ids for AniList; `shikiAnime.id` is the MAL id;
+- the date sort (null last), `EXCLUDED_KINDS` (`pv`, `cm`, `music`, never the
+  current title), the smotret join and the status join.
+
+The deps: `kindOf` (Shikimori's details cache, then its rate cache, then
+smotret's type, then the node's localized kind, for the Shikimori branch; the
+adapter's kind, then smotret's type, then null, `adapterKindOf`, for AniList
+and MAL, so a connected Shikimori never overrides them), `statusByMalId`, and
+`isOnList` (AniList: a media id in `anilistUserRates`). `tracker:get-related`
+builds `statusByMalId` from the **primary's** normalized entries
+(`trackerRates.primaryEntries()`, canonical statuses), empty with no primary;
+`shikimori:get-related` keeps `shikimoriUserRates`' map. For a Shikimori-only
+user the two are the same.
+
+**`date` is unix seconds for every source**, in UTC: a partial date is the 1st
+of its period (AniList's `startDate` with a null month or day, MAL's
+`start_date` as `YYYY` or `YYYY-MM`), and no year is null.
+
+**AniList.** Level 0 is `resolveRef(malId)` (the id map with #703's
+duplicate-`idMal` rule); every level after it walks AniList media ids. Each
+level is one `getRelatedBatch` request (`Page.media(id_in)`, chunked by 50,
+ANIME edges only, token-less) at the `interactive` class, so a status change
+queued during a walk waits behind at most one walk request. Only canonical
+edges are walked, and the graph stops at 40 nodes (`ANILIST_WALK_CAP`). Nodes
+with no `idMal` stay in the graph, so a special without one between two
+seasons doesn't cut the second season off. `ANILIST_RELATION_MAP` (a named
+export) maps all 14 `MediaRelation` values, as a live introspection listed them
+on 2026-11-28 (`test/fixtures/anilist/media-relation-enum.json` holds the same
+list, and the exhaustiveness test fails on a value with no row):
+
+| `MediaRelation` | Canonical | Walked |
+|---|---|---|
+| `SEQUEL` / `PREQUEL` | `sequel` / `prequel` | yes |
+| `SIDE_STORY` / `PARENT` | `side_story` / `parent_story` | yes |
+| `ALTERNATIVE` | `alternative_version` | yes |
+| `SUMMARY` / `SPIN_OFF` | `summary` / `spin_off` | yes |
+| `COMPILATION` | `summary` (`A → B: COMPILATION`: B compiles A) | yes |
+| `CONTAINS` | `full_story` (the inverse) | yes |
+| `SAME_UNIVERSE` | `alternative_setting` | yes |
+| `CHARACTER` / `OTHER` / `ADAPTATION` / `SOURCE` | the same, lowercased | no |
+
+`format` is the kind, lowercased (`TV_SHORT` is `tv`, `MUSIC` is `music`, which
+`EXCLUDED_KINDS` drops); the title is English, else romaji; `url` is `siteUrl`
+and `imageUrl` `coverImage.large`. AniList walks aren't cached.
+
+**MyAnimeList.** One `getRelated` read (`GET /anime/{id}?fields=title,
+main_picture,media_type,start_date,related_anime&nsfw=true`) per node, each
+awaited before the next is queued on the client's limiter (≥ 1 s apart), so a
+MAL write waits behind at most one walk request. `relation_type` maps
+one-to-one; `character` and `other` aren't walked. At most 15 nodes are
+fetched (`MAL_WALK_CAP`). A node seen only inside a `related_anime` list
+carries its id, title and picture: smotret's type and year stand in for its
+kind and year, and its null date sorts it last. `media_type` `unknown` counts
+as missing. The walked graph, before the status join, is kept in memory per
+requested MAL id for an hour (`MAL_RELATED_TTL_MS`), never persisted.
+
+**The renderer** (`use-chronology.ts`): `loadRelated` waits for the store's
+`accountsLoaded`, then reads `featureSource('chronology')` once. A `mal`
+source sets `relatedDeferred` instead of fetching, so the panel renders
+collapsed with no count; its first expand (once per mount) fetches, and
+`relatedDeferred` clears when that settles, so an empty or failed walk hides
+the panel as a failed read does. Every other source fetches on open.
+
+### For You (#711)
+
+`tracker:get-recommendations({ force? })` serves the resolved `forYou`
+source's feed (`src/main/trackers/recommendations.ts`). Shikimori's branch is
+`shikimori:get-recommendations`' own body, which the Shikimori router hands
+in (`setShikimoriReader`), so it ignores `force` and keeps its build, cache,
+rated set and read-time filter (Shikimori's
+[Recommendations](shikimori.md#recommendations-for-you-193)). AniList and
+MyAnimeList share one builder over a per-provider source
+(`trackers/anilist/recommendations.ts`, `trackers/mal/recommendations.ts`)
+and the pure scorer in `recommendations.ts`:
+
+- **Seeds and taste** come from the source tracker's own rate cache: the top 8
+  titles with a score and a `completed` / `watching` / `rewatching` status
+  (AniList's `REPEATING` and MAL's rewatch read as `rewatching`; scores are
+  T0's 0–10, so an AniList `POINT_100` 85 is a 9). Genres come from that
+  tracker's own details cache only, English for both, never mixed with
+  Shikimori's Russian ones. A cold `anilistAnimeDetails` gives an empty genre
+  profile until the prefetch fills it.
+- **"Already rated" is the union**: every MAL id on any connected tracker's
+  list, at build time (in the exclusion set, since `rankRecommendations` only
+  checks the source's own) and in the read-time re-filter. A title on the
+  Shikimori list never shows in an AniList-sourced feed, mirroring on or off.
+- **Franchise exclusion** uses each seed's direct edges, from the same
+  request: an edge excludes its node when its canonical relation is in
+  `CANONICAL_RELATIONS` (`sequel`, `prequel`, `side_story`, `parent_story`,
+  `alternative_version`, `summary`, `full_story`, `spin_off`,
+  `alternative_setting`; AniList's through `ANILIST_RELATION_MAP`, so
+  `COMPILATION` and `CONTAINS` exclude), and `character`, `other`,
+  `adaptation` and `source` don't. AniList candidates and airing titles carry
+  their own edges too: one whose `PREQUEL` or `PARENT` points at a rated title
+  (the union) is dropped, which catches an airing S3 of a rated S2 that isn't
+  a seed. A manga edge never counts (its MAL id is another id space).
+- **AniList** reads the seed batch and the airing pool
+  ([Capabilities](#capabilities)), at `interactive` for a build the view
+  waits on and at `prefetch` for a cache-hit rebuild; candidates arrive with
+  genres and `averageScore / 10`, so nothing is enriched, and nothing is
+  written to `anilistAnimeDetails` (ToU).
+- **MyAnimeList** reads each seed's `recommendations,related_anime` one request
+  at a time, so a write queued meanwhile waits behind at most one. The nodes
+  carry no genres or `mean`: a fresh `myanimelistAnimeDetails` entry fills a
+  candidate in with no request, and the top 25 seeded candidates still
+  lacking genres go through `getDetails` (cached, so a rebuild is mostly
+  hits; a stale entry is read again). The airing pool is the airing ranking
+  with genres and `mean`, so it is never enriched. Its nodes carry no
+  relations, so **an airing sequel of a rated title that isn't a seed can
+  reach MAL's row**: closing that would cost a details read per candidate.
+- **Rank, split and resolve** as Shikimori's: the 10-title airing row, the
+  40-title feed, `lookupByMalIds`, `RecommendationEntry`; a candidate with no
+  MAL id is dropped. The airing pool failing degrades to the seeded pool.
+- **The read path**: a cache hit is re-filtered and served; a cache the filter
+  emptied, an empty one, or `force: true` builds synchronously. On a hit
+  AniList rebuilds in the background and broadcasts
+  `tracker:recommendations-refreshed`; **MyAnimeList never rebuilds on a
+  hit**, since its limiter has no priority classes and a build (about 9 s
+  warm, up to ~35 s cold) would queue ahead of the next mark-watched. Refresh
+  passes `force`. One build per tracker and session generation at a time;
+  concurrent reads share it, and a read after a logout and re-login starts
+  its own rather than join the old account's.
+  A build that fails (MyAnimeList's fails when every seed read failed, e.g.
+  offline, rather than store an empty feed) answers the re-filtered cache and
+  leaves it stored.
+- **The session generation** (`lifecycle.generation`) is read when a build
+  starts and again before its write: a logout or a switch meanwhile drops the
+  result (no write, no broadcast, the caller gets `null`).
+- **Invalidation**: a write into the tracker's rate cache (`onRateUpdated`)
+  clears its feed. A list refresh (`onRatesRefreshed`) clears it only when the
+  list's `(malId, status, score)` set moved since it was last seen (at the
+  last build, write or refresh, or at startup), so an unchanged refresh keeps
+  a MAL feed. Logout and switch reset it (`USER_SCOPED_STATE`).
+
 ## The renderer store
 
 #697 (T4a) adds `useTrackersStore` (`src/renderer/src/stores/trackers.ts`),
@@ -883,10 +1268,11 @@ has the details).
   its user, so it stays connected and in `aggregateSyncState`. A changed
   `user.id` on a tracker that stays connected (an account switch) is a drop
   followed by a reload.
-- **The queued overlay.** `rateFor(id, malId)` and `primaryRates` read the
-  tracker's cache with its last queued `after` laid over it, as `projectRate`
-  does in main. A title only in the queue reaches `rateFor` but isn't a row of
-  `primaryRates`, since it has no `anime` block.
+- **The queued overlay.** `rateFor(id, malId)`, `ratesFor(id)` (any connected
+  tracker's rows: the list page, #707) and `primaryRates` (`ratesFor(primary)`)
+  read the tracker's cache with its last queued `after` laid over it, as
+  `projectRate` does in main. A title only in the queue reaches `rateFor` but
+  isn't a row of `ratesFor` / `primaryRates`, since it has no `anime` block.
 - **Loads.** `refreshRates(trackerId)` asks for the whole list (no `status`),
   applies the snapshot itself (a cold cache answers without broadcasting) and
   reuses a pending load. A drop moves the tracker's epoch, so a reply sent
@@ -901,7 +1287,28 @@ has the details).
   is the account half of the detail page's Auto-download gate: the `airing`
   source resolves (so that tracker has a user). `detailsFor(trackerId, malId)`
   reads `detailsByTracker`, which the eager `tracker:details-updated`
-  subscriber upserts per tracker.
+  subscriber upserts per tracker. `defaultFeatureSource(feature)` is the same
+  call with that feature's override left out, the "Default (‹tracker›)" label
+  of Settings → Trackers (#701).
+- **Friends (#712).** `refreshFriends()` reads `tracker:get-friends` into
+  `friendsByTracker` and `friendsSources`; `friends` is the cards merged in
+  `TRACKER_ORDER`. The eager `tracker:friends-refreshed` subscriber replaces
+  only that event's source, and a reply that a refresh overtook keeps the
+  refreshed source's cards. A dropped tracker's cards go with it.
+- **The multi-account controls (#701)** read `multiAccount`,
+  `secondTrackerEnabled`, `primaryCapable` and `mirrorOn(id)`, and call
+  `setPrimary`, `setMirror` and `setFeatureSource`, which go through #696's
+  setters and leave the state to the broadcast. `openReconcile` is the
+  store's `openReconcileSheet` (#708).
+- **The reconcile review (#708)**: `reconcileOpenFor` (the sheet's tracker),
+  `reconcileStates` (main's held review per tracker), `reconcilePicks` (the
+  sheet's picks, skips included, kept for the session so Close resumes),
+  `reconcileReadProgress`, and `openReconcileSheet`, `applyReconcile`,
+  `cancelReconcile` and `reviewAfterConnect`. One eager
+  `tracker:reconcile-progress` subscriber keeps the read counts and refetches
+  a held review's rows. `TrackerAccountCard`'s sign-in calls
+  `reviewAfterConnect` with the auth result; `tracker:accounts-changed` never
+  opens the sheet.
 - **`accountsLoaded`** (#704) goes true in the same step that applies the
   first accounts payload (the init read, or a broadcast that beat it), or when
   that read fails, and never goes back. The detail page gates its rate panel
@@ -917,10 +1324,26 @@ queue length, `sessionExpired` and sync state from the primary's entry. Its
 for the primary's rate. A response is applied, and clears `loading`, only while
 its tracker and MAL id are still current, so a late reply from the old primary
 after a switch is dropped. `tracker:get-rate` answers the remote or cached row
-without the queue on top, so the panel lays the primary's queued `after` over
+without the queue on top (a remote row that differs from the cache also lands
+in the cache, #752), so the panel lays the primary's queued `after` over
 the reply, as `projectRate` does: a switch or a mount with a change still queued
 shows that change, and a Save can't write the remote value back over it. The
 AniList "Open ↗" link needs the result's `mediaId` and is hidden without it.
+
+**The mirror chips** (#705, `TrackerMirrorChips.vue`) sit under the panel's
+header with two or more trackers connected (`multiAccount`), one per
+connected tracker that isn't the primary, in tracker order; with one tracker
+the component isn't mounted, so it holds no title and reads nothing. Each
+chip holds the title (`holdTitle`) and shows the badge, then `status ·
+eps/total · score` from `rateFor` (the total is the entry's `anime.episodes`,
+else the page's; online, its held `get-rate` read has already landed in that
+cache, #752), then its state: queued, stale, "Session expired" or "Needs
+setup" (from `syncStatusFor`, each a link to that tracker's Settings →
+Trackers card), and "mirroring off" when its toggle is off. `unmapped`
+replaces the values with "Not on ‹tracker›" and offers no copy. A non-empty
+`differs` gives the chip a warning accent and a "Copy from primary" button,
+disabled while the copy runs; the chip computes no difference itself, so a
+pending mirror write that already matches shows only the queued icon.
 
 **The sidebar, the player and Watch Together** (#699). The sidebar's footer
 chip shows when `anyAccount`, with the primary account's nickname and avatar,
@@ -955,8 +1378,8 @@ keeps the Anime 365 token) into a Trackers tab right after it
 #703 (T7) adds the AniList card (`AniListConnectForm.vue`) and #702 (T6) the
 MyAnimeList card ([below](#the-mal-card)), in that order under Shikimori's,
 both shown only while the accounts state's `newTrackerCardsEnabled` is true,
-so a Shikimori-only user of a packaged build sees the one card. T5b adds the
-multi-account controls.
+so a Shikimori-only user of a packaged build sees the one card. #701 (T5b)
+adds the multi-account controls below.
 
 - **States** come from `useTrackersStore` for the card's tracker: the
   account's `user` (Connected, or not connected), and from its
@@ -983,6 +1406,56 @@ multi-account controls.
   (`usePrimaryTrackerLabel`, Shikimori's while there is none). Main's
   `SESSION_EXPIRED_MESSAGE` and `NOT_CONNECTED_MESSAGE` point at
   Settings → Trackers.
+
+### Multi-account controls
+
+#701 (T5b) adds the controls for two or more connected accounts (an expired
+one counts, as `anyAccount` does). With one account or none the tab is
+exactly T5a's. None of them uses `autoSave`, since `set-setting` refuses
+these keys: each calls a `useTrackersStore` action (`setPrimary`,
+`setMirror`, `setFeatureSource`) that calls #696's setter, the store follows
+the `tracker:accounts-changed` it emits, and the "Saved" toast flashes when
+the setter resolves.
+
+- **The primary.** Each connected card shows a "Primary tracker" radio and the
+  primary a "Primary" badge. The radio is offered only for a tracker in the
+  accounts state's `primaryCapable`: the trackers whose primary writer the
+  fan-out has registered (`TrackerFanOut.hasPrimaryWriter`). `applyChange`
+  throws for a primary with no writer, so a tracker without one is never
+  offered. Today all three register one (Shikimori's router, `index.ts` for
+  AniList, `createMalTracker` for MAL).
+- **Disconnecting the primary.** When the logout resolves with
+  `needsPrimaryChoice`, `TrackersTab` opens `TrackerPrimaryDialog` ("Which
+  tracker becomes primary?") over the remaining trackers that can be primary,
+  with the interim primary main already wrote (the first of them in
+  `TrackerId` order) pre-selected. It has no Cancel: closing it, or Confirm on
+  the interim, keeps that tracker and calls nothing; Confirm on another calls
+  `tracker:set-primary`. A rejected logout, or one that left fewer than two
+  candidates, opens nothing. A non-empty queue still asks through
+  `TrackerPendingDialog` first.
+- **The mirror toggle**, on every connected card but the primary's: "Mirror
+  changes to this tracker", on unless `trackerMirror` says false. Switching it
+  off asks for the count (`tracker:set-mirror(id, false)`) and opens
+  `TrackerPendingDialog`'s `mirror-off` mode, even at 0: "Stop mirroring to
+  ‹tracker›?", naming the changes mirrored from the primary, with Cancel and
+  Stop mirroring. Cancel calls nothing more. Stop mirroring sends
+  `{ confirm: true }`; main writes the flag off, then discards the mirror
+  queue under the tracker's lock. The card then reports the result's
+  `discarded` ("4 changes discarded", nothing at 0), never the dialog's count.
+- **Switching it back on** returns `offerReconcile`. The card shows "Review
+  differences with ‹primary›?" (Review, Not now) only while the store's
+  `openReconcile` is set, which #708 (T10) does; Review opens the sheet for
+  that tracker.
+- **Review differences** (#708): each non-primary card re-runs the review for
+  its tracker. With one account it isn't there.
+- **Feature sources**, a group below the cards: one row per feature key
+  (Calendar, Chronology, For You, Details, Auto-download episode counts for
+  `airing`), listing the connected trackers `isCapable` allows. One is plain
+  text and none hides the row. Otherwise a select: "Default (‹tracker›)" first,
+  which clears the override, labelled from the store's `defaultFeatureSource`
+  (`resolveFeatureSource` with that feature's override left out), then each
+  tracker. An override naming a disconnected tracker stays stored; the select
+  shows Default.
 
 ## Boot, the online edge and Prepare
 
@@ -1199,9 +1672,10 @@ POINT_100 85 (app 9) is never part of `changedFields` and is never rewritten
 by an episode bump. **On a lossy scale** (`POINT_5`, `POINT_3`) a written
 `scoreRaw: 70` is stored at the scale's step (80, 85) and reads back as a
 different app score (8, 9). The cache adopts what the server returns, so the
-app's 7 becomes the read-back value and a second drain sends nothing. T10 must
-treat that read-back as no diff. The cache codec keeps a stored raw while it
-still reads as the app score, else stores the app score on the format's step.
+app's 7 becomes the read-back value and a second drain sends nothing. T10's
+review treats that read-back as no diff. The cache codec keeps a stored raw
+while it still reads as the app score, else stores the app score on the
+format's step.
 
 ### The primary branch
 
@@ -1252,19 +1726,114 @@ a title not on AniList throws; a mark-watched for one is null.
 - **`getRelated(ref)`** returns `Media.relations` edges with MANGA dropped,
   raw-typed; **`getRelatedBatch(anilistIds, { priority })`** (T11c's walk) the
   same per media, matched on `id`, a node with no `idMal` kept.
-- **`getRecommendations(seedMalIds)`**: `Media.recommendations` per mapped
-  seed, adult ones filtered by `displayAdultContent`.
-- **`getFriendsRates(session, malId)`**: `Page.mediaList(mediaId,
-  isFollowing: true)` with the AniList id. **`getFriendsActivity(session)`**:
-  `Page.activities(isFollowing: true, type_in: [ANIME_LIST])`, adult media
-  filtered. `getFriends` (`Page.following`) is T12's.
+- **`getRecommendations(seedMalIds, { priority })`** (#711): one
+  `Page.media(id_in)` request on the seeds' AniList media ids from positive
+  `anilistIdMap` entries only (a seed with none is skipped and logged; never
+  a lookup, a MAL id or the list-entry id), each seed's own `relations` and
+  `recommendations(sort: RATING_DESC, perPage: 10)`. Deleted media
+  (`mediaRecommendation: null`), non-anime and, unless `displayAdultContent`,
+  adult nodes are left out. **`getAiringPool({ priority })`**: `Page.media(type:
+  ANIME, status: RELEASING, sort: POPULARITY_DESC)`, 30, adult titles
+  filtered. Both select genres, `averageScore` and the candidate's own edges
+  inline. [For You](#for-you-711) consumes them.
+- **The friends reads (#712)**, all session-first, at `interactive`, and each
+  checking `errors` on a 200:
+  - **`getFriends(session)`**: `Page.following(userId)`, paged on
+    `pageInfo.hasNextPage` up to **4 pages of 50 (200 users)**; a fifth page
+    is logged as a truncation and not read. Each user is `{ id, nickname,
+    avatar, titles, mean }`: `titles` is `statistics.anime.count`, and `mean`
+    is `statistics.anime.meanScore`, which takes no `format` and is on the
+    0–100 scale, divided by 10 here.
+  - **`getFriendsRates(session, malId)`**: **one page of 50** of
+    `Page.mediaList(mediaId, isFollowing: true)` with the AniList id from the
+    id map, `score(format: POINT_100)`; a title the map knows isn't on AniList
+    is `[]` with no request. No adult filter: the user is on that title.
+  - **`getFriendsActivity(session)`**: **up to 50 rows, from at most
+    `MAX_ACTIVITY_PAGES` (2) pages** of `Page.activities(isFollowing: true,
+    type_in: [ANIME_LIST], userId_not: $userId)` with the session's user id,
+    adult media dropped unless `displayAdultContent`. Live AniList honours
+    `userId_not` (§ Verify tasks settled). Page 2 is read only when more
+    than `PAGE_SIZE / 2` (25) of page 1's rows were the viewer's and
+    `hasNextPage` is true; rows are de-duplicated by `id` (a new activity
+    between the two requests shifts the offset) and cut to 50. A failed page
+    2 is logged and page 1's rows are returned, except an `auth`-class
+    refusal, which rejects the read as page 1's would. Each page logs its row
+    count and how many of those rows were the viewer's (`[anilist] activity:
+    page n, …`).
+  - `isFollowing: true` also answers the viewer's own rows (seen on a real
+    account with no follows), so both reads drop rows whose `user.id` is the
+    session's. On the activity page those rows take page slots, which is what
+    `userId_not` and the second page pay back. `Page.following`'s `userId` is
+    `Int!`, and a document that binds it to a nullable `$userId` is a 400 before
+    it runs.
+
+### The calendar (#709)
+
+`tracker:get-calendar`'s AniList branch (`trackers/anilist/calendar.ts`,
+`createAniListCalendar`), built in `index.ts` next to the provider. The
+Shikimori branch is `shikimori:get-calendar`'s body
+(`services/shikimori-sync/calendar.ts`), so the two channels can't disagree.
+
+- **Tracked set:** AniList's own list, `anilistUserRates`: the rows whose
+  canonical status is `watching`, `rewatching` or `planned`, by their AniList
+  media id. An empty cache is filled first through the instance's
+  `fetchAndCacheRates` (it needs the token); a failed read logs
+  `[anilist] calendar: rate fetch failed:` and the calendar is empty.
+- **One request per 50 tracked titles:** the provider's `getCalendar`,
+  `Page(perPage: 50) { media(id_in: $ids, type: ANIME) { … nextAiringEpisode
+  { episode airingAt } } }`, at `interactive`, with no paging. It gives one
+  next airing per title, matched on `id`; `Page.airingSchedules` isn't used
+  because it returns every scheduled episode (500 for Detective Conan).
+- **Dropped:** a title with `nextAiringEpisode: null`, a media with no
+  `idMal`, and an `isAdult` one unless the `displayAdultContent` cached with
+  `anilistUser` is on (the pure mapping filters, as the provider does).
+- **Mapping** to `CalendarEntry`, no shape change: `malId` is `idMal`;
+  `animeId` and the poster come from `lookupByMalIds`, with
+  `coverImage.large` as the fallback; `name` is `titleOf` (English, else
+  romaji); `kind` is `format` lowercased (`TV_SHORT` → `tv_short`);
+  `episodeInt` is `String(nextAiringEpisode.episode)` and `nextEpisodeAt` the
+  ISO string of `airingAt * 1000`; `userStatus` is the rate's canonical
+  status.
+- **Token:** the calendar query is sent with no token, so the calendar keeps
+  working through an expired AniList session, as Shikimori's public
+  `/api/calendar` does. This follows the open verify task below (whether
+  unauthenticated `Page.media` hides adult titles), whose default is no
+  implicit filter; if the probe finds one, the query switches to the token
+  when one is present, retried once without it after a 401.
+- **Cache:** the shared `serveCalendar` rules (`trackers/display-snapshots.ts`):
+  a 5-minute TTL, the snapshot served stale offline and after a failed fetch,
+  `force` bypassing the TTL online. It is invalidated (marked, not dropped)
+  at every site that can change the tracked set, through the AniList
+  instance's hooks (`anilistCalendarSyncHooks`, spread into its construction
+  in `index.ts`): `onRateUpdated` (a live or queued edit's cache patch, the
+  drain's reconcile) and `onRatesRefreshed` (a list refresh, then T11a's
+  `tickIfAiringSource`). An invalidation that lands while a fetch is in
+  flight is kept (#747, `createCalendarCache`): the fetch stores its result
+  already invalidated, so the next online read refetches, the very first
+  fetch included; the call that raced the edit still returns its pre-edit
+  result. Both hooks fire after the `anilistUserRates` write, so a fetch
+  that begins after one reads the post-edit rows, and the empty-rates
+  self-fill (`fetchAndCacheRates`) fires neither. The Shikimori and AniList
+  caches are independent, so switching the source back serves the other's
+  cache with no refetch.
+- **Snapshot:** `userData/anilist-snapshots.json`, per AniList user, created
+  only by a successful fetch and deleted on logout and switch
+  (`anilistSessionSteps`); see [Storage](./storage.md), *Per-provider display
+  snapshots*. The Friends page's activity (#712) is a second section of the
+  same file (`AniListCalendar.snapshots`), so the deletion covers both.
 
 ### Terms of use
 
-The background details prefetch never goes beyond the user's own list. Copy
-says "Connect AniList" / "Open AniList", never "AniList" in the app's own
-name. The token is in the vault and in `FORBIDDEN_FIELDS`, and never reaches a
-log line: an error carries only the scrubbed response body.
+The background details prefetch never goes beyond the user's own list, and
+For You's candidates (#711) never reach `anilistAnimeDetails`: their genres
+and score come inline in the recommendations read and live only in
+`anilistRecommendations`. The Friends page (#712) keeps only the following
+list's display fields (`anilistFriends`) and the last activity page,
+refreshed when the page opens and cleared on logout; nothing crawls followed
+users' lists. Copy says "Connect AniList" / "Open AniList", never "AniList"
+in the app's own name. The token is in the vault and in `FORBIDDEN_FIELDS`,
+and never reaches a log line: an error carries only the scrubbed response
+body.
 
 ### Verify tasks still open
 
@@ -1282,10 +1851,26 @@ conservative default named in each:
 - **Whether `Page.media` filters adult titles implicitly** for a viewer with
   `displayAdultContent: false` and unauthenticated. Default: no `isAdult`
   argument anywhere; if the probe finds a filter, the disabling argument goes
-  into `ID_MAP_LOOKUP`.
+  into `ID_MAP_LOOKUP`, and the calendar query sends the token when one is
+  present, with one token-less retry after a 401 (#709).
+- **For You's seed batch against the query-complexity limit** (#711): 8
+  seeds × 10 recommendation nodes, each with its own `relations` edges. The
+  `recommendations` fixture pins the document, not its cost. Default: one
+  request; an answer whose error mentions complexity splits the batch into
+  two halves, sent one after the other, rather than dropping nodes or the
+  relations selection. The refusal's exact message is a guess
+  (`complexity-400.json`), so the split matches any `complexity` in it.
 
 ### Verify tasks settled
 
+- **`Page.activities` honours `userId_not` next to `isFollowing: true`**
+  (observed 2026-11-28 on #756's real-account check, the #754 test account,
+  which follows nobody). The `FriendsActivity` selection without the argument
+  answered HTTP 200 with 2 rows, both the viewer's; with `userId_not: $userId`
+  bound to the viewer's id it answered HTTP 200 with 0 rows and no error. So
+  `FRIENDS_ACTIVITY` keeps the argument. The client-side viewer filter and the
+  second page stay as the guard, and the `[anilist] activity: page n, …` log
+  line shows in the field whether the top-up ever fires.
 - **The token-rejection shape for a revoked token** (observed 2026-11-27 on
   #734's real-account check): HTTP 400, `errors[0] = {status: 400, message:
   "Invalid token"}`. The classifier files it as `auth` by its message, as the
@@ -1337,6 +1922,72 @@ has the leg; this is what it takes from a tracker.
   refuses the `anilist-<id>` / `mal-<id>` base parties, so it never deletes or
   rewrites any of them. A v2 library is "made by a newer version" there.
 
+## Friends
+
+#712 (T12) makes the Friends page and the detail page's Friends block one
+merged view: Shikimori's friends plus the users the AniList account follows.
+MyAnimeList's API has no friends feed. People are not de-duplicated across
+trackers. The service is `services/trackers/friends.ts` (`createTrackerFriends`),
+built once in `index.ts` and passed to both routers as `AppDeps.trackerFriends`.
+
+- **Sources.** A friends source is a connected tracker (`<provider>User` set)
+  whose `getFriends` row in `CAPABILITY_MATRIX` is ✅: Shikimori and AniList.
+  Every one contributes, in `TRACKER_ORDER`; there is no feature key and
+  `resolveFeatureSource` is never called. The sidebar item reads the same row
+  through `VIEW_SOURCES.friends = ['shikimori', 'anilist']`.
+- **Shikimori is unchanged.** Its three reads are today's handler bodies,
+  moved into the service: the card fetch with its smotret join and the
+  `shikimoriFriends` write, the activity with its snapshot rules, and the
+  rates. `shikimori:get-friends`, `shikimori:get-friends-activity` and
+  `shikimori:get-friends-rates` delegate to them with their exact payloads and
+  throws (`null` signed out; a throw with no snapshot; a throw signed out).
+  The background refresh is emitted twice: Shikimori's cards alone on
+  `shikimori:friends-refreshed`, and `{ trackerId: 'shikimori', cards }` on
+  `tracker:friends-refreshed`. `source` and the URLs are added on the way out,
+  never persisted, so `shikimoriFriends` and `shikimori-snapshots.json` are
+  6.x's byte for byte.
+- **AniList's cards** are cache-first on `anilistFriends` (the provider's
+  `{ id, nickname, avatar, titles, mean }` rows), refreshed in the background
+  on each read and broadcast on `tracker:friends-refreshed`. A card has no
+  presence, no `mutual` and no `watching`: those would cost one request per
+  followed user against the 30/min budget.
+- **Activity** is normalized to `TrackerFriendActivityEntry` and merged newest
+  first by time alone. Each source keeps its own cap (Shikimori's
+  `FRIENDS_ACTIVITY_TOTAL_LIMIT` 50, AniList's 50 rows, from one page or, when
+  the viewer's own rows filled most of it, two), so the feed is
+  the union. An AniList item's `createdAt` (unix seconds) becomes ISO; its
+  `description` is built by the app from the activity's `status` and
+  `progress` (a string, kept verbatim when it is a number or a range like
+  `1 - 3`), so no AniList-provided text reaches the view's `innerHTML`; a
+  media with no `idMal` has `malId: null` and links to AniList only. Both
+  sources' MAL ids go through one `lookupByMalIds`; a failed lookup leaves
+  that batch `smotretAnime: null` and still returns both feeds.
+- **Rates on a title:** one list per source. AniList's statuses map through
+  T0's status table, and a friend's score is `score(format: POINT_100) / 10`,
+  never through the viewer's `scoreFormat`; 0 is unscored and hidden.
+- **Failure isolation.** Each source is read on its own. A failure (a 401, a
+  429, offline, Shikimori's no-snapshot or signed-out throw) is that source's
+  `{ status: 'error', error }` beside the other's data. An expired session
+  (`<provider>SessionExpired`) keeps the account connected: its cached cards
+  and activity snapshot are served, stale, with `sessionExpired: true`.
+- **Offline.** Each source's activity comes from its own snapshot (Shikimori's
+  in `shikimori-snapshots.json`, AniList's in the `friendsActivity` section of
+  `anilist-snapshots.json`, created only by a successful AniList fetch). The
+  merged result is `stale` when any source is, with the oldest stale
+  snapshot's `fetchedAt` as its stamp.
+- **Ownership.** An AniList card fetch records the user it began with and
+  writes `anilistFriends` (and broadcasts) only if that is still
+  `anilistUser.id`. An activity fetch that outlived a switch is neither stored
+  nor returned: its source reads as empty. AniList's logout
+  and switch reset clears `anilistFriends` (`USER_SCOPED_STATE`) and deletes
+  the whole snapshot file, calendar included; `anilistIdMap` survives.
+- **AniList paging and budget.** `Page.following` 4 × 50, `Page.activities`
+  up to 2 × 50 cut to 50, and `Page.mediaList` one page of 50, every one at
+  `interactive` (§ AniList → Capabilities): the page costs one to four
+  `Page.following` requests and one or two `Page.activities` requests (the
+  second only when page 1 was mostly the viewer's), and the detail block one
+  `Page.mediaList` request.
+
 ## Statuses and scores
 
 **The canonical vocabulary is Shikimori's six statuses**: `RateValues.status`
@@ -1370,6 +2021,36 @@ The drain's drift ranking, `STATUS_ORDER`, lives beside `RateValues` in
   format would round a stale low raw to 0. Otherwise the stored raw is kept
   (`anilistRawToStore`), so it is never part of `changedFields` and never a
   reconcile diff.
+
+### The difference rule
+
+`src/main/trackers/rate-diff.ts` (#705) is the one "which fields of this pair
+differ?" helper: `rateDiff(source, target, scoreFormat)` over two
+`{ trackerId, values }` projections in app values. `tracker:get-rate`'s
+`differs` and "Copy from primary" call it ([The IPC surface](#the-ipc-surface)),
+and T10's diff engine (#708) imports it, so the chip, the copy and the
+reconcile review never disagree. It lives in main, not `src/shared/`, because
+it imports `trackers/scores.ts`, and the AniList user's `scoreFormat` (cached
+with `anilistUser`, read through `storedAnilistScoreFormat`) never leaves main.
+
+- **Rounding is not a difference.** Each side's projection is already the app
+  score its raw score reads as (a `POINT_100` 84 is 8), and equal app scores
+  are equal.
+- **A score at the AniList user's scale step is not a difference.** On a lossy
+  scale the drain adopts the read-back (see [Statuses, scores and lossy
+  scales](#statuses-scores-and-lossy-scales)), so the AniList side also
+  equals the other side's score taken to that step (`anilistStepScore`: the
+  app score written, quantized to the format and read back), in either
+  direction: a `POINT_5` 8 or a `POINT_3` 9 against the app's 7. Without an
+  AniList side there is no step rule. When another field differs, the copy's
+  writer compares values field by field, so a step-only score rides along;
+  writing it lands on the stored step, a server-side no-op.
+- **`rewatches` is compared as-is.** The T6/T7 adapters normalize it to the
+  app's count-at-start on every read and write, so the helper takes no
+  provider semantics.
+- **One-sided pairs.** A missing target row (cached and queued) differs in
+  every field, so a `planned`/0/0/0 primary is still created; a missing
+  source row differs in none, since copying "nothing" would be a delete.
 
 ## MyAnimeList
 
@@ -1481,6 +2162,9 @@ clears the credentials only while the generation is unchanged too.
   never leaves the stub. A status filter is applied locally. `getEntry` reads
   `/anime/{id}?fields=my_list_status{…},num_episodes,status&nsfw=true`; no
   `my_list_status` is `null` (not on the list: the drain's create branch).
+  `readEntry` is that same request returning `{ entry, numEpisodes }`, the
+  title's total kept beside the entry (0 read as `null`), also for a title off
+  the list; `getEntry` is its `entry` (#744).
   `nsfw=true` on every list and title read, so a gray or black title never
   looks "not on list".
 - **Normalization.** `malId` and `remoteId` are the node id (MAL needs no id
@@ -1489,8 +2173,9 @@ clears the credentials only while the generation is unchanged too.
   (`media_type`), `episodes` (`num_episodes`, 0 read as `null`, MAL's
   "unknown"), `episodesAired` (`num_episodes` when `finished_airing`, else
   `null`: MAL has no aired count for an airing title) and `status`.
-  `smotretAnime` is the `lookupByMalIds` join. `native` is the `data[]`
-  element as read, `{ node, list_status }`.
+  `smotretAnime` is the `lookupByMalIds` join (a smotret failure leaves the
+  uncached titles `null`, see the normalized fields above). `native` is the
+  `data[]` element as read, `{ node, list_status }`.
 - **The cache.** `myanimelistUserRates` rows are `native` plus its
   `smotretAnime` (`malRateCache.fromEntries`); a patch writes the values back
   in MAL's own form (`status` + `is_rewatching`, `num_episodes_watched`,
@@ -1525,7 +2210,10 @@ the translation the identity.
 
 **Capabilities.** `getRelated(ref)` reads the title's own `media_type` and
 `start_date` beside its raw `related_anime` (T11c's walk calls it per node);
-`getRecommendations(seeds)` reads each seed's `recommendations`;
+`getRecommendations(seeds)` reads each seed's `recommendations` and
+`related_anime` (#711), one request at a time; `getAiringRanking(limit)` reads
+`GET /anime/ranking?ranking_type=airing` with `genres,mean,media_type,
+main_picture` (#711);
 `getDetails(malId)` reads synopsis, genres and the rest on demand and writes
 `myanimelistAnimeDetails[malId] = { details, fetchedAt }` (the shape of
 `shikimoriAnimeDetails`), keeping the 300 most recently fetched titles
@@ -1537,9 +2225,17 @@ the aired count when finished, `media_type`); a `tracker:get-details` miss
 kicks `requestPrefetch(malId)`, which fetches only a title on the user's list
 (the API agreement isn't settled for caching beyond it) and joins a fetch for
 that title already in flight; each write is broadcast on
-`tracker:details-updated` (`sync.broadcastDetails`). `createMalTracker` passes
+`tracker:details-updated` (`sync.broadcastDetails`). `fetchedAt` also decides
+staleness (#744): `detailsStale(malId)` is true for an entry with no
+`fetchedAt` or once `Date.now() - fetchedAt >= DETAILS_STALE_MS` (7 days,
+the window AniList's walk uses), and false on a miss, so a
+`tracker:get-details` on a stale entry answers it and kicks the same
+`requestPrefetch`. Offline nothing is fetched. A title off the list keeps its
+stale entry, by design: `requestPrefetch` refuses it. `createMalTracker` passes
 `detailsUpdatedChannel` and `prefetchDetails`, and no `onRatesRefreshed`.
-T11c and T11d consume the relations and recommendations reads. No
+T11c and T11d consume the relations and recommendations reads; besides the
+details-miss trigger, only T11d's For You enrichment calls `getDetails`, for
+at most 25 candidates per build ([For You](#for-you-711)). No
 `getAiringInfo` or `getCalendar` (MAL has a total and a status only, so it is
 never the `airing` source and MAL-only users get no auto-download) and no
 friends.
@@ -1570,6 +2266,16 @@ friends.
   cleanup prompt with the MAL row's own `smotretAnime`. The body of #702 named
   no primary writer; it was added because without one a MAL-only user's
   update-rate and mark-watched throw `MyAnimeList has no primary write path`.
+- **A mark past the total** (#744). MAL stores at most `num_episodes` and
+  answers the PATCH anyway, so mark-watched clamps its episode before
+  `nextWatchedRate`, before the send and before the queue: past a known total
+  it marks the total, so at the total it is a no-op (`null`, no PATCH, nothing
+  reaches a mirror), and on a `completed` title it is a no-op too, with no
+  rewatch (a mark at exactly the total still starts one, as before). The total
+  is `readEntry`'s `numEpisodes` online (a title off the list included) and
+  the cached row's `node.num_episodes` offline; with no row, or MAL's 0, there
+  is no clamp. MAL-local: mirrors compute their own value from the user's
+  episode, and update-rate isn't clamped.
 
 ### The MAL card
 
@@ -1618,6 +2324,9 @@ self-registered client captures it:
 - whether `num_times_rewatched` counts at the start or at completion (the
   shift above assumes completion) and which status a rewatch reads as;
 - whether the list hides gray/black titles without `nsfw=true`;
+- whether a `recommendations` node carries `genres` and `mean` through a
+  nested field selection (T6's fixtures have neither, so For You enriches
+  through `getDetails`, #711);
 - the API agreement: attribution, caching candidate details (#711), and
   whether §4(b) and §4(f) fall on each user as the registrant (a legal call,
   not made here);

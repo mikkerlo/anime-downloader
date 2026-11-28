@@ -16,6 +16,7 @@ import type { RateValues } from '../../lib/shikimori-rate'
 import type { AnimeSearchResult } from '../../smotret-api'
 import type { StorageService } from '../../store/types'
 import type { CredentialVault, VaultBlob } from '../credential-vault'
+import { DETAILS_STALE_MS } from '../details-freshness'
 import { TrackerApiError } from '../errors'
 import {
   anilistQuantize,
@@ -29,6 +30,7 @@ import {
 } from '../scores'
 import type {
   TrackerAuthFlow,
+  TrackerCallOptions,
   TrackerCapabilities,
   TrackerEntry,
   TrackerListOptions,
@@ -37,7 +39,8 @@ import type {
   TrackerRateEntryPayload,
   TrackerRateField,
   TrackerRef,
-  TrackerSyncProvider
+  TrackerSyncProvider,
+  TrackerUnkeyedEntry
 } from '../types'
 import { classifyAnilistError } from './classify'
 import { ANILIST_AUTHORIZE_URL, createAniListClient, type AniListClient } from './client'
@@ -138,8 +141,6 @@ export const ANILIST_REPEAT_SHIFT = 0
 
 /** How long the list cache and a details entry answer `getAiringInfo` (#706). */
 export const AIRING_FRESH_MS = 6 * 60 * 60 * 1000
-/** A details entry older than this is fetched again by the prefetch. */
-export const DETAILS_STALE_MS = 7 * 24 * 60 * 60 * 1000
 
 export const TOKEN_NOT_ACCEPTED = "That token wasn't accepted"
 
@@ -148,7 +149,15 @@ const USER_KEY = 'anilistUser'
 const RATES_KEY = 'anilistUserRates'
 const DETAILS_KEY = 'anilistAnimeDetails'
 const MAX_LIST_CHUNKS = 100
-const MAX_FRIEND_PAGES = 5
+
+/** The AniList user's `scoreFormat` as `anilistUser` caches it, `POINT_10` before the first read. */
+export function storedAnilistScoreFormat(store: { get(key: string): unknown }): AnilistScoreFormat {
+  return (store.get(USER_KEY) as AniListUser | null | undefined)?.scoreFormat ?? 'POINT_10'
+}
+/** `Page.following` pages read at most (#712): 200 followed users, the rest logged as truncated. */
+export const MAX_FOLLOWING_PAGES = 4
+/** `Page.activities` pages read at most (#756): a second only when the viewer's rows took most of the first. */
+export const MAX_ACTIVITY_PAGES = 2
 
 const CAPABILITIES: TrackerCapabilities = {
   getAiringInfo: true,
@@ -156,10 +165,29 @@ const CAPABILITIES: TrackerCapabilities = {
   getRelated: true,
   getRecommendations: true,
   getDetails: true,
-  // `Page.following` (the friends list) is T12's.
-  getFriends: false,
+  getFriends: true,
   getFriendsActivity: true,
   getFriendsRates: true
+}
+
+/**
+ * A followed user, as `anilistFriends` keeps it (#712): the display fields
+ * only, `mean` on the 0–10 scale.
+ */
+export interface AniListFriend {
+  id: number
+  nickname: string
+  avatar: string
+  titles: number
+  mean: number
+}
+
+/** `statistics.anime.meanScore` (0–100, no `format` argument) on the app's 0–10 scale. */
+export function friendMeanOf(meanScore: number | null | undefined): number {
+  // / 10, kept to the hundredths so 78.4 reads 7.84, not 7.840000000000001.
+  return typeof meanScore === 'number' && Number.isFinite(meanScore)
+    ? Math.round(meanScore * 10) / 100
+    : 0
 }
 
 // ---- Value mapping ---------------------------------------------------------
@@ -253,6 +281,8 @@ function animeOf(media: AniListMedia | null | undefined): TrackerRateEntryPayloa
   return {
     title: titleOf(media),
     poster: media?.coverImage?.large ?? null,
+    // `large` is the biggest cover the queries ask for.
+    posterOriginal: media?.coverImage?.large ?? null,
     kind: media?.format ?? null,
     episodes: media?.episodes ?? null,
     episodesAired: media ? episodesAiredOf(media) : null,
@@ -311,7 +341,7 @@ export interface AniListProviderDeps {
   repeatShift?: number
 }
 
-export interface AniListListOptions extends TrackerListOptions {
+export interface AniListListOptions extends Omit<TrackerListOptions, 'priority'> {
   priority?: AniListPriority
   signal?: AbortSignal
 }
@@ -321,6 +351,44 @@ export interface AniListRelatedMedia {
   idMal: number | null
   relations: { edges: { relationType: string; node: { id: number; type?: string } }[] }
   [key: string]: unknown
+}
+
+/** An edge as For You's reads select it (#711): the node's MAL id and type only. */
+export interface AniListRecommendationEdge {
+  relationType?: string | null
+  node?: { id?: number | null; idMal?: number | null; type?: string | null } | null
+}
+
+/** A For You candidate as AniList answers it (#711): genres and score inline. */
+export interface AniListRecommendationMedia {
+  id: number
+  idMal: number | null
+  type?: string | null
+  title?: { romaji?: string | null; english?: string | null } | null
+  coverImage?: { large?: string | null } | null
+  format?: string | null
+  /** 0–100, null when AniList has none yet. */
+  averageScore?: number | null
+  genres?: string[] | null
+  isAdult?: boolean | null
+  relations?: { edges?: (AniListRecommendationEdge | null)[] | null } | null
+}
+
+/**
+ * One seed of For You's batch (#711): its own edges and its recommendations,
+ * with deleted media (`mediaRecommendation: null`), non-anime and, unless
+ * `displayAdultContent`, adult titles already left out.
+ */
+export interface AniListRecommendationSeed {
+  id: number
+  idMal: number | null
+  edges: AniListRecommendationEdge[]
+  recommendations: AniListRecommendationMedia[]
+}
+
+/** AniList's answer when a document costs more than its complexity limit allows. */
+export function isComplexityError(err: unknown): boolean {
+  return err instanceof AniListApiError && /complexity/i.test(`${err.message} ${err.body}`)
 }
 
 export interface AniListProvider extends TrackerSyncProvider<
@@ -348,8 +416,25 @@ export interface AniListProvider extends TrackerSyncProvider<
     anilistIds: readonly number[],
     opts?: { priority?: AniListPriority }
   ): Promise<Map<number, AniListRelatedMedia>>
-  getRecommendations(seedMalIds: readonly number[]): Promise<unknown[]>
+  /**
+   * For You's seed batch (#711) at `priority` (default `interactive`): the
+   * seeds' AniList media ids from positive id-map entries only (a seed with
+   * none is skipped and logged; never a lookup, a MAL id or a list-entry id).
+   */
+  getRecommendations(
+    seedMalIds: readonly number[],
+    opts?: { priority?: AniListPriority }
+  ): Promise<AniListRecommendationSeed[]>
+  /** For You's airing pool (#711): `RELEASING` by popularity, adult titles filtered. */
+  getAiringPool(opts?: { priority?: AniListPriority }): Promise<AniListRecommendationMedia[]>
+  /** `Page.following` of the session's user, up to `MAX_FOLLOWING_PAGES` × 50 (#712). */
+  getFriends(session: AniListSession): Promise<AniListFriend[]>
+  /** One page of 50 of `Page.mediaList(mediaId, isFollowing)`; `[]` for an unmapped title. */
   getFriendsRates(session: AniListSession, malId: number): Promise<unknown[]>
+  /**
+   * Up to 50 `ANIME_LIST` activities, from at most `MAX_ACTIVITY_PAGES` pages
+   * (#756), adult media dropped unless `displayAdultContent`.
+   */
   getFriendsActivity(session: AniListSession): Promise<unknown[]>
   /** The list titles' details, in batches of 50 at `prefetch`. Never beyond the list (ToU). */
   prefetchDetails(): Promise<void>
@@ -388,7 +473,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
   const idMap = createAniListIdMap({ store, client, listMediaIds, now })
   const storedUser = (): AniListUser | null =>
     (store.get(USER_KEY) as AniListUser | null | undefined) ?? null
-  const scoreFormat = (): AnilistScoreFormat => storedUser()?.scoreFormat ?? 'POINT_10'
+  const scoreFormat = (): AnilistScoreFormat => storedAnilistScoreFormat(store)
   const showAdult = (): boolean => storedUser()?.displayAdultContent === true
 
   let ratesFetched = 0
@@ -411,7 +496,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     return typeof id === 'number' ? id : undefined
   }
 
-  const rateCache: TrackerRateCacheCodec<AniListListEntry, AniListCachedRow> = {
+  const rateCache: TrackerRateCacheCodec<AniListListEntry, AniListCachedRow, AniListRate> = {
     fromEntries: (entries) =>
       entries.map((e) => ({ entry: e.native, smotretAnime: e.smotretAnime ?? null })),
     malIdOf: malIdOfRow,
@@ -434,6 +519,19 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
         }
       }
     },
+    // The raw score as the server holds it: `read` then gives `toEntry`'s values on any scale.
+    patchFromRead: (row, { native }) => ({
+      ...row,
+      entry: {
+        ...row.entry,
+        id: native.id,
+        status: native.status,
+        score: native.score,
+        progress: native.progress,
+        repeat: native.repeat,
+        updatedAt: native.updatedAt
+      }
+    }),
     entryOf: (row) =>
       ({
         trackerId: 'anilist',
@@ -598,10 +696,17 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     let noIdMal = 0
     let duplicates = 0
     const byMal = new Map<number, AniListListEntry>()
+    const unkeyed: TrackerUnkeyedEntry[] = []
     for (const e of byMedia.values()) {
       const malId = e.media?.idMal
       if (typeof malId !== 'number') {
         noIdMal++
+        unkeyed.push({
+          remoteId: e.id,
+          title: titleOf(e.media),
+          poster: e.media?.coverImage?.large ?? null,
+          values: rateValuesOf(e, shift)
+        })
         continue
       }
       const prev = byMal.get(malId)
@@ -617,6 +722,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
         `[anilist] list refresh: ${byMal.size} entries; left out ${noIdMal} with no MAL id and ${duplicates} sharing a MAL id`
       )
     }
+    opts.onUnkeyed?.(unkeyed)
     const kept = [...byMal.values()]
     idMap.seed(kept.map((e) => ({ malId: e.media.idMal as number, anilistId: e.media.id })))
     const malIds = kept.map((e) => e.media.idMal as number)
@@ -639,15 +745,17 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
 
   async function getEntry(
     session: AniListSession,
-    ref: TrackerRef
+    ref: TrackerRef,
+    opts: TrackerCallOptions = {}
   ): Promise<TrackerEntry<AniListRate> | null> {
-    const mediaId = await mediaIdFor(ref.malId, 'interactive')
+    const priority = opts.priority ?? 'interactive'
+    const mediaId = await mediaIdFor(ref.malId, priority)
     let data: { MediaList: AniListRate | null }
     try {
       data = await client.request(
         Q.MEDIA_LIST,
         { userId: session.userId, mediaId },
-        { priority: 'interactive', token: session.token }
+        { priority, token: session.token }
       )
     } catch (err) {
       // "Not found" comes through `errors`: the drain takes its create branch.
@@ -667,9 +775,11 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     session: AniListSession,
     ref: TrackerRef,
     values: RateValues,
-    changedFields: readonly TrackerRateField[]
+    changedFields: readonly TrackerRateField[],
+    opts: TrackerCallOptions = {}
   ): Promise<TrackerEntry<AniListRate>> {
-    const mediaId = await mediaIdFor(ref.malId, 'interactive')
+    const priority = opts.priority ?? 'interactive'
+    const mediaId = await mediaIdFor(ref.malId, priority)
     const changed = new Set(changedFields)
     const vars: Record<string, unknown> = { mediaId }
     if (changed.has('status')) vars.status = anilistStatusFromApp(values.status)
@@ -682,7 +792,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     }
     if (Object.keys(vars).length === 1) {
       // Nothing to write: answer with the entry as it stands, sending no write.
-      const current = await getEntry(session, ref)
+      const current = await getEntry(session, ref, opts)
       if (current) return current
       vars.status = anilistStatusFromApp(values.status)
       vars.progress = values.episodes
@@ -692,18 +802,22 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     const data = await client.request<{ SaveMediaListEntry: AniListRate }>(
       Q.SAVE_MEDIA_LIST_ENTRY,
       vars,
-      { priority: 'interactive', token: session.token }
+      { priority, token: session.token }
     )
     return toEntry(ref.malId, data.SaveMediaListEntry)
   }
 
-  async function deleteEntry(session: AniListSession, ref: TrackerRef): Promise<void> {
+  async function deleteEntry(
+    session: AniListSession,
+    ref: TrackerRef,
+    opts: TrackerCallOptions = {}
+  ): Promise<void> {
     if (ref.remoteId === null) return
     try {
       await client.request(
         Q.DELETE_MEDIA_LIST_ENTRY,
         { id: ref.remoteId },
-        { priority: 'interactive', token: session.token }
+        { priority: opts.priority ?? 'interactive', token: session.token }
       )
     } catch (err) {
       // Already gone: the one write whose 404 isn't `item`.
@@ -959,35 +1073,130 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     return out
   }
 
-  async function getRecommendations(seedMalIds: readonly number[]): Promise<unknown[]> {
-    const map = await idMap.resolve(seedMalIds, { priority: 'interactive' })
-    const ids = [...map.values()].filter((id): id is number => typeof id === 'number')
-    const adult = showAdult()
-    type Node = {
-      rating?: number | null
-      mediaRecommendation?: (AniListMedia & { isAdult?: boolean | null; type?: string }) | null
+  // For You (#711): an anime the user may see, given `displayAdultContent`
+  // as `anilistUser` caches it (missing means adult titles are filtered).
+  const recommendable = (
+    m: AniListRecommendationMedia | null | undefined,
+    adult: boolean
+  ): m is AniListRecommendationMedia =>
+    !!m && typeof m.id === 'number' && m.type === 'ANIME' && (adult || !m.isAdult)
+
+  type RecommendationsPage = {
+    Page: {
+      media:
+        | ({
+            id: number
+            idMal: number | null
+            relations?: { edges?: (AniListRecommendationEdge | null)[] | null } | null
+            recommendations?: {
+              nodes?: ({ mediaRecommendation?: AniListRecommendationMedia | null } | null)[] | null
+            } | null
+          } | null)[]
+        | null
     }
-    const out: unknown[] = []
+  }
+
+  async function recommendationsBatch(
+    ids: readonly number[],
+    priority: AniListPriority
+  ): Promise<NonNullable<RecommendationsPage['Page']['media']>> {
+    const send = async (chunk: readonly number[]) =>
+      (
+        await client.request<RecommendationsPage>(
+          Q.RECOMMENDATIONS,
+          { ids: [...chunk] },
+          { priority }
+        )
+      )?.Page?.media ?? []
+    try {
+      return await send(ids)
+    } catch (err) {
+      // Too costly in one document: two halves, one after the other, rather
+      // than fewer nodes or no relations (#711).
+      if (ids.length < 2 || !isComplexityError(err)) throw err
+      const half = Math.ceil(ids.length / 2)
+      log.warn(
+        `[anilist] recommendations: the batch of ${ids.length} was too complex, split in two`
+      )
+      return [...(await send(ids.slice(0, half))), ...(await send(ids.slice(half)))]
+    }
+  }
+
+  async function getRecommendations(
+    seedMalIds: readonly number[],
+    opts: { priority?: AniListPriority } = {}
+  ): Promise<AniListRecommendationSeed[]> {
+    const priority = opts.priority ?? 'interactive'
+    const ids: number[] = []
+    for (const malId of new Set(seedMalIds)) {
+      const id = idMap.known(malId)
+      if (typeof id === 'number') ids.push(id)
+      else
+        log.warn(`[anilist] recommendations: seed ${malId} has no AniList id in the map, skipped`)
+    }
+    const adult = showAdult()
+    const out: AniListRecommendationSeed[] = []
     for (let i = 0; i < ids.length; i += Q.PAGE_SIZE) {
       const chunk = ids.slice(i, i + Q.PAGE_SIZE)
-      const data = await client.request<{
-        Page: {
-          media:
-            | {
-                id: number
-                idMal: number | null
-                recommendations?: { nodes?: Node[] | null } | null
-              }[]
-            | null
-        }
-      }>(Q.RECOMMENDATIONS, { ids: chunk }, { priority: 'interactive' })
       const asked = new Set(chunk)
-      for (const m of data?.Page?.media ?? []) {
+      for (const m of await recommendationsBatch(chunk, priority)) {
         if (!m || !asked.has(m.id)) continue
-        const nodes = (m.recommendations?.nodes ?? []).filter(
-          (n) => n?.mediaRecommendation && (adult || !n.mediaRecommendation.isAdult)
+        out.push({
+          id: m.id,
+          idMal: m.idMal,
+          edges: (m.relations?.edges ?? []).filter((e): e is AniListRecommendationEdge => !!e),
+          recommendations: (m.recommendations?.nodes ?? [])
+            .map((n) => n?.mediaRecommendation)
+            .filter((r): r is AniListRecommendationMedia => recommendable(r, adult))
+        })
+      }
+    }
+    return out
+  }
+
+  async function getAiringPool(
+    opts: { priority?: AniListPriority } = {}
+  ): Promise<AniListRecommendationMedia[]> {
+    const data = await client.request<{
+      Page: { media: (AniListRecommendationMedia | null)[] | null }
+    }>(Q.AIRING_POOL, {}, { priority: opts.priority ?? 'interactive' })
+    const adult = showAdult()
+    return (data?.Page?.media ?? []).filter((m): m is AniListRecommendationMedia =>
+      recommendable(m, adult)
+    )
+  }
+
+  async function getFriends(session: AniListSession): Promise<AniListFriend[]> {
+    type User = {
+      id?: number | null
+      name?: string | null
+      avatar?: { medium?: string | null } | null
+      statistics?: { anime?: { count?: number | null; meanScore?: number | null } | null } | null
+    }
+    const out: AniListFriend[] = []
+    for (let page = 1; page <= MAX_FOLLOWING_PAGES; page++) {
+      const data = await client.request<{
+        Page: { pageInfo?: { hasNextPage?: boolean | null } | null; following: User[] | null }
+      }>(
+        Q.FOLLOWING,
+        { userId: session.userId, page },
+        { priority: 'interactive', token: session.token }
+      )
+      for (const u of data?.Page?.following ?? []) {
+        if (typeof u?.id !== 'number' || typeof u.name !== 'string') continue
+        out.push({
+          id: u.id,
+          nickname: u.name,
+          avatar: u.avatar?.medium ?? '',
+          titles: u.statistics?.anime?.count ?? 0,
+          mean: friendMeanOf(u.statistics?.anime?.meanScore)
+        })
+      }
+      if (!data?.Page?.pageInfo?.hasNextPage) break
+      if (page === MAX_FOLLOWING_PAGES) {
+        log.warn(
+          `[anilist] following: more than ${MAX_FOLLOWING_PAGES * Q.PAGE_SIZE} users, showing the first ${out.length}`
         )
-        out.push({ seedAnilistId: m.id, seedMalId: m.idMal, recommendations: nodes })
       }
     }
     return out
@@ -996,29 +1205,68 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
   async function getFriendsRates(session: AniListSession, malId: number): Promise<unknown[]> {
     const resolved = await resolveRef(malId)
     if (!resolved) return []
-    const out: unknown[] = []
-    for (let page = 1; page <= MAX_FRIEND_PAGES; page++) {
-      const data = await client.request<{
-        Page: { pageInfo?: { hasNextPage?: boolean | null } | null; mediaList: unknown[] | null }
-      }>(
-        Q.FRIENDS_RATES,
-        { mediaId: resolved.mediaId, page },
-        { priority: 'interactive', token: session.token }
-      )
-      out.push(...(data?.Page?.mediaList ?? []))
-      if (!data?.Page?.pageInfo?.hasNextPage) break
-    }
-    return out
+    const data = await client.request<{
+      Page: { mediaList: ({ user?: { id?: number | null } | null } | null)[] | null }
+    }>(
+      Q.FRIENDS_RATES,
+      { mediaId: resolved.mediaId, page: 1 },
+      { priority: 'interactive', token: session.token }
+    )
+    return (data?.Page?.mediaList ?? []).filter((r) => r && notViewer(session, r)) as unknown[]
   }
 
+  // `isFollowing: true` also answers the viewer's own rows (#712's real-account
+  // check), so both friends reads drop the session's user. On the activity
+  // page the viewer's rows take page slots: an active viewer can fill most of
+  // the 50, leaving a handful of friend rows while older ones sit on page 2.
+  // `userId_not` asks AniList to leave them out, and a second page tops the
+  // feed up when more than half of page 1 was still the viewer's (#756).
+  const notViewer = (session: AniListSession, row: { user?: { id?: unknown } | null }): boolean =>
+    row.user?.id !== session.userId
+
   async function getFriendsActivity(session: AniListSession): Promise<unknown[]> {
-    const data = await client.request<{
-      Page: { activities: ({ media?: { isAdult?: boolean | null } | null } | null)[] | null }
-    }>(Q.FRIENDS_ACTIVITY, { page: 1 }, { priority: 'interactive', token: session.token })
+    type Activity = {
+      id?: number | null
+      user?: { id?: number | null } | null
+      media?: { isAdult?: boolean | null } | null
+    }
     const adult = showAdult()
-    return (data?.Page?.activities ?? []).filter(
-      (a) => a && a.media && (adult || !a.media.isAdult)
-    ) as unknown[]
+    const out: Activity[] = []
+    const seen = new Set<number>()
+    for (let page = 1; page <= MAX_ACTIVITY_PAGES; page++) {
+      let data: {
+        Page: {
+          pageInfo?: { hasNextPage?: boolean | null } | null
+          activities: (Activity | null)[] | null
+        }
+      }
+      try {
+        data = await client.request(
+          Q.FRIENDS_ACTIVITY,
+          { page, userId: session.userId },
+          { priority: 'interactive', token: session.token }
+        )
+      } catch (err) {
+        // A feed missing its top-up is only shorter, so page 1 stands. A
+        // refused token still fails the read, as it would on page 1.
+        if (page === 1 || classifyAnilistError(err) === 'auth') throw err
+        log.warn(`[anilist] activity: page ${page} failed, keeping the rows before it:`, err)
+        break
+      }
+      const rows = data?.Page?.activities ?? []
+      const viewerRows = rows.filter((a) => a && !notViewer(session, a)).length
+      log.log(`[anilist] activity: page ${page}, ${rows.length} rows, ${viewerRows} the viewer's`)
+      for (const a of rows) {
+        if (!a || !a.media || !notViewer(session, a) || (!adult && a.media.isAdult)) continue
+        if (typeof a.id === 'number') {
+          if (seen.has(a.id)) continue
+          seen.add(a.id)
+        }
+        out.push(a)
+      }
+      if (viewerRows <= Q.PAGE_SIZE / 2 || !data?.Page?.pageInfo?.hasNextPage) break
+    }
+    return out.slice(0, Q.PAGE_SIZE) as unknown[]
   }
 
   return {
@@ -1044,6 +1292,8 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     getRelated,
     getRelatedBatch,
     getRecommendations,
+    getAiringPool,
+    getFriends,
     getFriendsRates,
     getFriendsActivity,
     prefetchDetails,

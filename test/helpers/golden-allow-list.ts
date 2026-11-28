@@ -13,6 +13,8 @@ export const GOLDEN_NEW_KEYS: Readonly<Record<string, unknown>> = {
   anilistParkedQueues: {},
   anilistAnimeDetails: {},
   anilistIdMap: {},
+  anilistFriends: [],
+  anilistRecommendations: [],
   myanimelistCredentials: null,
   myanimelistUser: null,
   myanimelistSessionExpired: false,
@@ -22,6 +24,7 @@ export const GOLDEN_NEW_KEYS: Readonly<Record<string, unknown>> = {
   myanimelistAnimeDetails: {},
   myanimelistClientConfig: null,
   myanimelistClientSecret: null,
+  myanimelistRecommendations: [],
   trackerPrimary: null,
   trackerMirror: {},
   trackerFeatureSource: {}

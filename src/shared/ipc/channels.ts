@@ -172,18 +172,37 @@ export const CHANNELS = {
   TRACKER_BEGIN_AUTH: 'tracker:begin-auth',
   TRACKER_CANCEL_AUTH: 'tracker:cancel-auth',
   TRACKER_COMPLETE_AUTH: 'tracker:complete-auth',
+  // The detail page's "Copy from primary" to one mirror (#705).
+  TRACKER_COPY_FROM_PRIMARY: 'tracker:copy-from-primary',
   TRACKER_DISCARD_PARKED_QUEUE: 'tracker:discard-parked-queue',
+  // The airing calendar from the resolved `calendar` source (#709).
+  TRACKER_GET_CALENDAR: 'tracker:get-calendar',
   TRACKER_GET_CLIENT_CONFIG: 'tracker:get-client-config',
   // AniList's or MyAnimeList's cached details (#706); never the network.
   TRACKER_GET_DETAILS: 'tracker:get-details',
+  // The merged Friends page and detail block (#712). `SHIKIMORI_GET_FRIENDS`,
+  // `_FRIENDS_ACTIVITY` and `_FRIENDS_RATES` stay as delegating aliases until #717.
+  TRACKER_GET_FRIENDS: 'tracker:get-friends',
+  TRACKER_GET_FRIENDS_ACTIVITY: 'tracker:get-friends-activity',
+  TRACKER_GET_FRIENDS_RATES: 'tracker:get-friends-rates',
   TRACKER_GET_OFFLINE_QUEUE_LENGTH: 'tracker:get-offline-queue-length',
   TRACKER_GET_PARKED_QUEUES: 'tracker:get-parked-queues',
   TRACKER_GET_RATE: 'tracker:get-rate',
   TRACKER_GET_RATES: 'tracker:get-rates',
+  // For You from the resolved `forYou` source (#711), `{ force? }`. Shikimori's
+  // branch is `SHIKIMORI_GET_RECOMMENDATIONS`' body, which stays until #717.
+  TRACKER_GET_RECOMMENDATIONS: 'tracker:get-recommendations',
+  // The chronology from the resolved `chronology` source (#710).
+  TRACKER_GET_RELATED: 'tracker:get-related',
   TRACKER_GET_SYNC_STATUS: 'tracker:get-sync-status',
   TRACKER_LIST_ACCOUNTS: 'tracker:list-accounts',
   TRACKER_LOGOUT: 'tracker:logout',
   TRACKER_MARK_EPISODE_WATCHED: 'tracker:mark-episode-watched',
+  // The connect-time reconcile review of one tracker against the primary (#708).
+  TRACKER_RECONCILE_APPLY: 'tracker:reconcile-apply',
+  TRACKER_RECONCILE_CANCEL: 'tracker:reconcile-cancel',
+  TRACKER_RECONCILE_GET: 'tracker:reconcile-get',
+  TRACKER_RECONCILE_START: 'tracker:reconcile-start',
   TRACKER_SET_CLIENT_CONFIG: 'tracker:set-client-config',
   TRACKER_SET_FEATURE_SOURCE: 'tracker:set-feature-source',
   TRACKER_SET_MIRROR: 'tracker:set-mirror',
@@ -345,9 +364,17 @@ export const EVENT_CHANNELS = {
   TRACKER_ACCOUNTS_CHANGED: 'tracker:accounts-changed',
   // An AniList or MyAnimeList details-cache write (#706); never Shikimori's.
   TRACKER_DETAILS_UPDATED: 'tracker:details-updated',
+  // One source's friend cards after a background refresh (#712). Shikimori's
+  // also go out on `SHIKIMORI_FRIENDS_REFRESHED`, its cards only, until #717.
+  TRACKER_FRIENDS_REFRESHED: 'tracker:friends-refreshed',
   TRACKER_OFFLINE_QUEUE_CHANGED: 'tracker:offline-queue-changed',
   TRACKER_RATE_UPDATED: 'tracker:rate-updated',
   TRACKER_RATES_REFRESHED: 'tracker:rates-refreshed',
+  // One tracker's For You feed after a background rebuild (#711). Shikimori's
+  // also goes out on `SHIKIMORI_RECOMMENDATIONS_REFRESHED` until #717.
+  TRACKER_RECOMMENDATIONS_REFRESHED: 'tracker:recommendations-refreshed',
+  // The reconcile review's read and apply progress (#708).
+  TRACKER_RECONCILE_PROGRESS: 'tracker:reconcile-progress',
   TRACKER_SYNC_STATUS: 'tracker:sync-status',
 
   // Skip detection

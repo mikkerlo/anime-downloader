@@ -13,6 +13,8 @@
 //
 // Every reply carries `X-RateLimit-Limit: 60000` unless it sets its own, so
 // the limiter's spacing is 1 ms and real-timer tests aren't paced at 2 s.
+// A document that passes a nullable variable (or nothing) where the schema
+// wants a non-null argument (`NON_NULL_ARGS`) gets live AniList's 400 (#712).
 
 import * as fs from 'fs'
 import * as path from 'path'
@@ -67,6 +69,46 @@ export interface AniListServer {
 
 const OPERATION_RE = /^\s*(?:query|mutation)\s+(\w+)/
 
+/**
+ * The field arguments AniList's schema makes non-null, for the fields the app
+ * queries (#712): `Page.following(userId: Int!)` and `Page.followers(userId:
+ * Int!)`. Every other argument the app passes is nullable in the schema.
+ */
+export const NON_NULL_ARGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  following: { userId: 'Int!' },
+  followers: { userId: 'Int!' }
+}
+
+/**
+ * What live AniList answers a document with, before running it, when a
+ * non-null argument is missing or bound to a nullable variable: the 400 and
+ * its message, or null when the document is valid on that count.
+ */
+export function variableTypeError(query: string): string | null {
+  const header = /^\s*(?:query|mutation)\s+\w+\s*\(([^)]*)\)/.exec(query)?.[1] ?? ''
+  const declared = new Map<string, string>()
+  for (const m of header.matchAll(/\$(\w+)\s*:\s*([[\]\w!]+)/g)) declared.set(m[1], m[2])
+  for (const [field, args] of Object.entries(NON_NULL_ARGS)) {
+    for (const use of query.matchAll(new RegExp(`\\b${field}\\s*(\\(([^)]*)\\))?`, 'g'))) {
+      const passed = new Map<string, string>()
+      for (const a of (use[2] ?? '').matchAll(/(\w+)\s*:\s*(\$?\w+)/g)) passed.set(a[1], a[2])
+      for (const [arg, type] of Object.entries(args)) {
+        const value = passed.get(arg)
+        if (value === undefined) {
+          return `Field "${field}" argument "${arg}" of type "${type}" is required but not provided.`
+        }
+        if (!value.startsWith('$')) continue
+        const name = value.slice(1)
+        const got = declared.get(name)
+        if (got !== type) {
+          return `Variable "$${name}" of type "${got}" used in position expecting type "${type}".`
+        }
+      }
+    }
+  }
+  return null
+}
+
 export function createAniListServer(route: AniListRoute): AniListServer {
   const calls: AniListCall[] = []
   const realFetch = globalThis.fetch
@@ -83,7 +125,12 @@ export function createAniListServer(route: AniListRoute): AniListServer {
       token: auth ? auth.replace(/^Bearer /, '') : null
     }
     calls.push(call)
-    const reply = await route(call)
+    // As live AniList: a document that misuses a non-null argument is a 400
+    // before any route sees it.
+    const invalid = variableTypeError(call.query)
+    const reply: AniListReply = invalid
+      ? { status: 400, body: { data: null, errors: [{ message: invalid, status: 400 }] } }
+      : await route(call)
     if (reply.throws !== undefined) throw reply.throws
     return new Response(JSON.stringify(reply.body ?? { data: null }), {
       status: reply.status ?? 200,
@@ -137,11 +184,28 @@ const rateOf = (e: WorldEntry) => ({
   updatedAt: e.updatedAt
 })
 
+/** A media's calendar fields (#709): `Page.media(id_in)` answers it, keyed by AniList id. */
+export interface WorldAiring {
+  idMal?: number | null
+  isAdult?: boolean
+  format?: string
+  title?: { romaji: string | null; english: string | null }
+  nextAiringEpisode: { episode: number; airingAt: number } | null
+}
+
 export function createAniListWorld(
   opts: {
     entries?: WorldEntry[]
     media?: Record<number, number[]>
     scoreFormat?: AnilistScoreFormat
+    /** The `Calendar` operation's media, by AniList id; an id not here is omitted. */
+    airing?: Record<number, WorldAiring>
+    /**
+     * Asked first, after injected replies: an answer (or a held promise of
+     * one) for the operations the world doesn't model, e.g. For You's (#711);
+     * undefined falls through to the world.
+     */
+    route?: (call: AniListCall) => AniListReply | Promise<AniListReply> | undefined
   } = {}
 ): AniListWorld {
   const entries = new Map<number, WorldEntry>()
@@ -172,6 +236,8 @@ export function createAniListWorld(
   world.server = createAniListServer((call) => {
     const queue = injected.get(call.operation)
     if (queue && queue.length > 0) return queue.shift()!
+    const extra = opts.route?.(call)
+    if (extra !== undefined) return extra
     const v = call.variables
     switch (call.operation) {
       case 'IdMap':
@@ -255,6 +321,27 @@ export function createAniListWorld(
             }
           }
         }
+      }
+      case 'Calendar': {
+        // Out of order, as AniList answers; one row per media, matched on `id`.
+        const ids = (v.ids as number[]) ?? []
+        const out = ids.flatMap((id) => {
+          const a = opts.airing?.[id]
+          if (!a) return []
+          const idMal = a.idMal === undefined ? malOf(id) : a.idMal
+          return [
+            {
+              id,
+              idMal,
+              isAdult: a.isAdult ?? false,
+              format: a.format ?? 'TV',
+              title: a.title ?? { romaji: `#${idMal}`, english: null },
+              coverImage: { large: `https://s4.anilist.co/cover/${id}.jpg` },
+              nextAiringEpisode: a.nextAiringEpisode
+            }
+          ]
+        })
+        return { body: { data: { Page: { media: out.reverse() } } } }
       }
       case 'Viewer':
         return { body: anilistFixture('viewer') }

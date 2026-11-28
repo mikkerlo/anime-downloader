@@ -1,6 +1,6 @@
 // Shikimori's error classifier (#689). It mirrors the 6.x drain's branches in
 // their order, which the generic drain now applies through the class
-// (`services/trackers/sync.ts:571-619`); the first matching row wins. It never
+// (`services/trackers/sync.ts:605-653`); the first matching row wins. It never
 // returns `config`.
 
 import * as shikimori from '../shikimori'
@@ -12,7 +12,7 @@ export function classifyShikimoriError(err: unknown): TrackerErrorClass {
   // A dead session, whatever its status: `ensureFreshToken` re-throws the
   // refresh's own status, and an `invalid_grant` expiry is a 400. The class is
   // discriminated by call site, never by status (its doc comment above
-  // `src/main/shikimori.ts:89`), so it is checked ahead of the status rows.
+  // `src/main/shikimori.ts:91`), so it is checked ahead of the status rows.
   if (err instanceof shikimori.ShikiAuthError) return 'auth'
   if (err instanceof shikimori.ShikiApiError) {
     if (err.status === 401 || err.status === 403) return 'auth'

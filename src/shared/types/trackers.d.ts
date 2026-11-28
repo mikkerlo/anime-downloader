@@ -45,7 +45,10 @@ interface TrackerRateEntry {
   updatedAt: number | null
   anime: {
     title: string
+    // The Home rail's pick (#698); `posterOriginal` is the largest image, for
+    // the list page (#707).
     poster: string | null
+    posterOriginal?: string | null
     kind: string | null
     episodes: number | null
     episodesAired: number | null
@@ -58,10 +61,19 @@ interface TrackerRateEntry {
 // the title; `stale` when it came from the cached list (offline, or a failure
 // a queued write survives). `mediaId` is the tracker's own media id where it
 // isn't the MAL id: absent for Shikimori and MAL, AniList's from #703.
+// `tracker:get-rate` always sets the three per-title signals (#705); only a
+// result the renderer builds itself leaves them out. `queued`: the tracker's
+// live queue holds an entry for the title. `unmapped`: a fresh negative
+// `anilistIdMap` entry only (a cold map is not). `differs`: where this
+// tracker's projection differs from the primary's, by main's shared rule;
+// [] for the primary, for an unmapped title, and when the primary has no row.
 interface TrackerRateResult {
   values: TrackerRateValues | null
   stale: boolean
   mediaId?: number
+  queued?: boolean
+  unmapped?: boolean
+  differs?: SyncRateField[]
 }
 
 // `tracker:get-rates`. `queuedAfter` is the last queued `after` per MAL id in
@@ -156,6 +168,15 @@ interface TrackerAccountsState {
   // build, false in a packaged one until the flag lifts. Main always sends it;
   // a payload without it reads as false.
   newTrackerCardsEnabled?: boolean
+  // Connecting a second tracker (#701): true in an unpackaged build, false in
+  // a packaged one until the flag's flip (after #716). While false, a card for a
+  // tracker that isn't connected hides its Connect action when another
+  // tracker is. Main always sends it; a payload without it reads as false.
+  secondTrackerEnabled?: boolean
+  // The trackers main has a primary write path for (the fan-out's registered
+  // writers), in `TrackerId` order: the only ones the primary picker offers.
+  // Main always sends it; a payload without it reads as none.
+  primaryCapable?: TrackerId[]
 }
 
 // What `tracker:begin-auth` and `tracker:complete-auth` resolve to.
@@ -210,6 +231,133 @@ interface TrackerLogoutResult {
 // `resolveFeatureSource` (`src/shared/trackers/feature-source.ts`) resolves it.
 type TrackerFeature = 'calendar' | 'chronology' | 'forYou' | 'details' | 'airing'
 
+// ---- Calendar (#709) ---------------------------------------------------------
+
+// `tracker:get-calendar`: the resolved `calendar` source's calendar, in the
+// `shikimori:get-calendar` shape, and which tracker it came from. With no
+// source (no account, or MyAnimeList only) it is `trackerId: null` and empty.
+type TrackerCalendarResult = ShikiSnapshotResult<CalendarEntry[]> & {
+  trackerId: TrackerId | null
+}
+
+// ---- For You (#711) ----------------------------------------------------------
+
+// `tracker:get-recommendations`'s argument. `force` rebuilds an AniList or
+// MyAnimeList feed whatever its cache holds (the Refresh button); Shikimori
+// ignores it.
+interface TrackerGetRecommendationsOptions {
+  force?: boolean
+}
+
+// The resolved `forYou` source's feed. `entries` is null when there is nothing
+// to show (signed out, a failed build with no cache, or a build a logout
+// dropped) and `[]` when there are no scored titles to seed from. With no account it is
+// `trackerId: null`.
+interface TrackerRecommendationsResult {
+  trackerId: TrackerId | null
+  entries: RecommendationEntry[] | null
+}
+
+// `tracker:recommendations-refreshed`: a background rebuild of one tracker's
+// feed. The trackers store applies it only while that tracker is the source.
+interface TrackerRecommendationsRefreshedEvent {
+  trackerId: TrackerId
+  entries: RecommendationEntry[]
+}
+
+// ---- Friends (#712) ----------------------------------------------------------
+// One merged Friends page: every connected tracker with `getFriends` in the
+// capability matrix (Shikimori and AniList) contributes. People are not
+// de-duplicated across trackers.
+
+// How one source's read went. `error` is the message of a failed fetch, or of
+// an expired session (`sessionExpired`), beside whatever the cache still
+// served for it.
+interface TrackerFriendsSourceState {
+  status: 'ok' | 'error'
+  error?: string
+  sessionExpired?: boolean
+}
+
+// A friend card. Shikimori's is `ShikiFriendCard` plus `source` and
+// `presence: true`. AniList's (a followed user) has no presence (`online`
+// false, `lastOnlineAt` null), no `mutual` and no `watching`, and its `mean`
+// is on the 0–10 scale.
+interface TrackerFriendCard {
+  source: TrackerId
+  id: number
+  nickname: string
+  avatar: string
+  presence: boolean
+  lastOnlineAt: string | null
+  online: boolean
+  titles: number
+  mean: number
+  mutual: number | null
+  watching: ShikiFriendWatching | null
+}
+
+// `tracker:get-friends`: the merged cards (Shikimori's, then AniList's) and
+// each contributing source's state. No source: `{ cards: [], sources: {} }`.
+interface TrackerFriendsResult {
+  cards: TrackerFriendCard[]
+  sources: Partial<Record<TrackerId, TrackerFriendsSourceState>>
+}
+
+// `tracker:friends-refreshed`: one source's cards after a background refresh.
+interface TrackerFriendsRefreshedEvent {
+  trackerId: TrackerId
+  cards: TrackerFriendCard[]
+}
+
+// One activity item. Shikimori's keeps every `ShikiFriendActivityEntry` field.
+// An AniList item whose media has no MAL id has `malId: null` and no smotret
+// join, so it links to AniList only. `description` is plain text the app
+// builds; `friendUrl` and `titleUrl` are the source's pages.
+interface TrackerFriendActivityEntry {
+  source: TrackerId
+  friendId: number
+  friendNickname: string
+  friendAvatar: string
+  malId: number | null
+  animeName: string
+  animeImage: string
+  description: string
+  createdAt: string
+  smotretAnime: AnimeSearchResult | null
+  friendUrl: string
+  titleUrl: string | null
+}
+
+// One source's activity: its own snapshot result, and its state.
+type TrackerFriendsActivitySource = ShikiSnapshotResult<TrackerFriendActivityEntry[]> &
+  TrackerFriendsSourceState
+
+// `tracker:get-friends-activity`: every source's feed merged newest first.
+// `stale` when any contributing source is; `fetchedAt` is then the oldest
+// stale source's, and null when none of them has a snapshot.
+type TrackerFriendsActivityResult = ShikiSnapshotResult<TrackerFriendActivityEntry[]> & {
+  sources: Partial<Record<TrackerId, TrackerFriendsActivitySource>>
+}
+
+// A friend's rate on one title. `score` is 0–10 (AniList's POINT_100 / 10);
+// 0 means unscored.
+interface TrackerFriendRate {
+  source: TrackerId
+  nickname: string
+  avatar: string
+  status: ShikiUserRateStatus
+  score: number
+  episodes: number
+}
+
+// `tracker:get-friends-rates(malId)`: one list per contributing source, in
+// `shikimori`, `anilist` order.
+interface TrackerFriendRates extends TrackerFriendsSourceState {
+  source: TrackerId
+  rates: TrackerFriendRate[]
+}
+
 // ---- Details (#706) ----------------------------------------------------------
 
 // A title's details from a non-Shikimori tracker, normalized: what
@@ -250,4 +398,88 @@ interface TrackerSetMirrorResult {
   pendingMirrorChanges?: number
   discarded?: number
   offerReconcile?: boolean
+}
+
+// ---- The reconcile review (#708) ---------------------------------------------
+// The tracker under review ("other": just connected, or its mirror switched
+// back on) against the current primary. Main holds the review per tracker for
+// the session; nothing about it is stored.
+
+// A row's choice. `primary` / `other`: which side wins a `differs` row.
+// `add-to-other` / `add-to-primary`: copy a one-side title across. `remove`:
+// delete the reviewed tracker's entry (only where its provider can). "Skip" is
+// not a choice main holds: a skipped row is simply not sent.
+type TrackerReconcileChoice = 'primary' | 'other' | 'add-to-other' | 'add-to-primary' | 'remove'
+
+// One decision as the sheet sends it. `fields` are the fields it decides (a
+// `differs` row's differing fields; ignored for an add or a remove), and
+// `values` the winner's values as shown: what the user decided on. `loser` is
+// a `differs` choice's other side as shown (null for an add or a remove): if
+// either side moved by the time its page is queued, the row comes back.
+interface TrackerReconcileDecision {
+  malId: number
+  choice: TrackerReconcileChoice
+  fields: SyncRateField[]
+  values: TrackerRateValues
+  loser: TrackerRateValues | null
+}
+
+// One row. `key` is `mal:<id>`, or `unkeyed:<n>` for a listed entry with no
+// MAL id. `primary` / `other` are each side's projected values (null with no
+// entry). `fields`: a `differs` row's differing fields. `reason`: an
+// `unmatched` row's (`not-on-<tracker>`, `no-mal-id`). `error`: a pending
+// lookup's or a failed remove's. `decision`: held, its page not queued yet.
+// `returned`: an apply-time recompute put the row back to undecided.
+interface TrackerReconcileRow {
+  key: string
+  malId: number | null
+  category: 'differs' | 'only-primary' | 'only-other' | 'unmatched' | 'pending-lookup'
+  title: string
+  poster: string | null
+  primary: TrackerRateValues | null
+  other: TrackerRateValues | null
+  fields: SyncRateField[]
+  reason?: string
+  error?: string | null
+  decision?: TrackerReconcileChoice
+  returned?: boolean
+}
+
+// The winners queued to one tracker. `sent` of `total` have settled; `failed`
+// will not be sent (a dropped item, a failed remove: each row carries its
+// error); `etaMs` is null for a target with no limiter rate (Shikimori, MAL).
+// `error` is why its pages are paused (rate limited, session expired,
+// offline), else null.
+interface TrackerReconcileTarget {
+  trackerId: TrackerId
+  sent: number
+  failed: number
+  total: number
+  etaMs: number | null
+  error: string | null
+}
+
+// `tracker:reconcile-start` / `-get` / `-apply`. `phase` is `reading` while
+// the reviewed list (and any id-map lookups) is read. `canRemove` says whether
+// the reviewed tracker's provider can delete (never Shikimori).
+interface TrackerReconcileState {
+  trackerId: TrackerId
+  primary: TrackerId
+  phase: 'reading' | 'ready'
+  readError: string | null
+  canRemove: boolean
+  rows: TrackerReconcileRow[]
+  targets: TrackerReconcileTarget[]
+}
+
+// `tracker:reconcile-progress`. `read`: the list read and the id-map lookups.
+// `apply`: one target's winners (`target`), with `etaMs` null where that
+// target has no limiter rate.
+interface TrackerReconcileProgressEvent {
+  trackerId: TrackerId
+  phase: 'read' | 'apply'
+  done: number
+  total: number
+  etaMs: number | null
+  target?: TrackerId
 }

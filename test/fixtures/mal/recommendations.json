@@ -1,18 +1,54 @@
 {
   "id": 5114,
   "title": "Fullmetal Alchemist: Brotherhood",
+  "related_anime": [
+    {
+      "node": {
+        "id": 121,
+        "title": "Fullmetal Alchemist",
+        "main_picture": {
+          "medium": "https://cdn.myanimelist.net/images/anime/10/75815.jpg"
+        }
+      },
+      "relation_type": "alternative_version",
+      "relation_type_formatted": "Alternative version"
+    },
+    {
+      "node": {
+        "id": 9135,
+        "title": "Fullmetal Alchemist: The Sacred Star of Milos"
+      },
+      "relation_type": "side_story",
+      "relation_type_formatted": "Side story"
+    },
+    {
+      "node": {
+        "id": 6421,
+        "title": "Fullmetal Alchemist: Brotherhood Specials"
+      },
+      "relation_type": "other",
+      "relation_type_formatted": "Other"
+    }
+  ],
   "recommendations": [
     {
       "node": {
         "id": 11061,
-        "title": "Hunter x Hunter (2011)"
+        "title": "Hunter x Hunter (2011)",
+        "main_picture": {
+          "medium": "https://cdn.myanimelist.net/images/anime/1337/99013.jpg",
+          "large": "https://cdn.myanimelist.net/images/anime/1337/99013l.jpg"
+        }
       },
       "num_recommendations": 120
     },
     {
       "node": {
         "id": 1575,
-        "title": "Code Geass: Hangyaku no Lelouch"
+        "title": "Code Geass: Hangyaku no Lelouch",
+        "main_picture": {
+          "medium": "https://cdn.myanimelist.net/images/anime/5/50331.jpg"
+        }
       },
       "num_recommendations": 80
     }

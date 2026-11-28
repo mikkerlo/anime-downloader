@@ -32,6 +32,11 @@ export function plainCodec(trackerId: TrackerId): TrackerRateCacheCodec<unknown,
       ...(remoteId !== undefined ? { remoteId } : {}),
       values: { ...values }
     }),
+    patchFromRead: (row, entry) => ({
+      ...row,
+      remoteId: entry.remoteId,
+      values: { ...entry.values }
+    }),
     entryOf: (row) => ({
       trackerId,
       malId: row.malId,
@@ -88,6 +93,12 @@ export function datedCodec(
       ...(remoteId !== undefined ? { remoteId } : {}),
       values: { ...values },
       updatedAt: now()
+    }),
+    // A live read (#752): the server's values; the fake entry carries no time of its own.
+    patchFromRead: (row, entry) => ({
+      ...row,
+      remoteId: entry.remoteId,
+      values: { ...entry.values }
     }),
     entryOf: (row) => ({
       ...plain.entryOf(row),

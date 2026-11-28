@@ -350,6 +350,8 @@ interface Api {
     opts?: TrackerUpdateRateOptions
   ) => Promise<TrackerRateValues>
   trackerMarkEpisodeWatched: (malId: number, epNum: number) => Promise<TrackerRateValues | null>
+  // "Copy from primary" (#705): resolves that tracker's projection afterwards.
+  trackerCopyFromPrimary: (trackerId: TrackerId, malId: number) => Promise<TrackerRateValues | null>
   trackerGetSyncStatus: (trackerId: TrackerId) => Promise<TrackerSyncStatus>
   trackerGetOfflineQueueLength: (trackerId: TrackerId) => Promise<number>
   trackerTriggerSync: (trackerId?: TrackerId) => Promise<void>
@@ -361,9 +363,25 @@ interface Api {
   onTrackerOfflineQueueChanged: (
     callback: (data: TrackerOfflineQueueChangedEvent) => void
   ) => Unsubscribe
+  // The calendar (#709)
+  trackerGetCalendar: (force?: boolean) => Promise<TrackerCalendarResult>
   // Details (#706)
   trackerGetDetails: (malId: number, trackerId?: TrackerId) => Promise<TrackerDetails | null>
   onTrackerDetailsUpdated: (callback: (data: TrackerDetailsUpdatedEvent) => void) => Unsubscribe
+  // The chronology (#710)
+  trackerGetRelated: (malId: number) => Promise<ShikiRelatedEntry[]>
+  // Friends (#712)
+  trackerGetFriends: () => Promise<TrackerFriendsResult>
+  trackerGetFriendsActivity: () => Promise<TrackerFriendsActivityResult>
+  trackerGetFriendsRates: (malId: number) => Promise<TrackerFriendRates[]>
+  onTrackerFriendsRefreshed: (callback: (data: TrackerFriendsRefreshedEvent) => void) => Unsubscribe
+  // For You (#711)
+  trackerGetRecommendations: (
+    opts?: TrackerGetRecommendationsOptions
+  ) => Promise<TrackerRecommendationsResult>
+  onTrackerRecommendationsRefreshed: (
+    callback: (data: TrackerRecommendationsRefreshedEvent) => void
+  ) => Unsubscribe
   // Accounts, auth and logout (#695)
   trackerListAccounts: () => Promise<TrackerAccountsState>
   trackerBeginAuth: (trackerId: TrackerId) => Promise<TrackerAuthResult>
@@ -388,6 +406,17 @@ interface Api {
     trackerId: TrackerId | null
   ) => Promise<TrackerAccountsState>
   onTrackerAccountsChanged: (callback: (data: TrackerAccountsState) => void) => Unsubscribe
+  // The connect-time reconcile review (#708).
+  trackerReconcileStart: (trackerId: TrackerId) => Promise<TrackerReconcileState>
+  trackerReconcileGet: (trackerId: TrackerId) => Promise<TrackerReconcileState | null>
+  trackerReconcileApply: (
+    trackerId: TrackerId,
+    decisions: TrackerReconcileDecision[]
+  ) => Promise<TrackerReconcileState>
+  trackerReconcileCancel: (trackerId: TrackerId) => Promise<void>
+  onTrackerReconcileProgress: (
+    callback: (data: TrackerReconcileProgressEvent) => void
+  ) => Unsubscribe
 
   // Syncplay (Watch Together)
   syncplayConnect: (cfg: SyncplayConnectConfig) => Promise<void>

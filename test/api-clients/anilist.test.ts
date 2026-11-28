@@ -12,9 +12,11 @@ import {
   createAniListServer,
   createAniListWorld,
   createTestAniList,
+  variableTypeError,
   type AniListServer,
   type AniListWorld
 } from '../helpers/anilist-server'
+import * as Q from '../../src/main/trackers/anilist/queries'
 import {
   ENTRY_SELECTION,
   MEDIA_LIST,
@@ -152,6 +154,8 @@ describe('MediaListCollection: the list read', () => {
       anime: {
         title: 'Demon Slayer',
         poster: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101.jpg',
+        // #707: `large` is the biggest cover the queries ask for.
+        posterOriginal: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx101.jpg',
         kind: 'TV',
         episodes: 26,
         episodesAired: 26,
@@ -241,6 +245,55 @@ describe('MediaList: getEntry', () => {
     expect(second).toBeInstanceOf(AniListSessionError)
     expect(second.cause).toMatchObject({ status: 401, body: '' })
     expect(server!.of('MediaList')).toHaveLength(1)
+  })
+})
+
+// #752: a live read written back into the cache, with the server's fields.
+describe('the rate cache codec: patchFromRead', () => {
+  const cachedRow = () => {
+    const listed = anilistFixture<{
+      data: { MediaListCollection: { lists: { entries: AniListListEntry[] }[] } }
+    }>('media-list-collection-1').data.MediaListCollection.lists[0].entries[0]
+    // An older row for the same entry: episodes 5, a POINT_100 60, an older clock.
+    return {
+      entry: { ...listed, score: 60, progress: 5, updatedAt: 1_700_000_000 },
+      smotretAnime: { id: 100 } as never
+    }
+  }
+
+  it("writes the native fields and updatedAt seconds, not now(), and keeps the media and smotret join; on POINT_5 the row reads back as getEntry's values", async () => {
+    serve((call) =>
+      call.operation === 'IdMap'
+        ? { body: { data: { Page: { media: [{ id: 101, idMal: 1 }] } } } }
+        : { body: anilistFixture('media-list') }
+    )
+    const { provider } = await createTestAniList({
+      user: { ...ALICE, scoreFormat: 'POINT_5' },
+      provider: { now: () => 1_800_000_000_000 }
+    })
+    const entry = (await provider.getEntry(SESSION, { malId: 1, remoteId: null }))!
+    const row = cachedRow()
+
+    const patched = provider.rateCache.patchFromRead(row, entry)
+
+    expect(patched.entry).toEqual({
+      ...row.entry,
+      id: 9001,
+      status: 'CURRENT',
+      score: 85,
+      progress: 7,
+      repeat: 0,
+      updatedAt: 1_764_000_000
+    })
+    expect(patched.entry.media).toBe(row.entry.media)
+    expect(patched.smotretAnime).toBe(row.smotretAnime)
+    // The raw 85 reads as the app's 9, which a POINT_5 `patch` can't keep.
+    expect(provider.rateCache.read(patched)).toEqual({ remoteId: 9001, values: entry.values })
+    expect(
+      provider.rateCache.read(provider.rateCache.patch(row, entry.values)).values.score
+    ).not.toBe(entry.values.score)
+    // A second identical read-patch changes nothing.
+    expect(provider.rateCache.patchFromRead(patched, entry)).toEqual(patched)
   })
 })
 
@@ -406,6 +459,37 @@ describe('DeleteMediaListEntry', () => {
   })
 })
 
+// Live AniList validates argument nullability before running a document
+// (#712's real-account check: `Following($userId: Int)` was a 400).
+describe('variable types', () => {
+  it('every document binds a non-null argument to a non-null variable', () => {
+    const docs = Object.entries(Q as Record<string, unknown>).filter(
+      (e): e is [string, string] =>
+        typeof e[1] === 'string' && /^\s*(?:query|mutation)\s/.test(e[1])
+    )
+    expect(docs.map(([name]) => name)).toContain('FOLLOWING')
+    for (const [name, doc] of docs) expect(variableTypeError(doc), name).toBeNull()
+  })
+
+  it('the fixture server answers a misused non-null argument with live AniList’s 400', async () => {
+    const bad = 'query F($userId: Int) { Page { following(userId: $userId) { id } } }'
+    expect(variableTypeError(bad)).toBe(
+      'Variable "$userId" of type "Int" used in position expecting type "Int!".'
+    )
+    expect(variableTypeError('query F { Page { following { id } } }')).toMatch(/is required/)
+    expect(
+      variableTypeError('query F($userId: Int!) { Page { following(userId: $userId) { id } } }')
+    ).toBeNull()
+    const s = serve(() => ({ body: { data: {} } }))
+    const res = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      body: JSON.stringify({ query: bad, variables: { userId: 1 } })
+    })
+    expect(res.status).toBe(400)
+    expect(s.calls).toHaveLength(1)
+  })
+})
+
 describe('capabilities', () => {
   it('Page.media(idMal_in): results out of order are matched on idMal, an adult title maps, nothing filters isAdult', async () => {
     const s = serve(() => ({ body: anilistFixture('page-media-idmal') }))
@@ -452,20 +536,107 @@ describe('capabilities', () => {
     expect(s.calls[0]).toMatchObject({ operation: 'RelatedBatch', variables: { ids: [101, 111] } })
   })
 
-  it('getRecommendations: Media.recommendations, adult ones filtered by displayAdultContent', async () => {
-    serve((call) =>
-      call.operation === 'IdMap'
-        ? { body: { data: { Page: { media: [{ id: 101, idMal: 1 }] } } } }
-        : { body: anilistFixture('recommendations') }
-    )
+  describe('getRecommendations: For You’s seed batch (#711)', () => {
+    const mapped = { anilistIdMap: { '1': { anilistId: 101, at: 1 } } }
+
+    it('one Recommendations request on the mapped media ids, the document pinned', async () => {
+      const s = serve(() => ({ body: anilistFixture('recommendations') }))
+      const { provider } = await createTestAniList({ seed: mapped })
+      const out = await provider.getRecommendations([1])
+      expect(s.calls.map((c) => c.operation)).toEqual(['Recommendations'])
+      expect(s.calls[0].variables).toEqual({ ids: [101] })
+      expect(s.calls[0].token).toBeNull()
+      // The document the fixture answers, against AniList's complexity limit
+      // (#703 Risks): 10 nodes per seed, the seed's and the candidates' edges.
+      const query = s.calls[0].query
+      expect(query).toContain('media(id_in: $ids, type: ANIME)')
+      expect(query).toContain('recommendations(sort: RATING_DESC, perPage: 10)')
+      expect(query).toContain('relations { edges { relationType node { id idMal type } } }')
+      expect(query).toContain('relations { edges { relationType node { idMal type } } }')
+      expect(query).toContain(
+        'id idMal type title { romaji english } coverImage { large } format averageScore genres isAdult'
+      )
+      expect(out).toHaveLength(1)
+      expect(out[0]).toMatchObject({ id: 101, idMal: 1 })
+      expect(out[0].edges.map((e) => e.relationType)).toEqual(['SEQUEL', 'CHARACTER', 'ADAPTATION'])
+      // The adult one (displayAdultContent false), the deleted one, the manga:
+      // left out. The one with no MAL id stays for the source to drop.
+      expect(out[0].recommendations.map((m) => m.id)).toEqual([301, 305])
+    })
+
+    it('an adult recommendation stays with displayAdultContent on', async () => {
+      serve(() => ({ body: anilistFixture('recommendations') }))
+      const { provider } = await createTestAniList({
+        seed: mapped,
+        user: { ...ALICE, displayAdultContent: true }
+      })
+      const out = await provider.getRecommendations([1])
+      expect(out[0].recommendations.map((m) => m.id)).toEqual([301, 302, 305])
+    })
+
+    it('a seed with no positive id-map entry is skipped with no lookup, and nothing is sent', async () => {
+      const s = serve(() => ({ body: anilistFixture('recommendations') }))
+      const warn = vi.fn()
+      const { provider } = await createTestAniList({
+        seed: { anilistIdMap: { '2': { anilistId: null, at: Date.now() } } },
+        provider: { log: { log: () => {}, warn } }
+      })
+      expect(await provider.getRecommendations([1, 2])).toEqual([])
+      expect(s.calls).toEqual([])
+      expect(warn).toHaveBeenCalledTimes(2)
+    })
+
+    it('at the caller’s class: prefetch for a background rebuild', async () => {
+      serve(() => ({ body: anilistFixture('recommendations') }))
+      const t = await createTestAniList({ seed: mapped })
+      const schedule = vi.spyOn(t.limiter, 'schedule')
+      await t.provider.getRecommendations([1], { priority: 'prefetch' })
+      expect(schedule.mock.calls.map(([o]) => o.priority)).toEqual(['prefetch'])
+    })
+
+    it('a complexity refusal splits the batch into two halves, one after the other', async () => {
+      const s = serve((call) =>
+        (call.variables.ids as number[]).length > 4
+          ? { status: 400, body: anilistFixture('complexity-400') }
+          : { body: { data: { Page: { media: [] } } } }
+      )
+      const ids = Array.from({ length: 8 }, (_, i) => i + 1)
+      const { provider } = await createTestAniList({
+        seed: {
+          anilistIdMap: Object.fromEntries(
+            ids.map((m) => [String(m), { anilistId: 100 + m, at: 1 }])
+          )
+        }
+      })
+      await provider.getRecommendations(ids)
+      expect(s.calls.map((c) => c.variables.ids)).toEqual([
+        [101, 102, 103, 104, 105, 106, 107, 108],
+        [101, 102, 103, 104],
+        [105, 106, 107, 108]
+      ])
+    })
+
+    it('any other failure is not split', async () => {
+      const s = serve(() => ({ status: 500, body: { errors: [{ message: 'boom', status: 500 }] } }))
+      const { provider } = await createTestAniList({
+        seed: { anilistIdMap: { '1': { anilistId: 101, at: 1 }, '2': { anilistId: 102, at: 1 } } }
+      })
+      await expect(provider.getRecommendations([1, 2])).rejects.toThrow()
+      expect(s.calls).toHaveLength(1)
+    })
+  })
+
+  it('getAiringPool: RELEASING by popularity, 30, adult titles filtered', async () => {
+    const s = serve(() => ({ body: anilistFixture('airing-pool') }))
     const { provider } = await createTestAniList()
-    const out = (await provider.getRecommendations([1])) as {
-      seedMalId: number
-      recommendations: { mediaRecommendation: { id: number } }[]
-    }[]
-    expect(out).toHaveLength(1)
-    expect(out[0].seedMalId).toBe(1)
-    expect(out[0].recommendations.map((n) => n.mediaRecommendation.id)).toEqual([301])
+    const out = await provider.getAiringPool()
+    expect(s.calls.map((c) => c.operation)).toEqual(['AiringPool'])
+    expect(s.calls[0].query).toContain('Page(perPage: 30)')
+    expect(s.calls[0].query).toContain(
+      'media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC)'
+    )
+    expect(s.calls[0].query).toContain('relations { edges { relationType node { idMal type } } }')
+    expect(out.map((m) => m.id)).toEqual([401])
   })
 
   it('getFriendsRates: Page.mediaList(mediaId, isFollowing) with the AniList id and the session’s token', async () => {
@@ -475,21 +646,285 @@ describe('capabilities', () => {
         : { body: anilistFixture('friends-rates') }
     )
     const { provider } = await createTestAniList()
-    const out = await provider.getFriendsRates(SESSION, 1)
+    const out = (await provider.getFriendsRates(SESSION, 1)) as { score: number }[]
     expect(out).toHaveLength(2)
+    // POINT_100 as read; a 0 is unscored.
+    expect(out.map((r) => r.score)).toEqual([85, 0])
     const call = s.of('FriendsRates')[0]
     expect(call.variables).toEqual({ mediaId: 101, page: 1 })
     expect(call.token).toBe('tok-alice')
     expect(call.query).toContain('mediaList(mediaId: $mediaId, isFollowing: true)')
+    expect(call.query).toContain('score(format: POINT_100)')
+    // One page of 50 (#712), though the fixture says there is another.
+    expect(s.of('FriendsRates')).toHaveLength(1)
   })
 
-  it('getFriendsActivity: Page.activities(isFollowing, type_in: [ANIME_LIST]), adult media filtered', async () => {
+  it('getFriendsRates for a title AniList doesn’t have: no request at all', async () => {
+    const s = serve(() => ({ body: anilistFixture('friends-rates') }))
+    const { provider } = await createTestAniList({
+      seed: { anilistIdMap: { '1': { anilistId: null, at: Date.now() } } }
+    })
+    expect(await provider.getFriendsRates(SESSION, 1)).toEqual([])
+    expect(s.calls).toEqual([])
+  })
+
+  it('getFriendsActivity: Page.activities(isFollowing, type_in: [ANIME_LIST]), one page, adult media filtered', async () => {
     const s = serve(() => ({ body: anilistFixture('activities') }))
     const { provider } = await createTestAniList()
-    const out = (await provider.getFriendsActivity(SESSION)) as { id: number }[]
-    expect(out.map((a) => a.id)).toEqual([7001])
+    const out = (await provider.getFriendsActivity(SESSION)) as {
+      id: number
+      progress: string | null
+    }[]
+    expect(out.map((a) => a.id)).toEqual([7001, 7003])
+    // `progress` is a string, a range kept as given.
+    expect(out[1].progress).toBe('1 - 3')
+    expect(s.calls).toHaveLength(1)
+    expect(s.calls[0].variables).toEqual({ page: 1, userId: ALICE.id })
     expect(s.calls[0].query).toContain('activities(isFollowing: true, type_in: [ANIME_LIST]')
+    expect(s.calls[0].query).toContain('perPage: 50')
     expect(s.calls[0].token).toBe('tok-alice')
+  })
+
+  // #756's real-account check (2026-11-28): live AniList honours `userId_not`
+  // under `isFollowing: true`, so the argument stays.
+  it('the request excludes the viewer server-side', async () => {
+    const s = serve(() => ({ body: anilistFixture('activities') }))
+    const { provider } = await createTestAniList()
+    await provider.getFriendsActivity(SESSION)
+    const call = s.of('FriendsActivity')[0]
+    expect(call.variables).toEqual({ page: 1, userId: ALICE.id })
+    expect(call.query).toContain('query FriendsActivity($page: Int, $userId: Int)')
+    expect(call.query).toContain('type_in: [ANIME_LIST], userId_not: $userId')
+    expect(variableTypeError(call.query)).toBeNull()
+  })
+
+  it('getFriendsActivity logs each page’s row count and how many were the viewer’s', async () => {
+    serve(() => ({ body: anilistFixture('activities') }))
+    const log = vi.fn()
+    const { provider } = await createTestAniList({ provider: { log: { log, warn: () => {} } } })
+    await provider.getFriendsActivity(SESSION)
+    expect(log.mock.calls.map((c) => String(c[0]))).toEqual([
+      "[anilist] activity: page 1, 4 rows, 1 the viewer's"
+    ])
+  })
+
+  // #756: the viewer's rows take page slots. The stub ignores `userId_not`, as
+  // the Verify's "ignored" outcome would, so the top-up page is what's tested.
+  describe('getFriendsActivity: the top-up page', () => {
+    const BOB = { id: 6001, name: 'bob', avatar: { medium: null } }
+    const VIEWER = { id: ALICE.id, name: ALICE.nickname, avatar: { medium: null } }
+    const row = (id: number, user: typeof BOB) => ({
+      id,
+      status: 'watched episode',
+      progress: '1',
+      createdAt: id,
+      user,
+      media: { id: 101, idMal: 1, isAdult: false }
+    })
+    /** `count` rows from id `top` down, the ones `isViewer` picks the viewer's. */
+    const rows = (top: number, count: number, isViewer: (i: number) => boolean) =>
+      Array.from({ length: count }, (_, i) => row(top - i, isViewer(i) ? VIEWER : BOB))
+    const page = (activities: unknown[], hasNextPage: boolean) => ({
+      body: { data: { Page: { pageInfo: { hasNextPage }, activities } } }
+    })
+    /** 40 of the viewer's rows and every fifth one bob's, ids 1100 down to 1051. */
+    const mostlyViewer = rows(1100, 50, (i) => i % 5 !== 0)
+    const friendIdsOf = (p: ReturnType<typeof rows>) =>
+      p.filter((a) => a.user.id !== ALICE.id).map((a) => a.id)
+
+    it('an active viewer’s page still yields friend rows', async () => {
+      const second = rows(1050, 50, () => false)
+      const s = serve((call) =>
+        call.variables.page === 1 ? page(mostlyViewer, true) : page(second, true)
+      )
+      const log = vi.fn()
+      const { provider } = await createTestAniList({ provider: { log: { log, warn: () => {} } } })
+      const out = (await provider.getFriendsActivity(SESSION)) as { id: number }[]
+      expect(out.map((a) => a.id)).toEqual([
+        ...friendIdsOf(mostlyViewer),
+        ...second.slice(0, 40).map((a) => a.id)
+      ])
+      const calls = s.of('FriendsActivity')
+      expect(calls.map((c) => c.variables.page)).toEqual([1, 2])
+      expect(calls.map((c) => c.token)).toEqual(['tok-alice', 'tok-alice'])
+      expect(log.mock.calls.map((c) => String(c[0]))).toEqual([
+        "[anilist] activity: page 1, 50 rows, 40 the viewer's",
+        "[anilist] activity: page 2, 50 rows, 0 the viewer's"
+      ])
+    })
+
+    it('page 2’s viewer rows and duplicate ids are dropped', async () => {
+      // An activity logged between the two requests shifts the offset, so
+      // page 1's last friend row comes back first on page 2.
+      const repeated = mostlyViewer[45]
+      expect(repeated.user.id).toBe(BOB.id)
+      const second = [repeated, ...rows(1050, 49, (i) => i < 3)]
+      serve((call) => (call.variables.page === 1 ? page(mostlyViewer, true) : page(second, false)))
+      const { provider } = await createTestAniList()
+      const out = (await provider.getFriendsActivity(SESSION)) as {
+        id: number
+        user: { id: number }
+      }[]
+      expect(out.filter((a) => a.id === repeated.id)).toHaveLength(1)
+      expect(out.filter((a) => a.user.id === ALICE.id)).toEqual([])
+      expect(out.map((a) => a.id)).toEqual([
+        ...friendIdsOf(mostlyViewer),
+        ...rows(1047, 40, () => false).map((a) => a.id)
+      ])
+    })
+
+    it('a page that is exactly half the viewer’s reads no second page', async () => {
+      const half = rows(1100, 50, (i) => i % 2 === 0)
+      const s = serve(() => page(half, true))
+      const { provider } = await createTestAniList()
+      const out = await provider.getFriendsActivity(SESSION)
+      expect(out).toHaveLength(25)
+      expect(s.of('FriendsActivity')).toHaveLength(1)
+    })
+
+    it('no second page when hasNextPage is false', async () => {
+      const s = serve(() => page(mostlyViewer, false))
+      const { provider } = await createTestAniList()
+      const out = await provider.getFriendsActivity(SESSION)
+      expect(out).toHaveLength(10)
+      expect(s.of('FriendsActivity')).toHaveLength(1)
+    })
+
+    it('a failed page 2 keeps page 1’s friend rows, and warns', async () => {
+      const s = serve((call) =>
+        call.variables.page === 1
+          ? page(mostlyViewer, true)
+          : { status: 500, body: { data: null, errors: [{ message: 'boom', status: 500 }] } }
+      )
+      const warn = vi.fn()
+      const { provider } = await createTestAniList({
+        provider: { log: { log: () => {}, warn } }
+      })
+      const out = (await provider.getFriendsActivity(SESSION)) as { id: number }[]
+      expect(out.map((a) => a.id)).toEqual(friendIdsOf(mostlyViewer))
+      expect(s.of('FriendsActivity')).toHaveLength(2)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0][0])).toMatch(/activity: page 2 failed/)
+    })
+
+    it('a refused token on page 2 rejects the read and ends the session', async () => {
+      serve((call) =>
+        call.variables.page === 1
+          ? page(mostlyViewer, true)
+          : { status: 400, body: anilistFixture('invalid-token-400') }
+      )
+      const t = await createTestAniList()
+      const err = await t.provider.getFriendsActivity(SESSION).catch((e) => e)
+      expect(err).toBeInstanceOf(AniListApiError)
+      expect(classifyAnilistError(err)).toBe('auth')
+      expect(t.onSessionExpired).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  // #712's real-account check: `isFollowing: true` still answers the viewer's
+  // own list activity, which the Friends feed badged as a friend's.
+  it('the viewer’s own activity and own rate are never a friend’s, even with no follows', async () => {
+    const own = (over: Record<string, unknown>) => ({
+      user: { id: ALICE.id, name: ALICE.nickname, avatar: { medium: null } },
+      ...over
+    })
+    serve((call) => {
+      if (call.operation === 'IdMap') {
+        return { body: { data: { Page: { media: [{ id: 101, idMal: 1 }] } } } }
+      }
+      if (call.operation === 'FriendsRates') {
+        return {
+          body: {
+            data: { Page: { mediaList: [own({ status: 'CURRENT', score: 60, progress: 2 })] } }
+          }
+        }
+      }
+      return {
+        body: {
+          data: {
+            Page: {
+              activities: [
+                own({
+                  id: 1,
+                  status: 'watched episode',
+                  progress: '3',
+                  createdAt: 1,
+                  media: { id: 101, idMal: 1, isAdult: false }
+                })
+              ]
+            }
+          }
+        }
+      }
+    })
+    const { provider } = await createTestAniList()
+    expect(await provider.getFriendsActivity(SESSION)).toEqual([])
+    expect(await provider.getFriendsRates(SESSION, 1)).toEqual([])
+  })
+
+  it('getFriends: Page.following(userId) over two pages, meanScore 0–100 normalized to 0–10', async () => {
+    const s = serve((call) =>
+      call.variables.page === 1
+        ? { body: anilistFixture('following-1') }
+        : { body: anilistFixture('following-2') }
+    )
+    const { provider } = await createTestAniList()
+    const out = await provider.getFriends(SESSION)
+    expect(out).toEqual([
+      {
+        id: 6001,
+        nickname: 'bob',
+        avatar: 'https://s4.anilist.co/file/anilistcdn/user/avatar/medium/b6001.png',
+        titles: 312,
+        mean: 7.84
+      },
+      { id: 6002, nickname: 'carol', avatar: '', titles: 0, mean: 0 },
+      { id: 6003, nickname: 'dave', avatar: '', titles: 45, mean: 8.5 }
+    ])
+    expect(s.of('Following').map((c) => c.variables)).toEqual([
+      { userId: ALICE.id, page: 1 },
+      { userId: ALICE.id, page: 2 }
+    ])
+    expect(s.calls[0].token).toBe('tok-alice')
+    expect(s.calls[0].query).toContain('following(userId: $userId')
+    expect(s.calls[0].query).toContain('statistics { anime { count meanScore } }')
+  })
+
+  it('getFriends stops at 4 pages of 50 when a fifth is there, and logs the truncation', async () => {
+    const page = (n: number) => ({
+      data: {
+        Page: {
+          pageInfo: { hasNextPage: true },
+          following: [{ id: 9000 + n, name: `u${n}`, avatar: null, statistics: null }]
+        }
+      }
+    })
+    const s = serve((call) => ({ body: page(call.variables.page as number) }))
+    const warn = vi.fn()
+    const { provider } = await createTestAniList({ provider: { log: { log: () => {}, warn } } })
+    const out = await provider.getFriends(SESSION)
+    expect(out.map((u) => u.id)).toEqual([9001, 9002, 9003, 9004])
+    expect(s.of('Following')).toHaveLength(4)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0][0])).toMatch(/following: more than 200/)
+  })
+
+  it('the friends reads check `errors` on a 200', async () => {
+    serve((call) =>
+      call.operation === 'IdMap'
+        ? { body: { data: { Page: { media: [{ id: 101, idMal: 1 }] } } } }
+        : { status: 200, body: anilistFixture('error-on-200') }
+    )
+    const { provider } = await createTestAniList()
+    for (const read of [
+      () => provider.getFriends(SESSION),
+      () => provider.getFriendsActivity(SESSION),
+      () => provider.getFriendsRates(SESSION, 1)
+    ]) {
+      const err = await read().catch((e) => e)
+      expect(err).toBeInstanceOf(AniListApiError)
+      expect(err).toMatchObject({ status: 200, errorStatus: 500 })
+    }
   })
 
   it('a 200 carrying errors rejects', async () => {
@@ -763,16 +1198,20 @@ describe('tracker:get-rate carries AniList’s mediaId (§ 5)', () => {
     expect(await getRate(1)).toEqual({
       values: { episodes: 7, status: 'watching', score: 9, rewatches: 0 },
       stale: false,
-      mediaId: 101
+      mediaId: 101,
+      queued: false,
+      unmapped: false,
+      differs: []
     })
   })
 
-  it('an unmapped title (a negative entry) carries none, and reads as no row', async () => {
+  it('an unmapped title (a negative entry) carries none, and reads as no row, unmapped (#705)', async () => {
+    const unmapped = { values: null, stale: false, queued: false, unmapped: true, differs: [] }
     // MAL 2's lookup omits it: a negative entry.
-    expect(await getRate(2)).toEqual({ values: null, stale: false })
+    expect(await getRate(2)).toEqual(unmapped)
     expect(world.server.of('IdMap')).toHaveLength(1)
     // Asked again, the negative entry answers: no second lookup.
-    expect(await getRate(2)).toEqual({ values: null, stale: false })
+    expect(await getRate(2)).toEqual(unmapped)
     expect(world.server.of('IdMap')).toHaveLength(1)
   })
 
@@ -821,9 +1260,13 @@ describe('tracker:get-rate carries AniList’s mediaId (§ 5)', () => {
     } as unknown as AppDeps)
     const h = new Map((ipcMain.handle as unknown as Mock).mock.calls.map(([c, fn]) => [c, fn]))
     const out = (await h.get(CHANNELS.TRACKER_GET_RATE)!({}, 'anilist', 5)) as TrackerRateResult
+    // A cold map is not unmapped (#705).
     expect(out).toEqual({
       values: { episodes: 2, status: 'watching', score: 0, rewatches: 0 },
-      stale: true
+      stale: true,
+      queued: false,
+      unmapped: false,
+      differs: []
     })
   })
 })

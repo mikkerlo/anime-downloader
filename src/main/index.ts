@@ -35,6 +35,7 @@ import {
 } from './ffmpeg-binaries'
 import * as shikimori from './shikimori'
 import { SmotretApi } from './smotret-api'
+import { createMalIdLookup } from './lib/mal-id-lookup'
 import { parseEpisodeFromFilename } from './lib/filename'
 import { createEpisodeCompletionHandlers, isMergeExpected } from './lib/episode-completion'
 import { createFfmpegStatus } from './lib/ffmpeg-status'
@@ -81,6 +82,7 @@ import { createShikimoriSyncService } from './services/shikimori-sync'
 import { createTrackerFanOut } from './services/trackers/fan-out'
 import { createTrackerRates } from './services/trackers/rates'
 import { createTrackerChoices } from './services/trackers/choices'
+import { createTrackerReconcile } from './services/trackers/reconcile'
 import { createShikimoriEventBridge } from './trackers/events'
 import { createTrackerLifecycle } from './trackers/lifecycle'
 import { connectedAccounts } from './trackers/primary'
@@ -88,10 +90,18 @@ import { createTrackerAuthSessions } from './trackers/auth-session'
 import { createShikimoriProvider } from './trackers/shikimori.provider'
 import { createAiringDep, createTickIfAiringSource } from './trackers/feature-source'
 import { createAniListProvider } from './trackers/anilist/provider'
-import { createAniListSyncService } from './trackers/anilist/sync'
+import { anilistLimiter } from './trackers/anilist/client'
+import { anilistSessionSteps, createAniListSyncService } from './trackers/anilist/sync'
+import { anilistCalendarSyncHooks, createAniListCalendar } from './trackers/anilist/calendar'
+import { createTrackerFriends } from './services/trackers/friends'
+import { createAniListRelated } from './trackers/anilist/related'
+import { createMalRelated } from './trackers/mal/related'
+import { chainSyncHooks, createTrackerRecommendations } from './trackers/recommendations'
+import { createAniListRecommendationSource } from './trackers/anilist/recommendations'
+import { createMalRecommendationSource } from './trackers/mal/recommendations'
 import { createAniListEventBridge } from './trackers/anilist/events'
 import { createAniListPrimary } from './services/trackers/anilist-primary'
-import { newTrackerCardsEnabled } from './trackers/flags'
+import { newTrackerCardsEnabled, secondTrackerEnabled } from './trackers/flags'
 import { bootDrain, edgeTrackers, kickoffTrackers } from './services/trackers/edges'
 import type { TrackerSyncService } from './services/trackers/sync'
 import { malLoopbackPort } from './trackers/mal/auth'
@@ -133,6 +143,8 @@ export interface AutoDownloadSubscription {
 applyApiBaseOverrides(process.env, app.isPackaged)
 // The AniList and MyAnimeList cards (#703/#702): off in a packaged build until the flag lifts.
 const newTrackerCards = newTrackerCardsEnabled(app.isPackaged)
+// Connecting a second tracker (#701): off in a packaged build until #708 removes the flag.
+const secondTracker = secondTrackerEnabled(app.isPackaged)
 
 const store = openStorageOrExit()
 
@@ -338,6 +350,8 @@ const checkEpisodeFiles = fileScanner.checkEpisodeFiles
 const invalidateFileCacheByDirName = fileScanner.invalidateByDirName
 
 const smotretApi = new SmotretApi(() => store.get('token') as string)
+// Built before its first wrapper below: a `const` is in the TDZ until this line runs.
+const lookupByMalIds = createMalIdLookup({ store, smotretApi, rememberAnimeMeta })
 
 const animeCacheService = createAnimeCacheService({
   store,
@@ -433,7 +447,11 @@ const mal = createMalTracker({
   lookupByMalIds: (malIds) => lookupByMalIds(malIds),
   // The details read (#706): a miss fetches the title on demand, and each
   // write is broadcast on this channel. No airing tick: MAL has no airing source.
-  detailsUpdatedChannel: EVENT_CHANNELS.TRACKER_DETAILS_UPDATED
+  detailsUpdatedChannel: EVENT_CHANNELS.TRACKER_DETAILS_UPDATED,
+  // For You (#711): a write clears MAL's feed, a refresh only when the list
+  // moved. `trackerRecommendations` is declared below; these run at call time.
+  onRateUpdated: (id, malId) => trackerRecommendations.syncHooks('mal').onRateUpdated(id, malId),
+  onRatesRefreshed: (id) => trackerRecommendations.syncHooks('mal').onRatesRefreshed(id)
 })
 // AniList (#703): its provider, on the module-level host limiter, and its sync
 // instance, which emits `tracker:*` only through its own bridge. A token
@@ -451,6 +469,40 @@ const anilistProvider = createAniListProvider({
   // Each `anilistAnimeDetails` write goes out as `tracker:details-updated` (#706).
   onDetailsWritten: (malId, details) => anilistSync.broadcastDetails(malId, details)
 })
+// For You from the resolved `forYou` source (#711): AniList's and MAL's
+// builds, and Shikimori's, which its router hands in. The lifecycle and
+// `trackerRates` are declared below; both getters run at call time.
+const trackerRecommendations = createTrackerRecommendations({
+  store,
+  sources: {
+    anilist: createAniListRecommendationSource({ store, provider: anilistProvider }),
+    mal: createMalRecommendationSource({ store, provider: mal.provider })
+  },
+  generation: (id) => trackerLifecycle.generation(id),
+  rateCache: (id) => trackerRates.instance(id)?.rateCache ?? null,
+  lookupByMalIds: (malIds) => lookupByMalIds(malIds),
+  broadcast: broadcastToAll,
+  refreshedChannel: EVENT_CHANNELS.TRACKER_RECOMMENDATIONS_REFRESHED
+})
+// AniList's calendar (#709): `tracker:get-calendar`'s AniList branch. Its
+// snapshot file appears only once an AniList calendar fetch succeeds.
+const anilistCalendar = createAniListCalendar({
+  store,
+  getCalendar: (opts) => anilistProvider.getCalendar(opts),
+  fetchRates: () => anilistSync.fetchAndCacheRates(),
+  lookupByMalIds: (malIds) => lookupByMalIds(malIds),
+  isOffline,
+  snapshotsPath: path.join(app.getPath('userData'), 'anilist-snapshots.json')
+})
+// The chronology walks (#710): `tracker:get-related`'s AniList and MAL branches.
+// AniList's runs at `interactive`, a level per request; MAL's is one request at
+// a time on its client's limiter, cached in memory per title for an hour.
+const anilistRelated = createAniListRelated({
+  store,
+  resolveRef: (malId, opts) => anilistProvider.resolveRef(malId, opts),
+  getRelatedBatch: (ids, opts) => anilistProvider.getRelatedBatch(ids, opts)
+})
+const malRelated = createMalRelated({ getRelated: (ref) => mal.provider.getRelated!(ref) })
 const anilistSync = createAniListSyncService(anilistProvider, {
   store,
   broadcast: createAniListEventBridge({
@@ -479,12 +531,21 @@ const anilistSync = createAniListSyncService(anilistProvider, {
     void anilistProvider
       .requestPrefetch(malId)
       .catch((err) => console.warn('[anilist] details prefetch failed:', err)),
-  // A refresh of AniList's list ticks auto-download while AniList is the
-  // `airing` source (#706). Shikimori's tick stays in `ipc/shikimori.ipc.ts`.
-  onRatesRefreshed: createTickIfAiringSource({
-    store,
-    runTick: () => runAutoDownloadTick('rates-refreshed')
-  })
+  // Every entry written into AniList's rate cache, and every refresh of it,
+  // invalidates its calendar (#709). A refresh then ticks auto-download while
+  // AniList is the `airing` source (#706); Shikimori's tick stays in
+  // `ipc/shikimori.ipc.ts`. For You's hooks run after them (#711): a write
+  // clears AniList's feed, a refresh only when the list moved.
+  ...chainSyncHooks(
+    anilistCalendarSyncHooks(
+      anilistCalendar,
+      createTickIfAiringSource({
+        store,
+        runTick: () => runAutoDownloadTick('rates-refreshed')
+      })
+    ),
+    trackerRecommendations.syncHooks('anilist')
+  )
 })
 // AniList's primary branch (#703): queue-first, through the instance's drain.
 const anilistPrimary = createAniListPrimary({
@@ -530,18 +591,17 @@ const trackerLifecycle = createTrackerLifecycle({
     void syncRunner
       ?.runAll('login')
       .catch((err) => console.error('[sync] the login run failed:', err)),
-  newTrackerCardsEnabled: newTrackerCards
+  newTrackerCardsEnabled: newTrackerCards,
+  secondTrackerEnabled: secondTracker,
+  // Read at call time: the Shikimori router sets its writer after this.
+  hasPrimaryWriter: (id) => trackerFanOut.hasPrimaryWriter(id)
 })
-// AniList's steps: the instance's own, plus the details prefetch's abort on a
-// logout or a switch, so no prefetch outlives the account it was for.
-trackerLifecycle.setSteps('anilist', {
-  resetExtra: () => anilistProvider.abortPrefetch(),
-  startTimer: () => anilistSync.startSyncTimer(),
-  drain: () => void anilistSync.syncQueue(),
-  stopTimer: () => anilistSync.stopSyncTimer(),
-  broadcastStatus: () => anilistSync.broadcastSyncStatus(),
-  broadcastQueue: () => anilistSync.broadcastQueueChanged()
-})
+// AniList's steps: the instance's own, plus the details prefetch's abort and
+// the calendar snapshot's deletion (#709) on a logout or a switch.
+trackerLifecycle.setSteps(
+  'anilist',
+  anilistSessionSteps({ provider: anilistProvider, sync: anilistSync, calendar: anilistCalendar })
+)
 // The sign-in flows, the capabilities `tracker:set-feature-source` checks
 // (#696), and the feature sources' reads (#706). MyAnimeList (#702) has no
 // `getAiringInfo`, so its sync construction passes `detailsUpdatedChannel` but
@@ -560,11 +620,49 @@ const trackerAuth = createTrackerAuthSessions({
   isOffline,
   openExternal: (url) => shell.openExternal(url)
 })
+// The merged Friends page (#712): Shikimori's friends and AniList's following.
+// Shikimori's refresh goes out on its alias with its cards only, and on
+// `tracker:friends-refreshed`; AniList's activity snapshot is a section of its
+// calendar's file, so the logout's deletion covers both.
+const trackerFriends = createTrackerFriends({
+  store,
+  shikimori: { provider: trackerProviders.shikimori, sync: shikimoriSyncService },
+  anilist: { provider: anilistProvider, snapshots: anilistCalendar.snapshots },
+  lookupByMalIds: (malIds) => lookupByMalIds(malIds),
+  isOffline,
+  broadcast: broadcastToAll,
+  channels: {
+    shikimoriFriendsRefreshed: EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED,
+    friendsRefreshed: EVENT_CHANNELS.TRACKER_FRIENDS_REFRESHED
+  }
+})
 // The primary, mirror and feature-source setters (#696).
 const trackerChoices = createTrackerChoices({
   store,
   trackers: trackerFanOut,
   lifecycle: trackerLifecycle
+})
+// The connect-time reconcile review (#708): AniList's id map and delete at the
+// host limiter's `reconcile` class, MAL's delete, and AniList's limiter rate
+// for the ETA. Its progress channel is passed in here, where the emitter scan
+// (`test/ipc-channels.test.ts`) finds it.
+const trackerReconcile = createTrackerReconcile({
+  store,
+  trackers: trackerFanOut,
+  broadcast: broadcastToAll,
+  progressChannel: EVENT_CHANNELS.TRACKER_RECONCILE_PROGRESS,
+  isOffline,
+  idMap: {
+    trackerId: 'anilist',
+    known: (malId) => anilistProvider.idMap.known(malId),
+    resolve: (malIds) => anilistProvider.idMap.resolve(malIds, { priority: 'reconcile' })
+  },
+  removers: {
+    anilist: async (ref) =>
+      anilistProvider.deleteEntry!(await anilistProvider.auth(), ref, { priority: 'reconcile' }),
+    mal: async (ref) => mal.provider.deleteEntry!(await mal.provider.auth(), ref)
+  },
+  rateLimits: { anilist: () => anilistLimiter.limit() }
 })
 let downloadManager: DownloadManager
 
@@ -886,94 +984,6 @@ function rememberAnimeMeta(detail: AnimeDetail): void {
   store.set('recentAnimeMeta', meta)
 }
 
-// Smotret's bulk `series/?myAnimeListId[]=…` endpoint occasionally returns
-// entries with an empty `posterUrlSmall`. The single-anime detail endpoint
-// (`/series/:id`) usually has one. Enrich any poster-less entries by hitting
-// the detail endpoint, with a small concurrency limit and a per-call timeout.
-// Caches the resolved poster in `recentAnimeMeta` so future lookups skip the
-// fetch entirely.
-async function enrichMissingPosters(
-  entries: AnimeSearchResult[],
-  recent: Record<string, AnimeSearchResult>
-): Promise<void> {
-  const idsToFetch: number[] = []
-  for (const e of entries) {
-    if (e.posterUrlSmall || !e.id) continue
-    const cachedRecent = recent[String(e.id)]
-    if (cachedRecent?.posterUrlSmall) {
-      e.posterUrlSmall = cachedRecent.posterUrlSmall
-      continue
-    }
-    idsToFetch.push(e.id)
-  }
-  if (idsToFetch.length === 0) return
-
-  // Cap to avoid runaway fan-out on first sync of a large list. Anything past
-  // the cap will be enriched lazily on next interaction.
-  const MAX_ENRICH = 20
-  const ids = idsToFetch.slice(0, MAX_ENRICH)
-  const concurrency = 4
-  let cursor = 0
-  async function worker(): Promise<void> {
-    while (cursor < ids.length) {
-      const id = ids[cursor++]
-      try {
-        const result = await Promise.race([
-          smotretApi.getAnime(id),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000))
-        ])
-        const detail = (result as { data: AnimeDetail }).data
-        if (!detail) continue
-        rememberAnimeMeta(detail)
-        const poster = detail.posterUrlSmall || detail.posterUrl || ''
-        if (!poster) continue
-        for (const e of entries) {
-          if (e.id === id && !e.posterUrlSmall) e.posterUrlSmall = poster
-        }
-      } catch {
-        // best-effort; leave empty so renderer fallback can decide
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, ids.length) }, () => worker()))
-}
-
-async function lookupByMalIds(malIds: number[]): Promise<Record<number, AnimeSearchResult>> {
-  const cached = store.get('malIdMap') as Record<string, AnimeSearchResult>
-  const recent = store.get('recentAnimeMeta') as Record<string, AnimeSearchResult>
-  const result: Record<number, AnimeSearchResult> = {}
-  const uncachedIds: number[] = []
-
-  for (const id of malIds) {
-    if (cached[String(id)]) {
-      let entry = cached[String(id)]
-      // If the cached MAL→smotret entry has no poster, try the freshest
-      // smotret meta we have (populated on every get-anime call). This
-      // heals stale entries that were cached before we enriched.
-      if (!entry.posterUrlSmall && recent[String(entry.id)]?.posterUrlSmall) {
-        entry = { ...entry, posterUrlSmall: recent[String(entry.id)].posterUrlSmall }
-        cached[String(id)] = entry
-      }
-      result[id] = entry
-    } else {
-      uncachedIds.push(id)
-    }
-  }
-
-  if (uncachedIds.length > 0) {
-    const fetched = await smotretApi.lookupByMalIds(uncachedIds)
-    await enrichMissingPosters(fetched, recent)
-    for (const anime of fetched) {
-      if (anime.myAnimeListId) {
-        result[anime.myAnimeListId] = anime
-        cached[String(anime.myAnimeListId)] = anime
-      }
-    }
-  }
-  store.set('malIdMap', cached)
-  return result
-}
-
 // Wires every per-domain IPC router. As of Phase 3 slice 3g this is the whole
 // of `index.ts`'s IPC surface — no `ipcMain.handle` calls remain here.
 function registerIpcHandlers(): void {
@@ -1003,7 +1013,14 @@ function registerIpcHandlers(): void {
     trackerAuth,
     trackerChoices,
     newTrackerCardsEnabled: newTrackerCards,
+    secondTrackerEnabled: secondTracker,
     malSetup: mal.setup,
+    anilistCalendar,
+    trackerFriends,
+    trackerRecommendations,
+    trackerReconcile,
+    anilistRelated,
+    malRelated,
     lookupByMalIds,
     maybeBroadcastCleanupPrompt,
     runAutoDownloadTick,

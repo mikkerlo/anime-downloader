@@ -1,0 +1,39 @@
+{
+  "data": {
+    "Page": {
+      "media": [
+        {
+          "id": 401,
+          "idMal": 61,
+          "type": "ANIME",
+          "title": { "romaji": "Kaiju No. 8 Season 2", "english": "Kaiju No. 8 Season 2" },
+          "coverImage": {
+            "large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx401.jpg"
+          },
+          "format": "TV",
+          "averageScore": 78,
+          "genres": ["Action", "Sci-Fi"],
+          "isAdult": false,
+          "relations": {
+            "edges": [
+              { "relationType": "PREQUEL", "node": { "idMal": 60, "type": "ANIME" } },
+              { "relationType": "SOURCE", "node": { "idMal": 70, "type": "MANGA" } }
+            ]
+          }
+        },
+        {
+          "id": 402,
+          "idMal": 62,
+          "type": "ANIME",
+          "title": { "romaji": "Adult Airing", "english": null },
+          "coverImage": { "large": null },
+          "format": "TV",
+          "averageScore": 55,
+          "genres": ["Ecchi"],
+          "isAdult": true,
+          "relations": { "edges": [] }
+        }
+      ]
+    }
+  }
+}

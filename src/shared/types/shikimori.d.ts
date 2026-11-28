@@ -190,7 +190,7 @@ interface RecommendationEntry {
   title: string
   posterUrl: string
   kind: string | null
-  /** Shikimori community score (0–10) shown as a badge. */
+  /** The source tracker's community score (0–10) shown as a badge. */
   communityScore: number
   /** Why it was recommended, e.g. «Because you liked X». */
   reason: string

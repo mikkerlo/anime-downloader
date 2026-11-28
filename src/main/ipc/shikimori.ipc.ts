@@ -44,7 +44,8 @@ export function register({
   offlineService,
   syncRunner,
   secondTrackerEnabled,
-  trackerFriends
+  trackerFriends,
+  trackerRecommendations
 }: AppDeps) {
   // The shared refresh (#694): the calendar, recs and `SHIKIMORI_RATES_REFRESHED`
   // go with the instance's `refreshRates`, and this tail runs after it.
@@ -420,7 +421,13 @@ export function register({
   function refreshShikimoriRecommendationsInBackground(): void {
     fetchAndCacheShikimoriRecommendations()
       .then((recs) => {
-        if (recs) broadcast(EVENT_CHANNELS.SHIKIMORI_RECOMMENDATIONS_REFRESHED, recs)
+        if (!recs) return
+        broadcast(EVENT_CHANNELS.SHIKIMORI_RECOMMENDATIONS_REFRESHED, recs)
+        // Its `tracker:*` twin (#711), for the trackers store; #717 drops the alias.
+        broadcast(EVENT_CHANNELS.TRACKER_RECOMMENDATIONS_REFRESHED, {
+          trackerId: 'shikimori',
+          entries: recs
+        } satisfies TrackerRecommendationsRefreshedEvent)
       })
       .catch((err) => console.warn('[shikimori] recommendations background refresh failed:', err))
   }
@@ -523,7 +530,11 @@ export function register({
     }
   })
 
-  ipcMain.handle(CHANNELS.SHIKIMORI_GET_RECOMMENDATIONS, async () => {
+  // `tracker:get-recommendations`' Shikimori branch (#711) is this same body.
+  ipcMain.handle(CHANNELS.SHIKIMORI_GET_RECOMMENDATIONS, () => readShikimoriRecommendations())
+  trackerRecommendations?.setShikimoriReader(() => readShikimoriRecommendations())
+
+  async function readShikimoriRecommendations(): Promise<RecommendationEntry[] | null> {
     if (!store.get('shikimoriUser')) return null
     const cached = store.get('shikimoriRecommendations') as RecommendationEntry[]
     if (cached && cached.length > 0) {
@@ -548,7 +559,7 @@ export function register({
       console.warn('[shikimori] recommendations fetch failed:', err)
       return null
     }
-  })
+  }
 
   // The nine handlers below are aliases of their `tracker:*` channels until
   // v7.0 (#717): each calls the shared function in `services/trackers/rates.ts`

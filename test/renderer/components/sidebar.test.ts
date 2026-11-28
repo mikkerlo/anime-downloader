@@ -190,13 +190,12 @@ describe('Sidebar', () => {
       expect(listButton(w, 'Shikimori').classes()).toContain('active')
     })
 
-    it('AniList-only: the group shows with an "AniList" list item, Friends (#712) and Calendar (#709)', async () => {
+    it('AniList-only: the group shows with an "AniList" list item, For You (#711), Friends (#712) and Calendar (#709)', async () => {
       stubApi(accountsState({ anilist: ANILIST_USER }, 'anilist'))
       const w = await mountSidebar()
 
       expect(w.find('.nav-label').text()).toBe('Lists')
-      // For You still reads Shikimori only (T11d).
-      expect(listItems(w)).toEqual(['AniList', 'Friends', 'Calendar'])
+      expect(listItems(w)).toEqual(['AniList', 'For You', 'Friends', 'Calendar'])
     })
 
     it('AniList-only with the calendar row back at its T9 value: no Calendar', async () => {
@@ -205,7 +204,7 @@ describe('Sidebar', () => {
       VIEW_SOURCES.calendar = ['shikimori']
       stubApi(accountsState({ anilist: ANILIST_USER }, 'anilist'))
       const w = await mountSidebar()
-      expect(listItems(w)).toEqual(['AniList', 'Friends'])
+      expect(listItems(w)).toEqual(['AniList', 'For You', 'Friends'])
     })
 
     it('AniList-only with the friends row back at its T9 value: no Friends', async () => {
@@ -214,7 +213,20 @@ describe('Sidebar', () => {
       VIEW_SOURCES.friends = ['shikimori']
       stubApi(accountsState({ anilist: ANILIST_USER }, 'anilist'))
       const w = await mountSidebar()
-      expect(listItems(w)).toEqual(['AniList', 'Calendar'])
+      expect(listItems(w)).toEqual(['AniList', 'For You', 'Calendar'])
+    })
+
+    it('AniList-only and MAL-only with the forYou row back at its T9 value: no For You', async () => {
+      // #711's mutation control: the item is there only because the row is widened.
+      VIEW_SOURCES.forYou = ['shikimori']
+      stubApi(accountsState({ anilist: ANILIST_USER }, 'anilist'))
+      let w = await mountSidebar()
+      expect(listItems(w)).toEqual(['AniList', 'Friends', 'Calendar'])
+      w.unmount()
+      setActivePinia(createPinia())
+      stubApi(accountsState({ mal: MAL_USER }, 'mal'))
+      w = await mountSidebar()
+      expect(listItems(w)).toEqual(['MyAnimeList'])
     })
 
     it('Shikimori + AniList, Shikimori primary: Friends shows as with AniList primary', async () => {
@@ -223,18 +235,11 @@ describe('Sidebar', () => {
       expect(listItems(w)).toEqual(['Shikimori', 'For You', 'Friends', 'Calendar'])
     })
 
-    it('widening a row makes its item appear: forYou gains AniList as T11d will', async () => {
-      VIEW_SOURCES.forYou = ['shikimori', 'anilist', 'mal']
-      stubApi(accountsState({ anilist: ANILIST_USER }, 'anilist'))
-      const w = await mountSidebar()
-      expect(listItems(w)).toEqual(['AniList', 'For You', 'Friends', 'Calendar'])
-    })
-
-    it('MAL-only: the list item, and no Calendar or Friends (MAL has neither)', async () => {
+    it('MAL-only: the list item and For You (#711), and no Calendar or Friends (MAL has neither)', async () => {
       stubApi(accountsState({ mal: MAL_USER }, 'mal'))
       const w = await mountSidebar()
       expect(w.find('.nav-label').text()).toBe('Lists')
-      expect(listItems(w)).toEqual(['MyAnimeList'])
+      expect(listItems(w)).toEqual(['MyAnimeList', 'For You'])
     })
 
     it('MAL-only with MAL in VIEW_SOURCES.friends: still no Friends (getFriends marks MAL ❌)', async () => {
@@ -252,8 +257,7 @@ describe('Sidebar', () => {
     })
 
     it('Shikimori + AniList, AniList primary: Calendar, For You and Friends all show', async () => {
-      // `featureSource('forYou')` is AniList here, which For You can't render
-      // yet; the T9 rule asks whether any connected tracker can.
+      // `featureSource('forYou')` is AniList here, which For You renders since #711.
       stubApi(accountsState({ shikimori: SHIKI_USER, anilist: ANILIST_USER }, 'anilist'))
       const w = await mountSidebar()
       expect(listItems(w)).toEqual(['AniList', 'For You', 'Friends', 'Calendar'])

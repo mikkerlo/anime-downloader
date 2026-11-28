@@ -444,6 +444,37 @@ export const useTrackersStore = defineStore('trackers', () => {
     friendsSources.value = res.sources
   }
 
+  // ---- For You (#711) ---------------------------------------------------------
+  // The resolved `forYou` source's feed, from `tracker:get-recommendations`
+  // and `tracker:recommendations-refreshed`. A refreshed event for any other
+  // tracker leaves it alone, and a feed whose tracker is no longer the source
+  // reads as empty. Before the first accounts payload, the reply stands.
+  const recommendationsFeed = ref<{ trackerId: TrackerId; entries: RecommendationEntry[] } | null>(
+    null
+  )
+  const recommendationsTrackerId = computed<TrackerId | null>(() => {
+    const feed = recommendationsFeed.value
+    if (!feed) return null
+    return !accountsLoaded.value || feed.trackerId === featureSource('forYou')
+      ? feed.trackerId
+      : null
+  })
+  const recommendations = computed<RecommendationEntry[]>(() =>
+    recommendationsTrackerId.value ? recommendationsFeed.value!.entries : []
+  )
+
+  // Mount reads without `force`; Refresh passes `force: true`.
+  async function refreshRecommendations(
+    opts: TrackerGetRecommendationsOptions = {}
+  ): Promise<TrackerRecommendationsResult> {
+    const res = await window.api.trackerGetRecommendations(opts)
+    if (res.trackerId === null) recommendationsFeed.value = null
+    // A failed or dropped build (null) keeps the feed already shown for that tracker.
+    else if (res.entries !== null || recommendationsFeed.value?.trackerId !== res.trackerId)
+      recommendationsFeed.value = { trackerId: res.trackerId, entries: res.entries ?? [] }
+    return res
+  }
+
   function syncStatusFor(id: TrackerId | null): TrackerSyncStatus {
     return (id && syncByTracker.value[id]) || EMPTY_SYNC_STATUS
   }
@@ -478,6 +509,7 @@ export const useTrackersStore = defineStore('trackers', () => {
     queueLengthByTracker.value = without(queueLengthByTracker.value, id)
     friendsByTracker.value = without(friendsByTracker.value, id)
     friendsSources.value = without(friendsSources.value, id)
+    if (recommendationsFeed.value?.trackerId === id) recommendationsFeed.value = null
     // Main ends a review whose account went away; so does the sheet.
     reconcileStates.value = without(reconcileStates.value, id)
     reconcilePicks.value = without(reconcilePicks.value, id)
@@ -637,6 +669,11 @@ export const useTrackersStore = defineStore('trackers', () => {
     friendsGen.set(trackerId, (friendsGen.get(trackerId) ?? 0) + 1)
     friendsByTracker.value = { ...friendsByTracker.value, [trackerId]: cards }
   })
+  // Only the current `forYou` source's rebuild replaces the feed.
+  void window.api.onTrackerRecommendationsRefreshed(({ trackerId, entries }) => {
+    if (trackerId !== featureSource('forYou')) return
+    recommendationsFeed.value = { trackerId, entries }
+  })
   // The review's read and apply progress (#708): the read phase's counts are
   // kept for the sheet's bar; every event refreshes a held review's rows.
   void window.api.onTrackerReconcileProgress((e) => {
@@ -726,6 +763,9 @@ export const useTrackersStore = defineStore('trackers', () => {
     friendsByTracker,
     friendsSources,
     friends,
-    refreshFriends
+    refreshFriends,
+    recommendations,
+    recommendationsTrackerId,
+    refreshRecommendations
   }
 })

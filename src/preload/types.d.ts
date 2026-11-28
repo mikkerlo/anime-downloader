@@ -375,6 +375,13 @@ interface Api {
   trackerGetFriendsActivity: () => Promise<TrackerFriendsActivityResult>
   trackerGetFriendsRates: (malId: number) => Promise<TrackerFriendRates[]>
   onTrackerFriendsRefreshed: (callback: (data: TrackerFriendsRefreshedEvent) => void) => Unsubscribe
+  // For You (#711)
+  trackerGetRecommendations: (
+    opts?: TrackerGetRecommendationsOptions
+  ) => Promise<TrackerRecommendationsResult>
+  onTrackerRecommendationsRefreshed: (
+    callback: (data: TrackerRecommendationsRefreshedEvent) => void
+  ) => Unsubscribe
   // Accounts, auth and logout (#695)
   trackerListAccounts: () => Promise<TrackerAccountsState>
   trackerBeginAuth: (trackerId: TrackerId) => Promise<TrackerAuthResult>

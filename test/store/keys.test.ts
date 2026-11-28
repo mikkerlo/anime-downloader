@@ -76,6 +76,7 @@ describe('PERSISTED_STORE_KEYS', () => {
     'anilistAnimeDetails',
     'anilistIdMap',
     'anilistFriends',
+    'anilistRecommendations',
     'myanimelistCredentials',
     'myanimelistUser',
     'myanimelistSessionExpired',
@@ -85,6 +86,7 @@ describe('PERSISTED_STORE_KEYS', () => {
     'myanimelistAnimeDetails',
     'myanimelistClientConfig',
     'myanimelistClientSecret',
+    'myanimelistRecommendations',
     'trackerPrimary',
     'trackerMirror',
     'trackerFeatureSource'

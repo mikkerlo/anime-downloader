@@ -87,6 +87,35 @@ export interface MalEntryRead {
   numEpisodes: number | null
 }
 
+/** A `recommendations[]` element of `GET /anime/{id}`. */
+export interface MalRecommendationNode {
+  node: { id: number; title?: string; main_picture?: { medium?: string; large?: string } }
+  num_recommendations?: number
+}
+
+/** A `related_anime[]` element: MAL's `relation_type` is the canonical relation, one to one. */
+export interface MalRelatedEdge {
+  node: { id: number; title?: string }
+  relation_type: string
+}
+
+/** One seed's For You read (#711): its recommendations and its direct relations. */
+export interface MalRecommendationsRead {
+  malId: number
+  recommendations: MalRecommendationNode[]
+  related: MalRelatedEdge[]
+}
+
+/** A `GET /anime/ranking` node with For You's fields (#711): genres and `mean` inline. */
+export interface MalRankedNode {
+  id: number
+  title?: string
+  main_picture?: { medium?: string; large?: string }
+  genres?: { id?: number; name?: string }[]
+  mean?: number
+  media_type?: string
+}
+
 export interface MalProvider extends TrackerSyncProvider<
   MalSession,
   MalListRow,
@@ -95,6 +124,10 @@ export interface MalProvider extends TrackerSyncProvider<
 > {
   /** `getEntry`'s request, with the total it already asks for (`num_episodes`) kept. */
   readEntry(session: MalSession, ref: TrackerRef): Promise<MalEntryRead>
+  /** Each seed's `recommendations` and `related_anime`, one request at a time (#711). */
+  getRecommendations(seedMalIds: readonly number[]): Promise<MalRecommendationsRead[]>
+  /** `GET /anime/ranking?ranking_type=airing` with genres, `mean`, `media_type` and the picture (#711). */
+  getAiringRanking(limit: number): Promise<MalRankedNode[]>
 }
 
 /**
@@ -113,6 +146,10 @@ const LIST_STATUS_FIELDS =
 const LIST_FIELDS = `list_status{${LIST_STATUS_FIELDS}},num_episodes,status,media_type,main_picture`
 const ENTRY_FIELDS = `my_list_status{${LIST_STATUS_FIELDS}},num_episodes,status`
 const RELATED_FIELDS = 'title,main_picture,media_type,start_date,related_anime'
+// For You (#711): T6's fixtures carry no `genres` or `mean` on a recommendation
+// node, so the builder enriches the top candidates through `getDetails`.
+const RECOMMENDATIONS_FIELDS = 'recommendations,related_anime'
+const RANKING_FIELDS = 'genres,mean,media_type,main_picture'
 const DETAILS_FIELDS = [
   'title',
   'main_picture',
@@ -475,15 +512,28 @@ export function createMalProvider(deps: MalProviderDeps): MalProviderWithDetails
       )) as MalRelatedRead
     },
 
+    // One read per seed, each awaited before the next is queued, so a write
+    // queued meanwhile waits behind one of them at most (#711).
     async getRecommendations(seedMalIds) {
-      const out: { malId: number; recommendations: unknown[] }[] = []
+      const out: MalRecommendationsRead[] = []
       for (const malId of seedMalIds) {
-        const body = (await publicRead(`/anime/${malId}?fields=recommendations&nsfw=true`)) as {
-          recommendations?: unknown[]
-        }
-        out.push({ malId, recommendations: body.recommendations ?? [] })
+        const body = (await publicRead(
+          `/anime/${malId}?fields=${encodeURIComponent(RECOMMENDATIONS_FIELDS)}&nsfw=true`
+        )) as { recommendations?: MalRecommendationNode[]; related_anime?: MalRelatedEdge[] }
+        out.push({
+          malId,
+          recommendations: body.recommendations ?? [],
+          related: body.related_anime ?? []
+        })
       }
       return out
+    },
+
+    async getAiringRanking(limit) {
+      const body = (await publicRead(
+        `/anime/ranking?ranking_type=airing&limit=${limit}&fields=${encodeURIComponent(RANKING_FIELDS)}&nsfw=true`
+      )) as { data?: { node: MalRankedNode }[] }
+      return (body.data ?? []).map((row) => row?.node).filter((n): n is MalRankedNode => !!n)
     },
 
     // On demand only, cached in `myanimelistAnimeDetails` by MAL id as

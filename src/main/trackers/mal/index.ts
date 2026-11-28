@@ -9,7 +9,11 @@ import type { AnimeSearchResult } from '../../smotret-api'
 import type { StorageService } from '../../store/types'
 import type { TrackerFanOut } from '../../services/trackers/fan-out'
 import { createMalPrimary, type MalPrimaryDeps } from '../../services/trackers/mal-primary'
-import { createTrackerSyncService, type TrackerSyncService } from '../../services/trackers/sync'
+import {
+  createTrackerSyncService,
+  type TrackerSyncService,
+  type TrackerSyncServiceDeps
+} from '../../services/trackers/sync'
 import type { CredentialVault } from '../credential-vault'
 import type { TrackerEventChannels } from '../events'
 import { MYANIMELIST_KEYS } from '../keys'
@@ -46,6 +50,13 @@ export interface MalTrackerDeps {
    * broadcast on it. A `tracker:get-details` miss kicks the on-demand fetch.
    */
   detailsUpdatedChannel?: string
+  /**
+   * The sync instance's cache hooks: `index.ts` passes For You's (#711), which
+   * clear `myanimelistRecommendations` on a write and on a refresh that moved
+   * the list.
+   */
+  onRateUpdated?: TrackerSyncServiceDeps['onRateUpdated']
+  onRatesRefreshed?: TrackerSyncServiceDeps['onRatesRefreshed']
   /** Tests pass one with no spacing. */
   client?: MalClient
   timeoutMs?: number
@@ -110,9 +121,11 @@ export function createMalTracker(deps: MalTrackerDeps): MalTracker {
       isOffline: deps.isOffline,
       // "Needs setup" is on the sync status and the accounts state: both go out.
       onNeedsSetupChanged: accountStateChanged,
-      // The details read (#706). No `onRatesRefreshed`: MAL has no
-      // `getAiringInfo`, so it can never be the `airing` source.
+      // The details read (#706). `onRatesRefreshed` is For You's only (#711):
+      // MAL has no `getAiringInfo`, so it can never be the `airing` source.
       detailsUpdatedChannel: deps.detailsUpdatedChannel,
+      onRateUpdated: deps.onRateUpdated,
+      onRatesRefreshed: deps.onRatesRefreshed,
       prefetchDetails: (malId) =>
         void provider
           .requestPrefetch(malId)

@@ -797,8 +797,9 @@ pending-verifier key exists.
 - **User-scoped state** (`USER_SCOPED_STATE`): Shikimori's `shikimoriUserRates`,
   `shikimoriAnimeDetails`, `shikimoriProfile`, `shikimoriFriends`,
   `shikimoriRecommendations`; AniList's `anilistUserRates`,
-  `anilistAnimeDetails`; MAL's `myanimelistUserRates`,
-  `myanimelistAnimeDetails`. T11b, T11d and T12 add theirs.
+  `anilistAnimeDetails`, `anilistFriends` (#712), `anilistRecommendations`
+  (#711); MAL's `myanimelistUserRates`, `myanimelistAnimeDetails`,
+  `myanimelistRecommendations` (#711).
 - **What survives a logout:** `anilistIdMap`, the rate clocks in
   `syncMeta.rates`, the parked queues, and MAL's client config and secret
   (they describe the user's MAL app registration, not the session).
@@ -1178,6 +1179,77 @@ source sets `relatedDeferred` instead of fetching, so the panel renders
 collapsed with no count; its first expand (once per mount) fetches, and
 `relatedDeferred` clears when that settles, so an empty or failed walk hides
 the panel as a failed read does. Every other source fetches on open.
+
+### For You (#711)
+
+`tracker:get-recommendations({ force? })` serves the resolved `forYou`
+source's feed (`src/main/trackers/recommendations.ts`). Shikimori's branch is
+`shikimori:get-recommendations`' own body, which the Shikimori router hands
+in (`setShikimoriReader`), so it ignores `force` and keeps its build, cache,
+rated set and read-time filter (Shikimori's
+[Recommendations](shikimori.md#recommendations-for-you-193)). AniList and
+MyAnimeList share one builder over a per-provider source
+(`trackers/anilist/recommendations.ts`, `trackers/mal/recommendations.ts`)
+and the pure scorer in `recommendations.ts`:
+
+- **Seeds and taste** come from the source tracker's own rate cache: the top 8
+  titles with a score and a `completed` / `watching` / `rewatching` status
+  (AniList's `REPEATING` and MAL's rewatch read as `rewatching`; scores are
+  T0's 0–10, so an AniList `POINT_100` 85 is a 9). Genres come from that
+  tracker's own details cache only, English for both, never mixed with
+  Shikimori's Russian ones. A cold `anilistAnimeDetails` gives an empty genre
+  profile until the prefetch fills it.
+- **"Already rated" is the union**: every MAL id on any connected tracker's
+  list, at build time (in the exclusion set, since `rankRecommendations` only
+  checks the source's own) and in the read-time re-filter. A title on the
+  Shikimori list never shows in an AniList-sourced feed, mirroring on or off.
+- **Franchise exclusion** uses each seed's direct edges, from the same
+  request: an edge excludes its node when its canonical relation is in
+  `CANONICAL_RELATIONS` (`sequel`, `prequel`, `side_story`, `parent_story`,
+  `alternative_version`, `summary`, `full_story`, `spin_off`,
+  `alternative_setting`; AniList's through `ANILIST_RELATION_MAP`, so
+  `COMPILATION` and `CONTAINS` exclude), and `character`, `other`,
+  `adaptation` and `source` don't. AniList candidates and airing titles carry
+  their own edges too: one whose `PREQUEL` or `PARENT` points at a rated title
+  (the union) is dropped, which catches an airing S3 of a rated S2 that isn't
+  a seed. A manga edge never counts (its MAL id is another id space).
+- **AniList** reads the seed batch and the airing pool
+  ([Capabilities](#capabilities)), at `interactive` for a build the view
+  waits on and at `prefetch` for a cache-hit rebuild; candidates arrive with
+  genres and `averageScore / 10`, so nothing is enriched, and nothing is
+  written to `anilistAnimeDetails` (ToU).
+- **MyAnimeList** reads each seed's `recommendations,related_anime` one request
+  at a time, so a write queued meanwhile waits behind at most one. The nodes
+  carry no genres or `mean`: a fresh `myanimelistAnimeDetails` entry fills a
+  candidate in with no request, and the top 25 seeded candidates still
+  lacking genres go through `getDetails` (cached, so a rebuild is mostly
+  hits; a stale entry is read again). The airing pool is the airing ranking
+  with genres and `mean`, so it is never enriched. Its nodes carry no
+  relations, so **an airing sequel of a rated title that isn't a seed can
+  reach MAL's row**: closing that would cost a details read per candidate.
+- **Rank, split and resolve** as Shikimori's: the 10-title airing row, the
+  40-title feed, `lookupByMalIds`, `RecommendationEntry`; a candidate with no
+  MAL id is dropped. The airing pool failing degrades to the seeded pool.
+- **The read path**: a cache hit is re-filtered and served; a cache the filter
+  emptied, an empty one, or `force: true` builds synchronously. On a hit
+  AniList rebuilds in the background and broadcasts
+  `tracker:recommendations-refreshed`; **MyAnimeList never rebuilds on a
+  hit**, since its limiter has no priority classes and a build (about 9 s
+  warm, up to ~35 s cold) would queue ahead of the next mark-watched. Refresh
+  passes `force`. One build per tracker and session generation at a time;
+  concurrent reads share it, and a read after a logout and re-login starts
+  its own rather than join the old account's.
+  A build that fails (MyAnimeList's fails when every seed read failed, e.g.
+  offline, rather than store an empty feed) answers the re-filtered cache and
+  leaves it stored.
+- **The session generation** (`lifecycle.generation`) is read when a build
+  starts and again before its write: a logout or a switch meanwhile drops the
+  result (no write, no broadcast, the caller gets `null`).
+- **Invalidation**: a write into the tracker's rate cache (`onRateUpdated`)
+  clears its feed. A list refresh (`onRatesRefreshed`) clears it only when the
+  list's `(malId, status, score)` set moved since it was last seen (at the
+  last build, write or refresh, or at startup), so an unchanged refresh keeps
+  a MAL feed. Logout and switch reset it (`USER_SCOPED_STATE`).
 
 ## The renderer store
 
@@ -1654,8 +1726,16 @@ a title not on AniList throws; a mark-watched for one is null.
 - **`getRelated(ref)`** returns `Media.relations` edges with MANGA dropped,
   raw-typed; **`getRelatedBatch(anilistIds, { priority })`** (T11c's walk) the
   same per media, matched on `id`, a node with no `idMal` kept.
-- **`getRecommendations(seedMalIds)`**: `Media.recommendations` per mapped
-  seed, adult ones filtered by `displayAdultContent`.
+- **`getRecommendations(seedMalIds, { priority })`** (#711): one
+  `Page.media(id_in)` request on the seeds' AniList media ids from positive
+  `anilistIdMap` entries only (a seed with none is skipped and logged; never
+  a lookup, a MAL id or the list-entry id), each seed's own `relations` and
+  `recommendations(sort: RATING_DESC, perPage: 10)`. Deleted media
+  (`mediaRecommendation: null`), non-anime and, unless `displayAdultContent`,
+  adult nodes are left out. **`getAiringPool({ priority })`**: `Page.media(type:
+  ANIME, status: RELEASING, sort: POPULARITY_DESC)`, 30, adult titles
+  filtered. Both select genres, `averageScore` and the candidate's own edges
+  inline. [For You](#for-you-711) consumes them.
 - **The friends reads (#712)**, all session-first, at `interactive`, and each
   checking `errors` on a 200:
   - **`getFriends(session)`**: `Page.following(userId)`, paged on
@@ -1744,13 +1824,16 @@ Shikimori branch is `shikimori:get-calendar`'s body
 
 ### Terms of use
 
-The background details prefetch never goes beyond the user's own list. The
-Friends page (#712) keeps only the following list's display fields
-(`anilistFriends`) and the last activity page, refreshed when the page opens
-and cleared on logout; nothing crawls followed users' lists. Copy
-says "Connect AniList" / "Open AniList", never "AniList" in the app's own
-name. The token is in the vault and in `FORBIDDEN_FIELDS`, and never reaches a
-log line: an error carries only the scrubbed response body.
+The background details prefetch never goes beyond the user's own list, and
+For You's candidates (#711) never reach `anilistAnimeDetails`: their genres
+and score come inline in the recommendations read and live only in
+`anilistRecommendations`. The Friends page (#712) keeps only the following
+list's display fields (`anilistFriends`) and the last activity page,
+refreshed when the page opens and cleared on logout; nothing crawls followed
+users' lists. Copy says "Connect AniList" / "Open AniList", never "AniList"
+in the app's own name. The token is in the vault and in `FORBIDDEN_FIELDS`,
+and never reaches a log line: an error carries only the scrubbed response
+body.
 
 ### Verify tasks still open
 
@@ -1770,6 +1853,13 @@ conservative default named in each:
   argument anywhere; if the probe finds a filter, the disabling argument goes
   into `ID_MAP_LOOKUP`, and the calendar query sends the token when one is
   present, with one token-less retry after a 401 (#709).
+- **For You's seed batch against the query-complexity limit** (#711): 8
+  seeds × 10 recommendation nodes, each with its own `relations` edges. The
+  `recommendations` fixture pins the document, not its cost. Default: one
+  request; an answer whose error mentions complexity splits the batch into
+  two halves, sent one after the other, rather than dropping nodes or the
+  relations selection. The refusal's exact message is a guess
+  (`complexity-400.json`), so the split matches any `complexity` in it.
 
 ### Verify tasks settled
 
@@ -2077,7 +2167,10 @@ the translation the identity.
 
 **Capabilities.** `getRelated(ref)` reads the title's own `media_type` and
 `start_date` beside its raw `related_anime` (T11c's walk calls it per node);
-`getRecommendations(seeds)` reads each seed's `recommendations`;
+`getRecommendations(seeds)` reads each seed's `recommendations` and
+`related_anime` (#711), one request at a time; `getAiringRanking(limit)` reads
+`GET /anime/ranking?ranking_type=airing` with `genres,mean,media_type,
+main_picture` (#711);
 `getDetails(malId)` reads synopsis, genres and the rest on demand and writes
 `myanimelistAnimeDetails[malId] = { details, fetchedAt }` (the shape of
 `shikimoriAnimeDetails`), keeping the 300 most recently fetched titles
@@ -2097,7 +2190,9 @@ the window AniList's walk uses), and false on a miss, so a
 `requestPrefetch`. Offline nothing is fetched. A title off the list keeps its
 stale entry, by design: `requestPrefetch` refuses it. `createMalTracker` passes
 `detailsUpdatedChannel` and `prefetchDetails`, and no `onRatesRefreshed`.
-T11c and T11d consume the relations and recommendations reads. No
+T11c and T11d consume the relations and recommendations reads; besides the
+details-miss trigger, only T11d's For You enrichment calls `getDetails`, for
+at most 25 candidates per build ([For You](#for-you-711)). No
 `getAiringInfo` or `getCalendar` (MAL has a total and a status only, so it is
 never the `airing` source and MAL-only users get no auto-download) and no
 friends.
@@ -2186,6 +2281,9 @@ self-registered client captures it:
 - whether `num_times_rewatched` counts at the start or at completion (the
   shift above assumes completion) and which status a rewatch reads as;
 - whether the list hides gray/black titles without `nsfw=true`;
+- whether a `recommendations` node carries `genres` and `mean` through a
+  nested field selection (T6's fixtures have neither, so For You enriches
+  through `getDetails`, #711);
 - the API agreement: attribution, caching candidate details (#711), and
   whether §4(b) and §4(f) fall on each user as the registrant (a legal call,
   not made here);

@@ -8,6 +8,26 @@ import {
   type RecommendationCandidate,
   type TasteRate
 } from '../src/main/recommendations'
+import { seedsOf, tasteRatesOf } from '../src/main/trackers/recommendations'
+import {
+  anilistCandidateOf,
+  createAniListRecommendationSource
+} from '../src/main/trackers/anilist/recommendations'
+import { malAiringCandidateOf } from '../src/main/trackers/mal/recommendations'
+import {
+  createAniListProvider,
+  type AniListListEntry,
+  type AniListRecommendationMedia,
+  type AniListUser
+} from '../src/main/trackers/anilist/provider'
+import {
+  malRateCache,
+  type MalListRow,
+  type MalRankedNode
+} from '../src/main/trackers/mal/provider'
+import { ALICE, anilistFixture } from './helpers/anilist-server'
+import { malFixture } from './helpers/fake-mal'
+import { InMemoryStorage } from './helpers/in-memory-storage'
 
 function candidate(over: Partial<RecommendationCandidate>): RecommendationCandidate {
   return {
@@ -222,5 +242,112 @@ describe('splitAiringRow (#206)', () => {
     const { airingRow, mainFeed } = splitAiringRow(ranked, 3, 40)
     expect(airingRow).toHaveLength(3)
     expect(mainFeed).toHaveLength(1)
+  })
+})
+
+// For You from AniList and MyAnimeList (#711): the same scorer, fed the
+// sources' normalized inputs, built from T7's and T6's fixtures.
+describe('AniList and MyAnimeList inputs (#711)', () => {
+  const anilistRows = () =>
+    // The status lists only, as the list read keeps them (custom lists repeat entries).
+    anilistFixture<{
+      data: {
+        MediaListCollection: { lists: { isCustomList: boolean; entries: AniListListEntry[] }[] }
+      }
+    }>('media-list-collection-1')
+      .data.MediaListCollection.lists.filter((l) => !l.isCustomList)
+      .flatMap((l) => l.entries.map((entry) => ({ entry, smotretAnime: null })))
+
+  function anilistSource(user: Partial<AniListUser> = {}) {
+    const store = new InMemoryStorage({
+      anilistUser: { ...ALICE, scoreFormat: 'POINT_100', ...user },
+      anilistUserRates: anilistRows(),
+      anilistAnimeDetails: {}
+    })
+    const provider = createAniListProvider({
+      store: store as never,
+      vault: {} as never,
+      client: { request: async () => ({}) as never }
+    })
+    return createAniListRecommendationSource({ store, provider })
+  }
+
+  it('an AniList POINT_100 85 seeds with the score T0 pins for it: 9', () => {
+    const rates = anilistSource().rates()
+    const taste = tasteRatesOf(rates, () => [])
+    expect(taste.find((r) => r.malId === 1)?.score).toBe(9)
+    const seed = seedsOf(rates).find((s) => s.malId === 1)
+    expect(seed?.score).toBe(9)
+    expect(seed?.title).toBe('Demon Slayer')
+  })
+
+  it('a REPEATING entry counts as rewatching for seeding', () => {
+    const rates = anilistSource().rates()
+    expect(rates.find((r) => r.malId === 3)?.values.status).toBe('rewatching')
+    // ONE PIECE (REPEATING, 90) seeds beside Demon Slayer (CURRENT, 85): both
+    // are app 9, in list order. The COMPLETED 70 follows; unscored ones never seed.
+    expect(seedsOf(rates).map((s) => [s.malId, s.score])).toEqual([
+      [1, 9],
+      [3, 9],
+      [2, 7]
+    ])
+  })
+
+  it('a MAL rewatch (watching + is_rewatching) seeds too, at its own score', () => {
+    const page = malFixture<{ data: MalListRow[] }>('animelist-page1.json').data
+    const rates = page.map((row) => malRateCache.entryOf({ ...row, smotretAnime: null }))
+    expect(rates.find((r) => r.malId === 1535)?.values.status).toBe('rewatching')
+    expect(seedsOf(rates).map((s) => s.malId)).toEqual([5114, 1535, 21])
+  })
+
+  it('an English-genre taste profile ranks an English-genre AniList candidate up', () => {
+    const seed = anilistFixture<{
+      data: {
+        Page: { media: { recommendations: { nodes: { mediaRecommendation: unknown }[] } }[] }
+      }
+    }>('recommendations').data.Page.media[0]
+    const jjk = anilistCandidateOf(
+      seed.recommendations.nodes[0].mediaRecommendation as AniListRecommendationMedia
+    )!
+    expect(jjk).toMatchObject({
+      malId: 31,
+      title: 'JUJUTSU KAISEN',
+      kind: 'tv',
+      communityScore: 8.6,
+      genres: ['Action', 'Drama', 'Supernatural'],
+      continues: [33]
+    })
+    const other = { ...jjk, malId: 99, title: 'Other', genres: ['Romance'] }
+    const taste = buildTasteProfile([
+      { malId: 1, status: 'completed', score: 9, genres: ['Action', 'Supernatural'] }
+    ])
+    const ranked = rankRecommendations(
+      [other, jjk].map((c) => ({ ...c, seeds: [] })),
+      taste,
+      Infinity
+    )
+    expect(ranked.map((r) => r.malId)).toEqual([31, 99])
+    expect(ranked[0].genreScore).toBeGreaterThan(0)
+  })
+
+  it('MAL airing candidates arrive with English genres and `mean`, and gate into the row', () => {
+    const nodes = malFixture<{ data: { node: MalRankedNode }[] }>('ranking-airing.json').data
+    const airing = nodes.map((n) => malAiringCandidateOf(n.node)!)
+    expect(airing[0]).toMatchObject({
+      malId: 52991,
+      communityScore: 9.3,
+      kind: 'tv',
+      genres: ['Adventure', 'Drama', 'Fantasy']
+    })
+    const taste = buildTasteProfile([
+      { malId: 1, status: 'completed', score: 9, genres: ['Drama'] }
+    ])
+    const ranked = rankRecommendations(
+      airing.map((c) => ({ ...c, seeds: [], airing: true })),
+      taste,
+      Infinity
+    )
+    const { airingRow } = splitAiringRow(ranked, 10, 40)
+    expect(airingRow.map((r) => r.malId)).toEqual([52991])
   })
 })

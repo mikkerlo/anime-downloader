@@ -591,13 +591,15 @@ describe('the real AniList provider', () => {
     expect(state.rows.map((x) => [x.malId, x.category, x.fields])).toEqual([
       [TITLE, 'differs', ['status']]
     ])
+    // The review's own list read; a re-read after the apply would add one.
+    const listReads = r.world.server.of('MediaListCollection').length
     r.reconcile.apply('anilist', [decisionFor(state, TITLE, 'primary')])
     await vi.waitFor(() => {
       const t = r.reconcile.get('anilist')!.targets.find((x) => x.trackerId === 'anilist')!
       expect(t.sent + t.failed).toBe(1)
     })
     await vi.waitFor(() => expect(r.t.store.get(ANILIST_KEYS.updateQueue)).toEqual([]))
-    return r
+    return { ...r, listReads }
   }
 
   it('the BAKI replay: Shikimori wins a status-only rewatching, AniList keeps 12, and a re-review is clean (#765)', async () => {
@@ -629,6 +631,11 @@ describe('the real AniList provider', () => {
     expect(r.anilist.getSyncStatus().lastSyncError).toBe(
       'AniList changed episodes from 12 to 0 after the write'
     )
+    // The cache already holds the returned entry, so the row needs no list
+    // re-read: not after the page settles, and not on a resumed review.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    await r.reconcile.start('anilist')
+    expect(r.world.server.of('MediaListCollection')).toHaveLength(r.listReads)
   })
 
   it('remove: DeleteMediaListEntry takes the list-entry id at reconcile; a 404 counts as success and clears the cache', async () => {

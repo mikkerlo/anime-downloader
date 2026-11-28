@@ -13,12 +13,12 @@ This document is an index. Each subsystem lives in its own page under [`docs/`](
 | IPC channel reference + broadcast subscription contract + ownership rule | [docs/ipc.md](./docs/ipc.md) |
 | Shared TypeScript types | [docs/types.md](./docs/types.md) |
 | `electron-store` settings schema | [docs/settings.md](./docs/settings.md) |
-| Watch progress + auto-resume + Shikimori sync on watched | [docs/watch-progress.md](./docs/watch-progress.md) |
+| Watch progress + auto-resume + tracker sync on watched (Shikimori's; with 2+ trackers, the primary and its mirrors: [docs/trackers.md](./docs/trackers.md)) | [docs/watch-progress.md](./docs/watch-progress.md) |
 | Hot/cold storage and on-disk file layout | [docs/storage.md](./docs/storage.md) |
 | Shared Library (epic #563): overview and roles, on-drive format, export, open and claim, copy to this PC, drive detection, the Shared Libraries tab, lifecycle, the 3-way merge, review and history, Prepare for offline, privacy, per-OS limits | [docs/shared-library.md](./docs/shared-library.md) |
 | Built-in video player (MSE, Anime4K, SubtitlesOctopus, prefetch, episode nav) | [docs/player.md](./docs/player.md) |
 | Auto-update via `electron-updater` | [docs/auto-update.md](./docs/auto-update.md) |
-| Shikimori integration: OAuth, rate cache, offline queue, Friends, Calendar, Chronology, auto-download | [docs/shikimori.md](./docs/shikimori.md) |
+| Shikimori integration: OAuth, rate cache, offline queue, Friends, Calendar, Chronology, auto-download (multi-tracker sync and the connect-time reconcile review: [docs/trackers.md](./docs/trackers.md)) | [docs/shikimori.md](./docs/shikimori.md) |
 | Trackers (epic #688): the `TrackerProvider` seam and session pinning, the error taxonomy and its per-class policy, the classifiers, the canonical status vocabulary, AniList score mapping | [docs/trackers.md](./docs/trackers.md) |
 | Watch Together (Syncplay) | [docs/syncplay.md](./docs/syncplay.md) |
 | FFmpeg merge codecs and progress | [docs/ffmpeg.md](./docs/ffmpeg.md) |

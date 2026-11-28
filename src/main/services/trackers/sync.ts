@@ -26,13 +26,16 @@ import { TRACKER_ERROR_POLICY } from '../../trackers/errors'
 import type { TrackerStoreKeys } from '../../trackers/keys'
 import {
   TRACKER_LABELS,
+  type TrackerCallOptions,
   type TrackerEntry,
+  type TrackerListOptions,
   type TrackerRateField,
   type TrackerSyncProvider
 } from '../../trackers/types'
 
 const SYNC_TIMER_MS = 60_000
 const SYNC_ITEM_DELAY_MS = 250
+const RECONCILE_CALL: TrackerCallOptions = { priority: 'reconcile' }
 
 /** The status every tracker's instance reports: Shikimori's `ShikiSyncStatus`. */
 export interface TrackerDrainStatus {
@@ -63,6 +66,14 @@ export interface TrackerItemSettled<TRate> {
   /** The item's `via` (#692), when its entries carry one. */
   via?: QueueVia
   error?: string
+}
+
+/** `fetchAndCacheRates`'s options: `keepQueued`, and what the list read takes (#708). */
+export interface TrackerFetchOptions extends Pick<
+  TrackerListOptions,
+  'status' | 'priority' | 'onUnkeyed'
+> {
+  keepQueued?: boolean
 }
 
 export interface TrackerRatesResult<TRow> {
@@ -125,12 +136,11 @@ export interface TrackerSyncService<TRate, TRow> extends TrackerSyncReads<TRate,
    * moment of that write keeps its cached entry. Null when the account changed
    * while the list was in flight (#588).
    */
-  fetchAndCacheRates(opts?: {
-    status?: RateValues['status']
-    keepQueued?: boolean
-  }): Promise<TrackerRatesResult<TRow> | null>
+  fetchAndCacheRates(opts?: TrackerFetchOptions): Promise<TrackerRatesResult<TRow> | null>
   /** `fetchAndCacheRates` plus `onRatesRefreshed` and the `ratesRefreshedChannel` broadcast. */
-  refreshRates(opts: { keepQueued: boolean }): Promise<TrackerRatesResult<TRow> | null>
+  refreshRates(
+    opts: { keepQueued: boolean } & Pick<TrackerListOptions, 'priority' | 'onUnkeyed'>
+  ): Promise<TrackerRatesResult<TRow> | null>
   /**
    * Lays `values` over the cached row for `malId`: the cache `store.set`, then
    * `onRateUpdated`, then the `rateUpdatedChannel` broadcast. `remoteId`, when
@@ -145,6 +155,13 @@ export interface TrackerSyncService<TRate, TRow> extends TrackerSyncReads<TRate,
     values: RateValues,
     remoteId?: number
   ): TRow | null
+  /**
+   * Drops the cached row for `malId` (#708's "remove", after the tracker
+   * deleted the entry): the cache `store.set`, then the `ratesRefreshedChannel`
+   * broadcast with the rows left. False, with no write, when `ownerId` isn't
+   * the signed-in user or no row matches.
+   */
+  removeCachedRate(ownerId: number, malId: number): boolean
   /** The cached row for `malId` as the codec reads it, or null. */
   cachedRate(malId: number): { remoteId: number | null; values: RateValues } | null
   /** False when the provider says the title isn't on this tracker (#692). */
@@ -364,6 +381,17 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
     patchCachedRate(ownerId, malId, rate.values, rate.remoteId ?? undefined)
   }
 
+  function removeCachedRate(ownerId: number, malId: number): boolean {
+    if (currentUserId() !== ownerId) return false
+    const cached = (store.get(keys.userRates) as TRow[] | undefined) ?? []
+    const idx = codec.indexOf(cached, malId)
+    if (idx === -1) return false
+    const rows = cached.filter((_, i) => i !== idx)
+    store.set(keys.userRates, rows)
+    broadcast(deps.ratesRefreshedChannel, rows)
+    return true
+  }
+
   function cachedRate(malId: number): { remoteId: number | null; values: RateValues } | null {
     const cached = (store.get(keys.userRates) as TRow[] | undefined) ?? []
     const idx = codec.indexOf(cached, malId)
@@ -522,18 +550,23 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
           ...(error !== undefined ? { error } : {})
         })
       }
+      // A reconcile winner (#708) runs at the limiter's `reconcile` class, below
+      // the user's own requests; every other item's calls are unchanged.
+      const callOpts: [TrackerCallOptions] | [] = item.via === 'reconcile' ? [RECONCILE_CALL] : []
       try {
-        const current = await provider.getEntry(session, {
-          malId: item.malId,
-          remoteId: item.rateId
-        })
+        const current = await provider.getEntry(
+          session,
+          { malId: item.malId, remoteId: item.rateId },
+          ...callOpts
+        )
 
         if (!current) {
           const created = await provider.upsertEntry(
             session,
             { malId: item.malId, remoteId: null },
             item.after,
-            intended
+            intended,
+            ...callOpts
           )
           reconcileCacheFromRate(ownerId, item.malId, created)
           dropConsumedEntries(ownerId, item.malId, item.consumedQueuedAts, item.via)
@@ -552,7 +585,8 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
               session,
               { malId: item.malId, remoteId: current.remoteId },
               sent,
-              changedFields
+              changedFields,
+              ...callOpts
             )
           }
           reconcileCacheFromRate(ownerId, item.malId, rate)
@@ -638,11 +672,15 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
   }
 
   async function fetchAndCacheRates(
-    opts: { status?: RateValues['status']; keepQueued?: boolean } = {}
+    opts: TrackerFetchOptions = {}
   ): Promise<TrackerRatesResult<TRow> | null> {
     // `auth()` throws `Not logged in to <tracker>` when no user is stored.
     const session = await provider.auth()
-    const listed = await provider.listEntries(session, { status: opts.status })
+    const listed = await provider.listEntries(session, {
+      status: opts.status,
+      ...(opts.priority ? { priority: opts.priority } : {}),
+      ...(opts.onUnkeyed ? { onUnkeyed: opts.onUnkeyed } : {})
+    })
     if (currentUserId() !== session.userId) return null
     let entries = codec.fromEntries(listed)
     let waitingMalIds: number[] = []
@@ -661,10 +699,10 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
     return { entries, waitingMalIds }
   }
 
-  async function refreshRates(opts: {
-    keepQueued: boolean
-  }): Promise<TrackerRatesResult<TRow> | null> {
-    const result = await fetchAndCacheRates({ keepQueued: opts.keepQueued })
+  async function refreshRates(
+    opts: { keepQueued: boolean } & Pick<TrackerListOptions, 'priority' | 'onUnkeyed'>
+  ): Promise<TrackerRatesResult<TRow> | null> {
+    const result = await fetchAndCacheRates(opts)
     if (!result) return null
     deps.onRatesRefreshed?.(trackerId)
     broadcast(deps.ratesRefreshedChannel, result.entries)
@@ -724,6 +762,7 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
     refreshRates,
     patchCachedRate,
     patchCachedRateFromRead,
+    removeCachedRate,
     cachedRate,
     rateCache: codec,
     fetchEntry,

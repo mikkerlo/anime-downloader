@@ -399,6 +399,17 @@ interface Api {
     trackerId: TrackerId | null
   ) => Promise<TrackerAccountsState>
   onTrackerAccountsChanged: (callback: (data: TrackerAccountsState) => void) => Unsubscribe
+  // The connect-time reconcile review (#708).
+  trackerReconcileStart: (trackerId: TrackerId) => Promise<TrackerReconcileState>
+  trackerReconcileGet: (trackerId: TrackerId) => Promise<TrackerReconcileState | null>
+  trackerReconcileApply: (
+    trackerId: TrackerId,
+    decisions: TrackerReconcileDecision[]
+  ) => Promise<TrackerReconcileState>
+  trackerReconcileCancel: (trackerId: TrackerId) => Promise<void>
+  onTrackerReconcileProgress: (
+    callback: (data: TrackerReconcileProgressEvent) => void
+  ) => Unsubscribe
 
   // Syncplay (Watch Together)
   syncplayConnect: (cfg: SyncplayConnectConfig) => Promise<void>

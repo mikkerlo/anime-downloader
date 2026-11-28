@@ -1,0 +1,726 @@
+// The connect-time reconcile review (#708, epic #688): the reviewed tracker
+// ("other": the one just connected, or the mirror switched back on) against
+// the current primary. `docs/trackers.md` § The reconcile review describes it.
+//
+// - The read phase re-reads the reviewed tracker's list into its cache at the
+//   `reconcile` class, then, when one side is AniList, looks up the other
+//   side's unseeded titles in the id map in chunks of 50, also at `reconcile`.
+//   A failed lookup leaves its titles pending, retried by the next start.
+// - The diff is always computed from the two projections (`TrackerFanOut
+//   .projection`), so a winner already queued no longer differs, and the
+//   review resumes after a restart with nothing stored.
+// - Winners go through `applyChange(…, { cause: 'reconcile' })`, field-scoped
+//   with `via: 'reconcile'`, in pages of 25 per target: a target's next page
+//   is queued only once the previous one settled, and each decision is
+//   recomputed against fresh projections when its page is queued.
+// - "Remove" is a direct `deleteEntry` on the reviewed tracker, online only,
+//   never on Shikimori and never queued; success drops its cached row.
+
+import type { QueuedTrackerUpdate } from '../../lib/shikimori-queue'
+import {
+  reconcileDiff,
+  recomputeDecision,
+  targetSide,
+  type ReconcileDecision,
+  type ReconcileDiffRow,
+  type ReconcileMapping
+} from '../../lib/tracker-reconcile-diff'
+import type { StorageService } from '../../store/types'
+import { storedAnilistScoreFormat } from '../../trackers/anilist/provider'
+import { TRACKER_KEYS } from '../../trackers/keys'
+import { TRACKER_LABELS, type TrackerRef, type TrackerUnkeyedEntry } from '../../trackers/types'
+import type { TrackerFanOut } from './fan-out'
+import type { TrackerItemSettled, TrackerSyncService } from './sync'
+
+/** Winners queued per page, per target (#708 § 3). */
+export const RECONCILE_PAGE_SIZE = 25
+/** `idMal_in` titles per lookup (#703 § 4). */
+export const RECONCILE_LOOKUP_CHUNK = 50
+/** What the drain spends per item: one read and one write. */
+const REQUESTS_PER_ITEM = 2
+
+type Instance = TrackerSyncService<unknown, unknown>
+
+/** The id map of the tracker whose titles need a lookup (AniList's, #703 § 4). */
+export interface ReconcileIdMap {
+  trackerId: TrackerId
+  /** The map's answer: the media id, null for a fresh negative, undefined when unknown. */
+  known(malId: number): number | null | undefined
+  /** One chunk's `idMal_in` lookup at the `reconcile` class. Rejects with its error. */
+  resolve(malIds: readonly number[]): Promise<unknown>
+}
+
+export interface TrackerReconcileDeps {
+  store: StorageService
+  trackers: Pick<TrackerFanOut, 'applyChange' | 'projection' | 'primary' | 'syncServices'>
+  broadcast: (channel: string, ...args: unknown[]) => void
+  /** `tracker:reconcile-progress`, passed in from `index.ts`. */
+  progressChannel: string
+  isOffline?: () => boolean
+  idMap?: ReconcileIdMap
+  /** The reviewed tracker's delete at the `reconcile` class, per provider that has one. */
+  removers?: Partial<Record<TrackerId, (ref: TrackerRef) => Promise<void>>>
+  /** A target's limiter rate in requests per minute: its ETA. Absent, no ETA. */
+  rateLimits?: Partial<Record<TrackerId, () => number>>
+  pageSize?: number
+  log?: Pick<Console, 'warn'>
+}
+
+export interface TrackerReconcile {
+  /** Reads the reviewed list and returns the review, or resumes the held one. */
+  start(trackerId: TrackerId): Promise<TrackerReconcileState>
+  /** The held review, null with none. */
+  get(trackerId: TrackerId): TrackerReconcileState | null
+  /** Holds `decisions` and starts queuing their pages. */
+  apply(trackerId: TrackerId, decisions: ReconcileDecision[]): TrackerReconcileState
+  /** Drops the held review. Winners already queued stay queued. */
+  cancel(trackerId: TrackerId): void
+}
+
+interface Runner {
+  target: TrackerId
+  running: Promise<void> | null
+  sent: number
+  /** Decisions that will not be sent: a dropped item or a failed remove. */
+  failed: number
+  total: number
+  /** Queued entries not settled yet: `${malId}:${queuedAt}`. */
+  outstanding: Set<string>
+  wake: (() => void) | null
+  /** An add was queued since the target's list was last re-read. */
+  added: boolean
+  /** An item was dropped: the target's list is re-read once its page settles. */
+  dropped: boolean
+}
+
+interface Held {
+  other: TrackerId
+  primary: TrackerId
+  owners: { primary: number | undefined; other: number | undefined }
+  phase: 'reading' | 'ready'
+  reading: Promise<void> | null
+  readError: string | null
+  unkeyed: TrackerUnkeyedEntry[]
+  lookupErrors: Map<number, string>
+  /** Held decisions, in the order they were made; a page takes the first. */
+  decisions: Map<number, ReconcileDecision>
+  returned: Set<number>
+  /**
+   * Adds already queued. The drain's create has no cached row to patch, so the
+   * target's projection is empty again once it settles; the target's list is
+   * re-read after its last page, and until then these rows stay out.
+   */
+  added: Set<number>
+  /** Why a decided row wasn't written: a failed remove, or a dropped item's error. */
+  rowErrors: Map<number, { error: string; target: TrackerId; decision?: ReconcileDecision }>
+  /** The decision behind each queued entry, by MAL id: a drop's row is rebuilt from it. */
+  queued: Map<number, ReconcileDecision>
+  runners: Map<TrackerId, Runner>
+}
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+const keyOf = (malId: number, queuedAt: number): string => `${malId}:${queuedAt}`
+
+export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerReconcile {
+  const { store, trackers } = deps
+  const log = deps.log ?? console
+  const pageSize = deps.pageSize ?? RECONCILE_PAGE_SIZE
+  const isOffline = (): boolean => deps.isOffline?.() ?? false
+  const held = new Map<TrackerId, Held>()
+
+  function instance(id: TrackerId): Instance {
+    const t = trackers.syncServices().find((s) => s.trackerId === id)
+    if (!t) throw new Error(`No ${TRACKER_LABELS[id]} sync service`)
+    return t
+  }
+
+  const userId = (id: TrackerId): number | undefined =>
+    (store.get(TRACKER_KEYS[id].user) as { id: number } | null | undefined)?.id
+
+  const liveQueue = (id: TrackerId): QueuedTrackerUpdate[] =>
+    (store.get(TRACKER_KEYS[id].updateQueue) as QueuedTrackerUpdate[] | undefined) ?? []
+
+  const cachedRows = (id: TrackerId): unknown[] =>
+    (store.get(TRACKER_KEYS[id].userRates) as unknown[] | undefined) ?? []
+
+  /** Every MAL id the tracker projects: its cached rows and its live queue. */
+  function projectedMalIds(id: TrackerId): number[] {
+    const t = instance(id)
+    const ids = new Set<number>()
+    for (const row of cachedRows(id)) {
+      const malId = t.rateCache.malIdOf(row)
+      if (typeof malId === 'number') ids.add(malId)
+    }
+    for (const q of liveQueue(id)) ids.add(q.malId)
+    return [...ids]
+  }
+
+  function current(h: Held): boolean {
+    return held.get(h.other) === h
+  }
+
+  // The review stands for one pair and two accounts: a primary change, or a
+  // logout or switch on either side, ends it.
+  function stillValid(h: Held): boolean {
+    return (
+      trackers.primary() === h.primary &&
+      userId(h.primary) === h.owners.primary &&
+      userId(h.other) === h.owners.other
+    )
+  }
+
+  function drop(id: TrackerId): void {
+    const h = held.get(id)
+    if (!h) return
+    held.delete(id)
+    for (const r of h.runners.values()) {
+      r.outstanding.clear()
+      r.wake?.()
+    }
+  }
+
+  function validHeld(id: TrackerId): Held | null {
+    const h = held.get(id) ?? null
+    if (h && !stillValid(h)) {
+      drop(id)
+      return null
+    }
+    return h
+  }
+
+  function assertReviewable(id: TrackerId): TrackerId {
+    if (userId(id) === undefined) throw new Error(`${TRACKER_LABELS[id]} isn't connected`)
+    const p = trackers.primary()
+    if (p === null) throw new Error('No tracker is the primary')
+    if (p === id) throw new Error(`${TRACKER_LABELS[id]} is the primary`)
+    return p
+  }
+
+  // ---- Progress -------------------------------------------------------------
+
+  const readProgress = new Map<TrackerId, { done: number; total: number }>()
+
+  function emitRead(h: Held): void {
+    const p = readProgress.get(h.other) ?? { done: 0, total: 1 }
+    deps.broadcast(deps.progressChannel, {
+      trackerId: h.other,
+      phase: 'read',
+      done: p.done,
+      total: p.total,
+      etaMs: null
+    } satisfies TrackerReconcileProgressEvent)
+  }
+
+  function etaOf(r: Runner): number | null {
+    const limit = deps.rateLimits?.[r.target]?.()
+    if (!limit || limit <= 0) return null
+    const remaining = Math.max(0, r.total - r.sent - r.failed)
+    return Math.round(((remaining * REQUESTS_PER_ITEM) / limit) * 60_000)
+  }
+
+  function emitApply(h: Held, r: Runner): void {
+    deps.broadcast(deps.progressChannel, {
+      trackerId: h.other,
+      phase: 'apply',
+      done: r.sent,
+      total: r.total,
+      etaMs: etaOf(r),
+      target: r.target
+    } satisfies TrackerReconcileProgressEvent)
+  }
+
+  // ---- The read phase -------------------------------------------------------
+
+  function needsLookup(h: Held): { map: ReconcileIdMap; malIds: number[] } | null {
+    const map = deps.idMap
+    if (!map || (map.trackerId !== h.other && map.trackerId !== h.primary)) return null
+    const side = map.trackerId === h.other ? h.primary : h.other
+    const onMap = new Set(projectedMalIds(map.trackerId))
+    const malIds = projectedMalIds(side).filter((m) => !onMap.has(m) && map.known(m) === undefined)
+    return { map, malIds }
+  }
+
+  async function lookups(h: Held, progress: { done: number; total: number }): Promise<void> {
+    const need = needsLookup(h)
+    if (!need) return
+    const chunks: number[][] = []
+    for (let i = 0; i < need.malIds.length; i += RECONCILE_LOOKUP_CHUNK) {
+      chunks.push(need.malIds.slice(i, i + RECONCILE_LOOKUP_CHUNK))
+    }
+    progress.total += chunks.length
+    emitRead(h)
+    for (const chunk of chunks) {
+      try {
+        await need.map.resolve(chunk)
+        for (const m of chunk) h.lookupErrors.delete(m)
+      } catch (err) {
+        // Not "can't be matched": the titles stay pending and retryable.
+        for (const m of chunk) h.lookupErrors.set(m, messageOf(err))
+      }
+      progress.done += 1
+      emitRead(h)
+    }
+  }
+
+  async function read(h: Held, opts: { list: boolean }): Promise<void> {
+    const progress = { done: 0, total: opts.list ? 1 : 0 }
+    readProgress.set(h.other, progress)
+    h.phase = 'reading'
+    emitRead(h)
+    try {
+      if (opts.list) {
+        h.readError = null
+        const result = await instance(h.other).refreshRates({
+          keepQueued: true,
+          priority: 'reconcile',
+          onUnkeyed: (rows) => (h.unkeyed = rows)
+        })
+        if (!result) throw new Error(`The ${TRACKER_LABELS[h.other]} account changed`)
+        progress.done += 1
+        emitRead(h)
+      }
+      await lookups(h, progress)
+    } catch (err) {
+      h.readError = messageOf(err)
+      log.warn(`[reconcile] reading ${TRACKER_LABELS[h.other]} failed:`, err)
+    } finally {
+      h.phase = 'ready'
+      h.reading = null
+    }
+  }
+
+  function begin(h: Held, opts: { list: boolean }): Promise<void> {
+    const run = read(h, opts)
+    h.reading = run
+    return run
+  }
+
+  async function start(id: TrackerId): Promise<TrackerReconcileState> {
+    const primary = assertReviewable(id)
+    let h = validHeld(id)
+    if (h) {
+      if (h.reading) await h.reading
+      // A resumed review re-reads only what failed: the list, or the lookups.
+      else if (h.readError) await begin(h, { list: true })
+      else if ((needsLookup(h)?.malIds.length ?? 0) > 0) await begin(h, { list: false })
+      // A target whose re-read after a drop failed is re-read now.
+      for (const r of h.runners.values()) {
+        if (r.dropped && !r.running && (await reread(r))) landed(h, r)
+      }
+      return snapshot(h)
+    }
+    h = {
+      other: id,
+      primary,
+      owners: { primary: userId(primary), other: userId(id) },
+      phase: 'reading',
+      reading: null,
+      readError: null,
+      unkeyed: [],
+      lookupErrors: new Map(),
+      decisions: new Map(),
+      returned: new Set(),
+      added: new Set(),
+      rowErrors: new Map(),
+      queued: new Map(),
+      runners: new Map()
+    }
+    held.set(id, h)
+    await begin(h, { list: true })
+    return snapshot(h)
+  }
+
+  // ---- The diff -------------------------------------------------------------
+
+  function mapping(malId: number, missingOn: TrackerId, h: Held): ReconcileMapping {
+    const map = deps.idMap
+    if (!map || map.trackerId !== missingOn) return { state: 'mapped' }
+    const k = map.known(malId)
+    if (typeof k === 'number') return { state: 'mapped' }
+    if (k === null) return { state: 'unmapped' }
+    return { state: 'pending', error: h.lookupErrors.get(malId) ?? null }
+  }
+
+  function diff(h: Held): ReconcileDiffRow[] {
+    return reconcileDiff({
+      primary: h.primary,
+      other: h.other,
+      scoreFormat: storedAnilistScoreFormat(store),
+      malIds: [...projectedMalIds(h.primary), ...projectedMalIds(h.other)],
+      primaryValues: (m) => trackers.projection(h.primary, m),
+      otherValues: (m) => trackers.projection(h.other, m),
+      mapping: (m, missingOn) => mapping(m, missingOn, h)
+    })
+  }
+
+  function display(h: Held, malId: number): { title: string; poster: string | null } {
+    for (const id of [h.primary, h.other]) {
+      const t = instance(id)
+      const row = cachedRows(id).find((r) => t.rateCache.malIdOf(r) === malId)
+      if (!row) continue
+      const e = t.rateCache.entryOf(row)
+      return {
+        title: e.anime.title || e.smotretAnime?.title || `#${malId}`,
+        poster: e.anime.poster ?? e.smotretAnime?.posterUrlSmall ?? null
+      }
+    }
+    return { title: `#${malId}`, poster: null }
+  }
+
+  function targetError(target: TrackerId, r: Runner): string | null {
+    if (r.total - r.sent - r.failed <= 0) return null
+    const t = instance(target)
+    const status = t.getSyncStatus()
+    if (status.sessionExpired) return 'Session expired'
+    if (t.needsSetup()) return 'Needs setup'
+    if (isOffline()) return 'Offline: sends once you reconnect'
+    return status.lastSyncError
+  }
+
+  // An add that settled: only its target's re-read can show it, so it isn't offered again.
+  const settledAdd = (h: Held, d: ReconcileDiffRow): boolean =>
+    h.added.has(d.malId) && (d.category === 'only-primary' || d.category === 'only-other')
+
+  /** A decided row as the sheet showed it: the winner's values and the loser's. */
+  function shownRow(
+    d: ReconcileDecision
+  ): Pick<TrackerReconcileRow, 'category' | 'primary' | 'other' | 'fields'> {
+    switch (d.choice) {
+      case 'primary':
+        return { category: 'differs', primary: d.values, other: d.loser, fields: [...d.fields] }
+      case 'other':
+        return { category: 'differs', primary: d.loser, other: d.values, fields: [...d.fields] }
+      case 'add-to-other':
+        return { category: 'only-primary', primary: d.values, other: null, fields: [] }
+      default:
+        return { category: 'only-other', primary: null, other: d.values, fields: [] }
+    }
+  }
+
+  function snapshot(h: Held): TrackerReconcileState {
+    const rows: TrackerReconcileRow[] = diff(h)
+      .filter((d) => !settledAdd(h, d))
+      .map((d) => {
+        const decision = h.decisions.get(d.malId)?.choice
+        const error = d.category === 'pending-lookup' ? d.error : h.rowErrors.get(d.malId)?.error
+        return {
+          key: `mal:${d.malId}`,
+          malId: d.malId,
+          category: d.category,
+          ...display(h, d.malId),
+          primary: d.primary,
+          other: d.other,
+          fields: d.fields,
+          ...(d.missingOn ? { reason: `not-on-${d.missingOn}` } : {}),
+          ...(error !== undefined ? { error } : {}),
+          ...(decision ? { decision } : {}),
+          ...(h.returned.has(d.malId) ? { returned: true } : {})
+        }
+      })
+    // A dropped item whose re-read hasn't landed: its enqueue patch still makes
+    // the pair look equal, so the row is rebuilt from what the sheet showed.
+    const listed = new Set(rows.map((x) => x.malId))
+    for (const [malId, failure] of h.rowErrors) {
+      const d = failure.decision
+      if (!d || listed.has(malId) || !h.runners.get(failure.target)?.dropped) continue
+      rows.push({
+        key: `mal:${malId}`,
+        malId,
+        ...display(h, malId),
+        ...shownRow(d),
+        error: failure.error,
+        returned: true
+      })
+    }
+    rows.sort((a, b) => (a.malId as number) - (b.malId as number))
+    h.unkeyed.forEach((u, i) =>
+      rows.push({
+        key: `unkeyed:${i}`,
+        malId: null,
+        category: 'unmatched',
+        title: u.title,
+        poster: u.poster,
+        primary: null,
+        other: u.values,
+        fields: [],
+        reason: 'no-mal-id'
+      })
+    )
+    return {
+      trackerId: h.other,
+      primary: h.primary,
+      phase: h.phase,
+      readError: h.readError,
+      canRemove: canRemove(h.other),
+      rows,
+      targets: [...h.runners.values()].map((r) => ({
+        trackerId: r.target,
+        sent: r.sent,
+        failed: r.failed,
+        total: r.total,
+        etaMs: etaOf(r),
+        error: targetError(r.target, r)
+      }))
+    }
+  }
+
+  function get(id: TrackerId): TrackerReconcileState | null {
+    const h = validHeld(id)
+    return h ? snapshot(h) : null
+  }
+
+  // ---- Applying -------------------------------------------------------------
+
+  const canRemove = (id: TrackerId): boolean => id !== 'shikimori' && !!deps.removers?.[id]
+
+  const targetOf = (h: Held, d: ReconcileDecision): TrackerId =>
+    targetSide(d.choice) === 'primary' ? h.primary : h.other
+
+  function runnerFor(h: Held, target: TrackerId): Runner {
+    let r = h.runners.get(target)
+    if (!r) {
+      r = {
+        target,
+        running: null,
+        sent: 0,
+        total: 0,
+        outstanding: new Set(),
+        wake: null,
+        added: false,
+        failed: 0,
+        dropped: false
+      }
+      h.runners.set(target, r)
+    }
+    return r
+  }
+
+  function apply(id: TrackerId, decisions: ReconcileDecision[]): TrackerReconcileState {
+    const h = validHeld(id)
+    if (!h || h.phase !== 'ready') throw new Error(`No ${TRACKER_LABELS[id]} review is open`)
+    if (decisions.some((d) => d.choice === 'remove') && !canRemove(id)) {
+      throw new Error(`Removing titles from ${TRACKER_LABELS[id]} isn't available`)
+    }
+    for (const d of decisions) {
+      const prev = h.decisions.get(d.malId)
+      if (prev) runnerFor(h, targetOf(h, prev)).total -= 1
+      h.decisions.delete(d.malId)
+      h.decisions.set(d.malId, d)
+      h.returned.delete(d.malId)
+      // A retry: the earlier attempt leaves the not-sent count and the total.
+      const failedOn = h.rowErrors.get(d.malId)?.target
+      if (failedOn) {
+        const fr = runnerFor(h, failedOn)
+        fr.failed -= 1
+        fr.total -= 1
+      }
+      h.rowErrors.delete(d.malId)
+      runnerFor(h, targetOf(h, d)).total += 1
+    }
+    for (const r of h.runners.values()) kick(h, r)
+    return snapshot(h)
+  }
+
+  function kick(h: Held, r: Runner): void {
+    if (r.running) return
+    const run: Promise<void> = runPages(h, r)
+      .catch((err) => log.warn('[reconcile] a page failed:', err))
+      .finally(() => {
+        if (r.running === run) r.running = null
+        // Decisions held while the last page settled: their runner had already looked.
+        if (current(h) && [...h.decisions.values()].some((d) => targetOf(h, d) === r.target)) {
+          kick(h, r)
+        }
+      })
+    r.running = run
+  }
+
+  /** The decisions of `r`'s next page, taken off the held list. */
+  function nextPage(h: Held, r: Runner): ReconcileDecision[] {
+    const page: ReconcileDecision[] = []
+    for (const d of h.decisions.values()) {
+      if (page.length >= pageSize) break
+      if (targetOf(h, d) === r.target) page.push(d)
+    }
+    for (const d of page) h.decisions.delete(d.malId)
+    return page
+  }
+
+  async function runPages(h: Held, r: Runner): Promise<void> {
+    while (current(h)) {
+      if (!stillValid(h)) {
+        drop(h.other)
+        return
+      }
+      const page = nextPage(h, r)
+      if (page.length === 0) break
+      for (const d of page) {
+        if (!current(h)) return
+        await queueDecision(h, r, d)
+      }
+      emitApply(h, r)
+      if (r.outstanding.size > 0) {
+        void instance(r.target).drainNow()
+        await settledPage(r)
+      }
+      // A dropped item's enqueue patch is still in the target's cache: the
+      // list shows what the server kept, so its row comes back in the diff.
+      // Cleared only once the re-read lands: the next page or start retries it.
+      if (r.dropped && current(h) && (await reread(r))) landed(h, r)
+      emitApply(h, r)
+    }
+    // The adds' created entries reach the target's cache through its list.
+    if (r.added && current(h)) {
+      r.added = false
+      await reread(r)
+    }
+  }
+
+  /**
+   * A re-read after a drop landed. A dropped title the diff no longer lists
+   * already holds the winner's value there (a 5xx write that landed, an edit
+   * elsewhere): nothing is left to retry, so it counts as sent, not failed.
+   */
+  function landed(h: Held, r: Runner): void {
+    r.dropped = false
+    const listed = new Set(diff(h).map((d) => d.malId))
+    for (const [malId, failure] of [...h.rowErrors]) {
+      if (!failure.decision || failure.target !== r.target || listed.has(malId)) continue
+      h.rowErrors.delete(malId)
+      h.returned.delete(malId)
+      r.failed -= 1
+      r.sent += 1
+    }
+  }
+
+  /** Whether the target's list landed in its cache. */
+  async function reread(r: Runner): Promise<boolean> {
+    try {
+      const t = instance(r.target)
+      return (await t.refreshRates({ keepQueued: true, priority: 'reconcile' })) !== null
+    } catch (err) {
+      log.warn(`[reconcile] re-reading ${TRACKER_LABELS[r.target]} failed:`, err)
+      return false
+    }
+  }
+
+  async function queueDecision(h: Held, r: Runner, d: ReconcileDecision): Promise<void> {
+    // Read again now: a decision can be minutes or hours older than its page.
+    const rc = recomputeDecision(d, {
+      primaryId: h.primary,
+      otherId: h.other,
+      primary: trackers.projection(h.primary, d.malId),
+      other: trackers.projection(h.other, d.malId),
+      scoreFormat: storedAnilistScoreFormat(store)
+    })
+    if (rc.returned) h.returned.add(d.malId)
+    if (rc.remove) {
+      if (await remove(h, d.malId)) r.sent += 1
+      else r.failed += 1
+      return
+    }
+    if (!rc.write) {
+      if (rc.returned) r.total -= 1
+      else r.sent += 1
+      return
+    }
+    try {
+      const outcome = await trackers.applyChange(
+        d.malId,
+        { kind: 'set', values: rc.write.values, fields: rc.write.fields },
+        { target: r.target, cause: 'reconcile' }
+      )
+      const entry = outcome.kind === 'queued' ? outcome.entry : null
+      if (entry) {
+        r.outstanding.add(keyOf(entry.malId, entry.queuedAt))
+        h.queued.set(d.malId, d)
+      } else r.sent += 1
+      if (entry && (d.choice === 'add-to-other' || d.choice === 'add-to-primary')) {
+        h.added.add(d.malId)
+        r.added = true
+      }
+    } catch (err) {
+      log.warn(`[reconcile] queuing ${d.malId} to ${TRACKER_LABELS[r.target]} failed:`, err)
+      h.returned.add(d.malId)
+      r.total -= 1
+    }
+  }
+
+  async function remove(h: Held, malId: number): Promise<boolean> {
+    const remover = canRemove(h.other) ? deps.removers?.[h.other] : undefined
+    const t = instance(h.other)
+    const cached = t.cachedRate(malId)
+    let error: string | null = null
+    if (!remover) error = `Removing titles from ${TRACKER_LABELS[h.other]} isn't available`
+    else if (isOffline()) error = 'You’re offline. Connect to remove it.'
+    else if (!cached) error = `It isn't on your cached ${TRACKER_LABELS[h.other]} list yet`
+    if (error === null) {
+      try {
+        // A 404 resolves: the provider counts an entry already gone as removed.
+        await remover!({ malId, remoteId: cached!.remoteId })
+        const owner = h.owners.other
+        if (owner !== undefined) t.removeCachedRate(owner, malId)
+        return true
+      } catch (err) {
+        error = messageOf(err)
+      }
+    }
+    h.rowErrors.set(malId, { error, target: h.other })
+    return false
+  }
+
+  function settledPage(r: Runner): Promise<void> {
+    if (r.outstanding.size === 0) return Promise.resolve()
+    return new Promise((resolve) => {
+      r.wake = () => {
+        r.wake = null
+        resolve()
+      }
+    })
+  }
+
+  // A settled item consumes its entries; an entry that left the live queue any
+  // other way (parked by a logout) won't settle here either.
+  function onSettled(trackerId: TrackerId, e: TrackerItemSettled<unknown>): void {
+    for (const h of held.values()) {
+      const r = h.runners.get(trackerId)
+      if (!r || r.outstanding.size === 0) continue
+      const before = r.outstanding.size
+      // A dropped item (an `item`-class error, or 24 h of 5xx) wasn't sent: it
+      // counts as not sent, and its row comes back with the error.
+      let dropped = 0
+      if (e.via === 'reconcile') {
+        for (const at of e.consumedQueuedAts) {
+          if (r.outstanding.delete(keyOf(e.malId, at)) && e.outcome === 'dropped') dropped += 1
+        }
+      }
+      if (dropped > 0) {
+        h.returned.add(e.malId)
+        h.added.delete(e.malId)
+        const decision = h.queued.get(e.malId)
+        h.rowErrors.set(e.malId, {
+          error: e.error ?? 'Not sent',
+          target: trackerId,
+          ...(decision ? { decision } : {})
+        })
+        r.dropped = true
+      }
+      const live = new Set(
+        liveQueue(trackerId)
+          .filter((q) => q.via === 'reconcile')
+          .map((q) => keyOf(q.malId, q.queuedAt))
+      )
+      for (const k of [...r.outstanding]) if (!live.has(k)) r.outstanding.delete(k)
+      r.failed += dropped
+      r.sent += before - r.outstanding.size - dropped
+      if (before !== r.outstanding.size) emitApply(h, r)
+      if (r.outstanding.size === 0) r.wake?.()
+    }
+  }
+
+  for (const t of trackers.syncServices()) {
+    t.onItemSettled((e) => onSettled(t.trackerId, e as TrackerItemSettled<unknown>))
+  }
+
+  return { start, get, apply, cancel: drop }
+}

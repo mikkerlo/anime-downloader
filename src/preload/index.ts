@@ -589,6 +589,28 @@ const api = {
   onTrackerAccountsChanged: subscribe<TrackerAccountsState>(
     EVENT_CHANNELS.TRACKER_ACCOUNTS_CHANGED
   ),
+  // The connect-time reconcile review (#708).
+  trackerReconcileStart: (trackerId: TrackerId) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_RECONCILE_START,
+      trackerId
+    ) as Promise<TrackerReconcileState>,
+  trackerReconcileGet: (trackerId: TrackerId) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_RECONCILE_GET,
+      trackerId
+    ) as Promise<TrackerReconcileState | null>,
+  trackerReconcileApply: (trackerId: TrackerId, decisions: TrackerReconcileDecision[]) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_RECONCILE_APPLY,
+      trackerId,
+      decisions
+    ) as Promise<TrackerReconcileState>,
+  trackerReconcileCancel: (trackerId: TrackerId) =>
+    ipcRenderer.invoke(CHANNELS.TRACKER_RECONCILE_CANCEL, trackerId) as Promise<void>,
+  onTrackerReconcileProgress: subscribe<TrackerReconcileProgressEvent>(
+    EVENT_CHANNELS.TRACKER_RECONCILE_PROGRESS
+  ),
 
   // Syncplay (Watch Together)
   syncplayConnect: (cfg: {

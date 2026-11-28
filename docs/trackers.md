@@ -1143,7 +1143,9 @@ and the pure scorer in `recommendations.ts`:
   `tracker:recommendations-refreshed`; **MyAnimeList never rebuilds on a
   hit**, since its limiter has no priority classes and a build (about 9 s
   warm, up to ~35 s cold) would queue ahead of the next mark-watched. Refresh
-  passes `force`. One build per tracker at a time; concurrent reads share it.
+  passes `force`. One build per tracker and session generation at a time;
+  concurrent reads share it, and a read after a logout and re-login starts
+  its own rather than join the old account's.
   A build that fails (MyAnimeList's fails when every seed read failed, e.g.
   offline, rather than store an empty feed) answers the re-filtered cache and
   leaves it stored.

@@ -172,7 +172,10 @@ export function createTrackerRecommendations(
   const { store, sources } = deps
   const log = deps.log ?? console
   let shikimoriReader: (() => Promise<RecommendationEntry[] | null>) | null = null
-  const builds = new Map<RecommendationsTracker, Promise<RecommendationEntry[] | null>>()
+  const builds = new Map<
+    RecommendationsTracker,
+    { generation: number; run: Promise<RecommendationEntry[] | null> }
+  >()
 
   const cached = (id: RecommendationsTracker): RecommendationEntry[] =>
     (store.get(RECOMMENDATIONS_KEYS[id]) as RecommendationEntry[] | undefined) ?? []
@@ -309,12 +312,18 @@ export function createTrackerRecommendations(
     id: RecommendationsTracker,
     priority: RecommendationsPriority
   ): Promise<RecommendationEntry[] | null> {
+    // Keyed by the session generation: a read after a logout and re-login
+    // starts its own build rather than join the old account's, whose result
+    // the generation check drops.
+    const generation = deps.generation(id)
     const running = builds.get(id)
-    if (running) return running
+    if (running && running.generation === generation) return running.run
     const source = sources[id]
     if (!source) return Promise.resolve(null)
-    const run = build(source, priority).finally(() => builds.delete(id))
-    builds.set(id, run)
+    const run = build(source, priority).finally(() => {
+      if (builds.get(id)?.run === run) builds.delete(id)
+    })
+    builds.set(id, { generation, run })
     return run
   }
 

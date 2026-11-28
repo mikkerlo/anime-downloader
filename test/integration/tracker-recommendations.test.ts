@@ -937,6 +937,31 @@ describe('MyAnimeList as the forYou source (#711)', () => {
     expect(r.store.get('myanimelistRecommendations')).toEqual(built.entries)
   })
 
+  it('a read after a re-login starts its own build instead of joining the old account’s', async () => {
+    // MAL, whose client lets a second request start while the held one is in
+    // flight (AniList's limiter would queue it behind the held read).
+    const r = await rig({ mal: [malRow(5114, 10)] })
+    r.ml.seeds.set(5114, { recs: [11061] })
+    r.ml.hold = true
+    const first = r.get()
+    const seedReads = () => r.malReads('recommendations,related_anime').length
+    await vi.waitFor(() => expect(seedReads()).toBe(1))
+    await r.invoke(CHANNELS.TRACKER_LOGOUT, 'mal')
+    await r.lifecycle.completeLogin('mal', async () => ({
+      credentials: malCreds({ access_token: 'fake-access-token-mal-2' }),
+      user: MAL_USER
+    }))
+    r.store.set('myanimelistUserRates', [malRow(5114, 10)])
+    const second = r.get()
+    await vi.waitFor(() => expect(seedReads()).toBe(2), { timeout: 2000 })
+    expect(r.malIds(await second)).toEqual([11061])
+    r.ml.release()
+    expect((await first).entries).toBeNull()
+    expect(
+      (r.store.get('myanimelistRecommendations') as RecommendationEntry[]).map((e) => e.malId)
+    ).toEqual([11061])
+  })
+
   it('a MAL logout resets it', async () => {
     const r = await rig({ mal: [malRow(5114, 10)] })
     r.ml.seeds.set(5114, { recs: [11061] })

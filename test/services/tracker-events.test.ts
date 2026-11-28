@@ -222,6 +222,14 @@ describe('the bridge: what each event carries', () => {
     expect(raw.mock.calls).toEqual([])
   })
 
+  // #763 review: `AppDeps.broadcast` is the bridge, so another tracker's
+  // already-shaped event must pass through, never relabelled as Shikimori's.
+  it('an already-shaped event (it carries trackerId) passes through untouched', () => {
+    const { raw, bridge } = bridgeOn()
+    bridge(SQ, { trackerId: 'anilist', length: 1 })
+    expect(raw.mock.calls).toEqual([[SQ, { trackerId: 'anilist', length: 1 }]])
+  })
+
   // #717: the four `shikimori:*` twins are gone; a raw payload on one of
   // their old names would pass through unshaped, so nothing may send them.
   it.each(REMOVED_SHIKIMORI_EVENTS)(

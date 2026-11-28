@@ -305,7 +305,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       else if ((needsLookup(h)?.malIds.length ?? 0) > 0) await begin(h, { list: false })
       // A target whose re-read after a drop failed is re-read now.
       for (const r of h.runners.values()) {
-        if (r.dropped && !r.running && (await reread(r))) r.dropped = false
+        if (r.dropped && !r.running && (await reread(r))) landed(h, r)
       }
       return snapshot(h)
     }
@@ -566,13 +566,30 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       // A dropped item's enqueue patch is still in the target's cache: the
       // list shows what the server kept, so its row comes back in the diff.
       // Cleared only once the re-read lands: the next page or start retries it.
-      if (r.dropped && current(h) && (await reread(r))) r.dropped = false
+      if (r.dropped && current(h) && (await reread(r))) landed(h, r)
       emitApply(h, r)
     }
     // The adds' created entries reach the target's cache through its list.
     if (r.added && current(h)) {
       r.added = false
       await reread(r)
+    }
+  }
+
+  /**
+   * A re-read after a drop landed. A dropped title the diff no longer lists
+   * already holds the winner's value there (a 5xx write that landed, an edit
+   * elsewhere): nothing is left to retry, so it counts as sent, not failed.
+   */
+  function landed(h: Held, r: Runner): void {
+    r.dropped = false
+    const listed = new Set(diff(h).map((d) => d.malId))
+    for (const [malId, failure] of [...h.rowErrors]) {
+      if (!failure.decision || failure.target !== r.target || listed.has(malId)) continue
+      h.rowErrors.delete(malId)
+      h.returned.delete(malId)
+      r.failed -= 1
+      r.sent += 1
     }
   }
 

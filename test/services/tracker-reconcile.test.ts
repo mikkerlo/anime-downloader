@@ -904,6 +904,13 @@ describe('a dropped reconcile item is not sent (#758)', () => {
     const resumed = await r.reconcile.start('anilist')
     expect(r.anilist.cachedRate(1)!.values.episodes).toBe(5)
     expect(resumed.rows).toEqual([])
+    // Nothing is left to retry, so nothing reads as not sent: the server holds the winner.
+    expect(resumed.targets.find((t) => t.trackerId === 'anilist')).toMatchObject({
+      sent: 2,
+      failed: 0,
+      total: 2,
+      error: null
+    })
   })
 
   it('a retry of the dropped row leaves the not-sent count, and it can then be sent', async () => {

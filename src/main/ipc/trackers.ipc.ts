@@ -188,9 +188,9 @@ export function register({
     ...(malSetup ? { redirectUri: malSetup.redirectUri() } : {})
   })
 
-  // The AniList and MyAnimeList cards are hidden in a packaged build until the
-  // flag lifts (#703 § 8, #702), and main refuses their sign-in too: no bind
-  // and no browser.
+  // While the AniList and MyAnimeList cards' flag is off (#703 § 8, #702; on in
+  // every build since 7.0.0), the cards are hidden and main refuses their
+  // sign-in too: no bind and no browser.
   const signInArg = (value: unknown): TrackerId => {
     const id = trackerIdArg(value)
     if (id !== 'shikimori' && !newTrackerCardsEnabled) {

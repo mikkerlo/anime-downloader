@@ -721,8 +721,8 @@ describe('the second-tracker flag hides Connect', () => {
 })
 
 // #708: the review opens from a sign-in's auth result, never from
-// `tracker:accounts-changed` alone. The flag stays on in an unpackaged build
-// until its one-line flip (it waits for #716), so "removed" is the flag on here.
+// `tracker:accounts-changed` alone. The second-tracker flag is on in every
+// build since 7.0.0, so "removed" is the flag on here.
 describe('the reconcile review: when it opens (#708)', () => {
   const sheet = (w: VueWrapper) => w.find('[data-testid="reconcile-sheet"]')
 

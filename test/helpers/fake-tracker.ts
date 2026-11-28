@@ -226,6 +226,11 @@ export interface FakeTracker<P extends TrackerId> {
   set(malId: number, values: Partial<RateValues>, opts?: { at?: number; scoreRaw?: number }): void
   /** The next `times` calls of `member` (any data member when omitted) answer with `reply`. */
   fail(reply: ReplyName<P>, opts?: { times?: number; member?: FakeMember }): void
+  /**
+   * The server's own rewrite after each `upsertEntry` (#765): the fields it
+   * lays over what was written, so the returned entry differs. Null: none.
+   */
+  rewriteOnUpsert: ((values: RateValues) => Partial<RateValues>) | null
   native(malId: number): NativeOf[P]
   reset(): void
   /** The sign-in flow's controls (#695). */
@@ -463,6 +468,7 @@ export function createFakeTracker<P extends TrackerId>(
     serverReads,
     unkeyed,
     signIn,
+    rewriteOnUpsert: null,
     user: { id: 1, nickname: `${id}-user`, avatar: null, token: `fake-access-token-${id}` },
     set(malId, values, opts = {}) {
       const prev = rows.get(malId)
@@ -570,6 +576,8 @@ export function createFakeTracker<P extends TrackerId>(
             ? anilistRawToStore(values.score, prev?.scoreRaw ?? null, 'POINT_100')
             : undefined
         fake.set(ref.malId, values, scoreRaw !== undefined ? { scoreRaw } : {})
+        const rewrite = fake.rewriteOnUpsert?.(values)
+        if (rewrite) fake.set(ref.malId, rewrite)
         return entry(rows.get(ref.malId)!)
       }
     }

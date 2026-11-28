@@ -435,9 +435,119 @@ describe('the rewatch round trip (§ 5)', () => {
       // Count-at-start (shift 0): the app's count is AniList's. Count-at-completion
       // (shift 1): one less while REPEATING, and the status change carries it.
       expect(world.saves()[0].repeat).toBe(2 - shift)
-      expect(world.saves()[1].repeat).toBe(shift === 0 ? undefined : 3)
+      // Every status write carries `repeat` (#765), at any shift.
+      expect(world.saves()[1].repeat).toBe(2 + shift)
+    })
+
+    it(`shift ${shift}: a status-only write into rewatching sends progress and repeat (#765)`, async () => {
+      const { world, provider } = await roundTrip(shift)
+      await provider.upsertEntry(
+        SESSION,
+        { malId: 2, remoteId: 9002 },
+        { status: 'rewatching', episodes: 12, score: 0, rewatches: 0 + shift },
+        ['status']
+      )
+      expect(world.saves()).toEqual([
+        { mediaId: 102, status: 'REPEATING', progress: 12, repeat: 0 }
+      ])
+    })
+
+    it(`shift ${shift}: a status-only write out of rewatching sends progress and repeat (#765)`, async () => {
+      const { world, provider, repeating } = await roundTrip(shift)
+      await provider.upsertEntry(
+        SESSION,
+        { malId: 3, remoteId: 9003 },
+        { ...repeating.values, status: 'completed' },
+        ['status']
+      )
+      expect(world.saves()).toEqual([
+        { mediaId: 103, status: 'COMPLETED', progress: 4, repeat: 2 + shift }
+      ])
+    })
+
+    it(`shift ${shift}: a status write AniList rewrites gets one status-less correction, and the entry returned is the correction’s (#765)`, async () => {
+      const world = serveWorld({
+        entries: [
+          {
+            id: 9003,
+            mediaId: 103,
+            idMal: 3,
+            status: 'REPEATING',
+            score: 90,
+            progress: 4,
+            repeat: 2,
+            updatedAt: 1
+          }
+        ],
+        statusRules: true,
+        episodes: { 103: 26 }
+      })
+      const { provider } = await createTestAniList({ provider: { repeatShift: shift } })
+      const out = await provider.upsertEntry(
+        SESSION,
+        { malId: 3, remoteId: 9003 },
+        { status: 'completed', episodes: 4, score: 9, rewatches: 2 + shift },
+        ['status']
+      )
+      // AniList's repeat + 1 is the count-at-completion shift's own 3: only
+      // what came back different is corrected.
+      expect(world.saves()).toEqual([
+        { mediaId: 103, status: 'COMPLETED', progress: 4, repeat: 2 + shift },
+        shift === 0 ? { mediaId: 103, progress: 4, repeat: 2 } : { mediaId: 103, progress: 4 }
+      ])
+      expect(out.values).toEqual({
+        status: 'completed',
+        episodes: 4,
+        score: 9,
+        rewatches: 2 + shift
+      })
+      expect(world.entries.get(103)).toMatchObject({ progress: 4, repeat: 2 + shift })
     })
   }
+
+  it('a correction AniList also refuses is sent once, and its entry is returned as is', async () => {
+    const world = serveWorld({
+      entries: [
+        {
+          id: 9003,
+          mediaId: 103,
+          idMal: 3,
+          status: 'REPEATING',
+          score: 90,
+          progress: 4,
+          repeat: 2,
+          updatedAt: 1
+        }
+      ],
+      statusRules: { refuseCorrection: true },
+      episodes: { 103: 26 }
+    })
+    const { provider } = await createTestAniList()
+    const out = await provider.upsertEntry(
+      SESSION,
+      { malId: 3, remoteId: 9003 },
+      { status: 'completed', episodes: 4, score: 9, rewatches: 2 },
+      ['status']
+    )
+    expect(world.saves()).toHaveLength(2)
+    expect(out.values).toMatchObject({ episodes: 26, rewatches: 3 })
+  })
+
+  it('a write without status gets no correction, whatever comes back', async () => {
+    const s = serve((call) =>
+      call.operation === 'IdMap'
+        ? { body: { data: { Page: { media: [{ id: 101, idMal: 1 }] } } } }
+        : { body: anilistFixture('save-media-list-entry') }
+    )
+    const { provider } = await createTestAniList()
+    await provider.upsertEntry(
+      SESSION,
+      { malId: 1, remoteId: 9001 },
+      { status: 'watching', episodes: 3, score: 8, rewatches: 5 },
+      ['episodes', 'rewatches']
+    )
+    expect(s.of('SaveMediaListEntry')).toHaveLength(1)
+  })
 })
 
 describe('DeleteMediaListEntry', () => {

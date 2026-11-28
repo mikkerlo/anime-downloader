@@ -335,4 +335,11 @@ export interface TrackerSyncProvider<
    * endpoint leaves the timer running.
    */
   isSessionGone(err: unknown): boolean
+  /**
+   * The fields the drain compares on the entry a write returns (#765): one
+   * that came back different from what the drain decided is the server
+   * rewriting it, reported as an error. A provider naming them sends them with
+   * every status write. Absent, nothing is compared (Shikimori, MyAnimeList).
+   */
+  readonly readbackFields?: readonly TrackerRateField[]
 }

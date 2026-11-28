@@ -5,8 +5,9 @@
 // one step) and the drain sends it. AniList allows 30 requests a minute, and a
 // live send would spend two of them on every edit (the `MediaList` read and
 // the write); the drain sends through the host limiter, only the fields that
-// changed, and its drift check keeps a progress the server has moved past, so
-// a mark-watched never lowers it.
+// changed (a status change also carries progress and repeat, #765), and its
+// drift check keeps a progress the server has moved past, so a mark-watched
+// never lowers it.
 //
 // The entry is field-scoped (`fields`, no `via`): what differs from AniList's
 // own projection (its cached row with its queue laid over it). With no row the

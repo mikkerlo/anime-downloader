@@ -194,9 +194,14 @@ export function makePc(
      * the generic sync instance, signed in as `user` (null: signed out). Its
      * cache is `datedCodec` rows; MAL ids without an AniList media id aren't on it.
      */
-    anilist?: { user?: typeof ANILIST_USER | null; deps?: Partial<TrackerSyncServiceDeps> }
+    anilist?: {
+      user?: typeof ANILIST_USER | null
+      deps?: Partial<TrackerSyncServiceDeps>
+      /** Members laid over the fake provider (`readbackFields`, #765). */
+      provider?: Record<string, unknown>
+    }
     /** The same for MyAnimeList (#715 after #702): every MAL id is on MAL. */
-    mal?: { user?: typeof MAL_USER | null }
+    mal?: { user?: typeof MAL_USER | null; provider?: Record<string, unknown> }
     /**
      * Wire the merge mirrors (#716) as `index.ts` does: the production fan-out
      * over every tracker here, as the runner's `mirrors`. `Pc.fanOut` is it.
@@ -302,7 +307,10 @@ export function makePc(
       isOffline: () => offline.value,
       fake,
       codec: datedCodec('anilist', () => clock.t) as never,
-      provider: { hasTitle: (malId: number) => ANILIST_MEDIA_IDS[malId] !== undefined },
+      provider: {
+        hasTitle: (malId: number) => ANILIST_MEDIA_IDS[malId] !== undefined,
+        ...opts.anilist.provider
+      },
       ...(opts.anilist.deps ? { deps: opts.anilist.deps } : {})
     }) as NonNullable<Pc['anilist']>
   }
@@ -314,7 +322,8 @@ export function makePc(
     mal = createGenericTracker('mal', store as never, {
       isOffline: () => offline.value,
       fake,
-      codec: datedCodec('mal', () => clock.t) as never
+      codec: datedCodec('mal', () => clock.t) as never,
+      ...(opts.mal.provider ? { provider: opts.mal.provider } : {})
     }) as NonNullable<Pc['mal']>
   }
   const extra = [anilist, mal].filter((t): t is NonNullable<typeof t> => !!t)

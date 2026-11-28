@@ -36,7 +36,11 @@ import type { TrackerItemSettled, TrackerSyncService } from './sync'
 export const RECONCILE_PAGE_SIZE = 25
 /** `idMal_in` titles per lookup (#703 § 4). */
 export const RECONCILE_LOOKUP_CHUNK = 50
-/** What the drain spends per item: one read and one write. */
+/**
+ * What the drain spends per item: one read and one write. An AniList winner
+ * the server rewrites gets a corrective write (#765), so a finished rewatch
+ * costs 3, and the ETA undercounts it.
+ */
 const REQUESTS_PER_ITEM = 2
 
 type Instance = TrackerSyncService<unknown, unknown>
@@ -687,11 +691,14 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       if (!r || r.outstanding.size === 0) continue
       const before = r.outstanding.size
       // A dropped item (an `item`-class error, or 24 h of 5xx) wasn't sent: it
-      // counts as not sent, and its row comes back with the error.
+      // counts as not sent, and its row comes back with the error. So does a
+      // winner the server rewrote after the write (#765), whatever its outcome.
+      const rewritten = (e.adjustedByServer?.length ?? 0) > 0
       let dropped = 0
       if (e.via === 'reconcile') {
         for (const at of e.consumedQueuedAts) {
-          if (r.outstanding.delete(keyOf(e.malId, at)) && e.outcome === 'dropped') dropped += 1
+          if (r.outstanding.delete(keyOf(e.malId, at)) && (e.outcome === 'dropped' || rewritten))
+            dropped += 1
         }
       }
       if (dropped > 0) {
@@ -703,7 +710,9 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
           target: trackerId,
           ...(decision ? { decision } : {})
         })
-        r.dropped = true
+        // A rewritten entry is already in the cache as the server returned it,
+        // so its row is in the diff without the list's re-read.
+        if (!rewritten) r.dropped = true
       }
       const live = new Set(
         liveQueue(trackerId)

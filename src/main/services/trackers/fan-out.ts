@@ -136,6 +136,12 @@ export interface TrackerFanOut {
   projection(trackerId: TrackerId, malId: number): RateValues | null
   /** Every tracker's sync instance, in `shikimori`, `anilist`, `mal` order. */
   syncServices(): TrackerSyncService<unknown, unknown>[]
+  /**
+   * Where a settled merge result of `owner`'s tracker is mirrored (#716): every
+   * connected tracker a `'user'` change would write (the primary, and each
+   * mirror with its toggle on) that has the title, minus `owner`.
+   */
+  mirrorTargets(owner: TrackerId, malId: number): TrackerId[]
 }
 
 const ORDER: readonly TrackerId[] = ['shikimori', 'anilist', 'mal']
@@ -394,6 +400,19 @@ export function createTrackerFanOut(deps: TrackerFanOutDeps): TrackerFanOut {
     discardQueue,
     mirrorQueueCount: (id) => liveQueue(byId(id)).filter((q) => q.via === 'mirror').length,
     projection: (id, malId) => projection(byId(id), malId)?.values ?? null,
-    syncServices: () => trackers.map((t) => t.sync)
+    syncServices: () => trackers.map((t) => t.sync),
+    mirrorTargets(owner, malId) {
+      const p = primary()
+      return trackers
+        .map((t) => t.sync)
+        .filter(
+          (t) =>
+            t.trackerId !== owner &&
+            connected(t) &&
+            (t.trackerId === p || mirrorOn(t.trackerId)) &&
+            t.hasTitle(malId)
+        )
+        .map((t) => t.trackerId)
+    }
   }
 }

@@ -700,6 +700,8 @@ syncRunner = createSyncRunner({
     },
     { sync: mal.sync as TrackerSyncService<unknown, unknown>, provider: mal.provider }
   ],
+  // A settled merge result reaches the other trackers through the fan-out (#716).
+  mirrors: trackerFanOut,
   isOffline,
   onOnline: (listener) => {
     let wasOffline = offlineService.isOffline()

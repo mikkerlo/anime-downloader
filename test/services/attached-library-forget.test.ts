@@ -12,6 +12,7 @@ vi.mock('../../src/main/shikimori', async (orig) => ({
 }))
 
 import {
+  ANILIST_USER,
   ANIME,
   MAL,
   OWNER,
@@ -22,7 +23,7 @@ import {
   server,
   type Pc
 } from '../helpers/sync-runner'
-import { createFakeTracker } from '../helpers/fake-tracker'
+import { ANILIST_MEDIA_IDS, createFakeTracker } from '../helpers/fake-tracker'
 import {
   createTrackerSyncService,
   type TrackerSyncService
@@ -461,5 +462,230 @@ describe('Forget across trackers (#692 § 6)', () => {
 
     expect(await forgetAndDrain(pc, libraryId)).toBe(8)
     expect(server.get(MAL)!.episodes).toBe(8)
+  })
+})
+
+describe('Forget reverts a stripped merge mirror in the mirror’s cache (#716 § 5)', () => {
+  const v = (episodes: number, score = 7): RateValues => ({
+    episodes,
+    status: 'watching',
+    score,
+    rewatches: 0
+  })
+  const AL = ANILIST_KEYS
+  const alQueue = (pc: Pc) => pc.store.get(AL.updateQueue) as QueuedTrackerUpdate[]
+  const alValues = (pc: Pc) =>
+    (pc.store.get(AL.userRates) as { malId: number; values: RateValues }[]).find(
+      (row) => row.malId === MAL
+    )?.values
+
+  /**
+   * An owner PC of the Shikimori-owned library K, with AniList connected as a
+   * mirror and cached at `cached`; offline, so no drain runs until a test goes online.
+   */
+  async function mirrorPc(cached: RateValues) {
+    server.reset()
+    const onRateUpdated = vi.fn()
+    const broadcast = vi.fn()
+    const pc = makePc({
+      mirrors: true,
+      anilist: { user: ANILIST_USER, deps: { onRateUpdated, broadcast } },
+      store: {
+        [AL.userRates]: [
+          {
+            malId: MAL,
+            remoteId: ANILIST_MEDIA_IDS[MAL] * 10,
+            values: cached,
+            updatedAt: T0,
+            smotretAnime: { id: ANIME }
+          }
+        ]
+      }
+    })
+    pc.offline.value = true
+    const { root, libraryId } = await makeLibrary()
+    await pc.attach(root)
+    return { pc, K: libraryId, onRateUpdated, broadcast }
+  }
+
+  /**
+   * K's settled raise on AniList, as the settle's mirror step queues it: the
+   * fan-out's `'mirror'` builder with K's provenance (#716 § 2).
+   */
+  const mirrorK = (pc: Pc, K: string, values: RateValues, fields: SyncRateField[] = ['episodes']) =>
+    pc.fanOut!.applyChange(
+      MAL,
+      {
+        kind: 'set',
+        values,
+        fields,
+        origin: {
+          kind: 'sync-merge',
+          provenance: Object.fromEntries(fields.map((f) => [f, { libraryId: K }]))
+        }
+      },
+      { target: 'anilist', cause: 'mirror' }
+    )
+
+  /** A user `via: 'mirror'` entry as T2b builds it: field-scoped against AniList's projection. */
+  const userMirror = (pc: Pc, values: RateValues) =>
+    pc.fanOut!.applyChange(MAL, { kind: 'set', values }, { target: 'anilist', cause: 'mirror' })
+
+  async function forget(pc: Pc, K: string): Promise<void> {
+    expect(await pc.attached.forget(K, { confirmDropPending: true })).toEqual({
+      needsConfirm: false
+    })
+  }
+
+  /** Online, the AniList server at `at`, and its drain run. */
+  async function drainOnline(pc: Pc, at: RateValues): Promise<void> {
+    pc.anilist!.fake.set(MAL, at, { at: T0 })
+    pc.offline.value = false
+    await pc.anilist!.sync.drainNow()
+    await pc.runner.quiesce()
+  }
+
+  it('red first: the cache goes back to 5, offline, through the codec patch: onRateUpdated, then the rate broadcast', async () => {
+    const { pc, K, onRateUpdated, broadcast } = await mirrorPc(v(5))
+    await mirrorK(pc, K, v(6))
+    expect(alQueue(pc)).toHaveLength(1)
+    expect(alValues(pc)).toEqual(v(6))
+    onRateUpdated.mockClear()
+    broadcast.mockClear()
+
+    await forget(pc, K)
+
+    expect(alQueue(pc)).toEqual([])
+    expect(alValues(pc)).toEqual(v(5))
+    expect(onRateUpdated.mock.calls).toEqual([['anilist', MAL]])
+    const rated = broadcast.mock.calls
+      .map((c, i) => ({ c, order: broadcast.mock.invocationCallOrder[i] }))
+      .filter(({ c }) => c[0] === 'anilist:rate')
+    expect(rated).toHaveLength(1)
+    expect(rated[0].c[1]).toMatchObject({ malId: MAL, values: v(5) })
+    expect(onRateUpdated.mock.invocationCallOrder[0]).toBeLessThan(rated[0].order)
+    expect(pc.anilist!.fake.upserts).toEqual([])
+  })
+
+  it('a later user entry wins and still lands: the cache keeps 8 with no patch, and the drain writes 8 over the server’s 5', async () => {
+    const { pc, K, onRateUpdated } = await mirrorPc(v(5))
+    await mirrorK(pc, K, v(6))
+    await userMirror(pc, v(8))
+    expect(alQueue(pc)[1]).toMatchObject({ via: 'mirror', before: v(6), after: v(8) })
+    onRateUpdated.mockClear()
+
+    await forget(pc, K)
+
+    expect(alValues(pc)).toEqual(v(8))
+    expect(onRateUpdated).not.toHaveBeenCalled()
+    const rebased = structuredClone(alQueue(pc))
+    await drainOnline(pc, v(5))
+    expect(pc.anilist!.fake.rows.get(MAL)!.values.episodes).toBe(8)
+    expect(rebased).toEqual([expect.objectContaining({ before: v(5), after: v(8) })])
+  })
+
+  it('copy variant: "Copy from primary" setting 8 in place of the user entry lands too', async () => {
+    const { pc, K } = await mirrorPc(v(5))
+    await mirrorK(pc, K, v(6))
+    await pc.fanOut!.applyChange(
+      MAL,
+      { kind: 'set', values: v(8) },
+      { target: 'anilist', cause: 'user' }
+    )
+    const copy = structuredClone(alQueue(pc)[1])
+
+    await forget(pc, K)
+
+    expect(alValues(pc)).toEqual(v(8))
+    await drainOnline(pc, v(5))
+    expect(pc.anilist!.fake.rows.get(MAL)!.values.episodes).toBe(8)
+    expect(copy).toMatchObject({ via: 'copy', before: v(6), after: v(8) })
+  })
+
+  it('parked strips write no cache: the live cache is byte-identical', async () => {
+    const { pc, K } = await mirrorPc(v(6))
+    pc.store.set(AL.parkedQueues, {
+      '9': {
+        nickname: 'x',
+        entries: [
+          {
+            malId: MAL,
+            rateId: null,
+            before: v(5),
+            after: v(6),
+            queuedAt: 1,
+            fields: ['episodes'],
+            origin: { kind: 'sync-merge', provenance: { episodes: { libraryId: K } } },
+            via: 'mirror'
+          }
+        ],
+        parkedAt: 1
+      }
+    })
+    const cache = JSON.stringify(pc.store.get(AL.userRates))
+
+    await forget(pc, K)
+
+    expect(pc.store.get(AL.parkedQueues)).toEqual({})
+    expect(JSON.stringify(pc.store.get(AL.userRates))).toBe(cache)
+  })
+
+  it('several stripped entries for one title: 5 → 6, then 6 → 9; the cache reads 5, patched once', async () => {
+    const { pc, K, broadcast } = await mirrorPc(v(5))
+    await mirrorK(pc, K, v(6))
+    await mirrorK(pc, K, v(9))
+    expect(alQueue(pc).map((q) => [q.before.episodes, q.after.episodes])).toEqual([
+      [5, 6],
+      [6, 9]
+    ])
+    broadcast.mockClear()
+
+    await forget(pc, K)
+
+    expect(alValues(pc)).toEqual(v(5))
+    expect(broadcast.mock.calls.filter(([c]) => c === 'anilist:rate')).toHaveLength(1)
+  })
+
+  it('the rebase, a survivor before L: K1 5 → 6, U 6 → 7, K2 7 → 9; the cache reads 7 and the fake ends at 7', async () => {
+    const { pc, K } = await mirrorPc(v(5))
+    await mirrorK(pc, K, v(6))
+    await userMirror(pc, v(7))
+    await mirrorK(pc, K, v(9))
+
+    await forget(pc, K)
+
+    expect(alValues(pc)).toEqual(v(7))
+    await drainOnline(pc, v(5))
+    expect(pc.anilist!.fake.rows.get(MAL)!.values.episodes).toBe(7)
+  })
+
+  it('the rebase, a first survivor without the field: K1 5 → 6, U1 score only, U2 6 → 8; the fake ends at 8 with U1’s score', async () => {
+    const { pc, K } = await mirrorPc(v(5))
+    await mirrorK(pc, K, v(6))
+    await userMirror(pc, v(6, 9))
+    await userMirror(pc, v(8, 9))
+    expect(alQueue(pc)[1]).toMatchObject({ fields: ['score'], before: { episodes: 6 } })
+
+    await forget(pc, K)
+
+    await drainOnline(pc, v(5))
+    expect(pc.anilist!.fake.rows.get(MAL)!.values).toMatchObject({ episodes: 8, score: 9 })
+  })
+
+  it('the rebase, the after leak: A 4 → 5, K1 5 → 6, U1 score only; the fake ends at episodes 5, never K’s 6', async () => {
+    const { pc, K } = await mirrorPc(v(4))
+    await userMirror(pc, v(5))
+    await mirrorK(pc, K, v(6))
+    await userMirror(pc, v(6, 9))
+    expect(alQueue(pc)[2]).toMatchObject({
+      fields: ['score'],
+      before: { episodes: 6 },
+      after: { episodes: 6 }
+    })
+
+    await forget(pc, K)
+
+    await drainOnline(pc, v(4))
+    expect(pc.anilist!.fake.rows.get(MAL)!.values).toMatchObject({ episodes: 5, score: 9 })
   })
 })

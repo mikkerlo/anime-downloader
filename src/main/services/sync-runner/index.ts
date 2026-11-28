@@ -69,6 +69,7 @@ import type { StorageService } from '../../store/types'
 import type { AttachedLibraryService } from '../attached-library'
 import type { ShikimoriSyncService } from '../shikimori-sync'
 import type { TrackerItemSettled, TrackerSyncService } from '../trackers/sync'
+import type { TrackerFanOut } from '../trackers/fan-out'
 import { SHIKIMORI_KEYS, TRACKER_KEYS, type TrackerStoreKeys } from '../../trackers/keys'
 import { TRACKER_LABELS, type TrackerProvider } from '../../trackers/types'
 import { buildActor } from './actor'
@@ -96,7 +97,9 @@ import { createForgetHook } from './forget'
 export type RunnerTracker = Pick<
   TrackerSyncService<unknown, unknown>,
   'trackerId' | 'keys' | 'withQueueLock' | 'broadcastQueueChanged'
->
+> &
+  // Forget's mirror-cache revert (#716 § 5); absent, no cache is written.
+  Partial<Pick<TrackerSyncService<unknown, unknown>, 'cachedRate' | 'patchCachedRate'>>
 
 /**
  * A non-Shikimori tracker whose owners' libraries merge with it (#715): its
@@ -152,6 +155,11 @@ export interface SyncRunnerDeps {
   trackers?: RunnerTracker[]
   /** The non-Shikimori trackers a library owner's leg can run on (#715). */
   legs?: RunnerLegTracker[]
+  /**
+   * The fan-out writer (#692) the settle listener mirrors a settled merge
+   * result through (#716). Absent, nothing is mirrored.
+   */
+  mirrors?: Pick<TrackerFanOut, 'applyChange' | 'projection' | 'mirrorTargets'>
   isOffline(): boolean
   /** The online edge (S1a's `OFFLINE_STATE_CHANGED → online`). Returns an unsubscribe. */
   onOnline?(listener: () => void): () => void
@@ -1381,6 +1389,11 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
   }
 
   async function onSettled(side: Side, e: TrackerItemSettled<unknown>): Promise<void> {
+    // A `via` item (#716 § 3), whatever the value: a mirror, a reconcile winner
+    // or a copy is a write to a non-primary tracker, never an owner's leg. It
+    // touches no pending field, drop counter, conflict or base, and is never
+    // mirrored again.
+    if (e.via) return
     // The event's numeric user id, as an owner key (#715).
     const owner: Owner = { provider: side.id, userId: String(e.ownerId) }
     const rates = await pending.load(owner)
@@ -1469,6 +1482,59 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
       }
     }
     if (changed) await pending.save(owner, rates)
+    if (e.outcome !== 'server-won' && e.outcome !== 'dropped') await mirrorSettled(side, e)
+  }
+
+  /** Whether every library `p` names is still attached (#716 § 4's Forget race). */
+  function namesAttached(p: SyncProvenance, seen: Map<string, boolean>): boolean {
+    const ids = 'libraryId' in p ? [p.libraryId] : p.libraryIds
+    return ids.every((id) => {
+      if (!seen.has(id)) seen.set(id, attached.get(id) != null)
+      return seen.get(id)!
+    })
+  }
+
+  /**
+   * #716: a settled merge result of the owner's tracker reaches every other
+   * tracker a user change would write that already has the title. Only the
+   * applied merge fields (`fieldsApplied ∩ keys(provenance)`) of libraries
+   * still attached, with the settled values, through the fan-out's `'mirror'`
+   * builder: field-scoped against that tracker's projection, `via: 'mirror'`,
+   * the provenance carried, never `resolvedFields`. A tracker with no row for
+   * the title, cached or queued, is skipped; a failure is logged per tracker.
+   */
+  async function mirrorSettled(side: Side, e: TrackerItemSettled<unknown>): Promise<void> {
+    const mirrors = deps.mirrors
+    const prov = e.provenance
+    if (!mirrors || !prov) return
+    if (side.id === 'shikimori' && !e.rate) return
+    const seen = new Map<string, boolean>()
+    const fields = e.fieldsApplied.filter((f) => {
+      const p = prov[f]
+      return !!p && namesAttached(p, seen)
+    })
+    if (fields.length === 0) return
+    // Shikimori's settled row; another tracker's sent values, which `fieldsApplied` hold.
+    const values =
+      side.id === 'shikimori'
+        ? rateValues(e.rate as shikimoriApi.ShikiUserRate)
+        : rateValues(e.after)
+    const provenance = Object.fromEntries(fields.map((f) => [f, prov[f]!]))
+    for (const target of mirrors.mirrorTargets(side.id, e.malId)) {
+      try {
+        if (mirrors.projection(target, e.malId) === null) {
+          log.log(`[sync] merge result not mirrored: no ${target} row for MAL ${e.malId}`)
+          continue
+        }
+        await mirrors.applyChange(
+          e.malId,
+          { kind: 'set', values, fields, origin: { kind: 'sync-merge', provenance } },
+          { target, cause: 'mirror' }
+        )
+      } catch (err) {
+        log.warn(`[sync] could not mirror MAL ${e.malId} to ${target}:`, err)
+      }
+    }
   }
 
   // --- the review sheet and the history (#585) -------------------------------------------------

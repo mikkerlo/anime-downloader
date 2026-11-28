@@ -36,6 +36,9 @@ import {
   type Vals
 } from '../helpers/sync-runner'
 import { ANILIST_MEDIA_IDS, UNMAPPED_MAL_ID } from '../helpers/fake-tracker'
+import { LIB_B } from '../helpers/sync-runner'
+import { consolidateQueue } from '../../src/main/lib/shikimori-queue'
+import { NO_RATE_BEFORE } from '../../src/main/lib/shikimori-rate'
 import { ANILIST_KEYS, MYANIMELIST_KEYS } from '../../src/main/trackers/keys'
 import { conflictsFileOf } from '../../src/main/services/sync-runner/conflicts'
 import { overlay, pendingFileOf } from '../../src/main/services/sync-runner/pending'
@@ -537,6 +540,8 @@ async function raiseSetup(o: {
   cacheAt?: number
   driveRate?: RateV
   noBase?: boolean
+  /** More `makePc` options (#716's mirrors); its `store` is laid over the setup's. */
+  pc?: Parameters<typeof makePc>[0]
 }) {
   server.set(MAL, o.rate, o.serverAt)
   const driveRate = rate(o.driveRate ?? o.rate, o.rateAt ?? T0, o.rateOrigin ?? 'pc-owner', MAL)
@@ -552,9 +557,11 @@ async function raiseSetup(o: {
   })
   const { root, libraryId } = await makeLibrary({ doc: drive })
   const pc = makePc({
+    ...o.pc,
     store: {
       shikimoriUserRates: [cacheEntry(MAL, ANIME, o.rate, o.cacheAt ?? o.serverAt)],
-      watchProgress: localRows(o.baseEps, T0)
+      watchProgress: localRows(o.baseEps, T0),
+      ...o.pc?.store
     }
   })
   await pc.attach(root)
@@ -3023,5 +3030,738 @@ describe('v6 never lists the new files (#715)', () => {
     expect(conflictsFileOf('shikimori')).toBe(V6_CONFLICTS)
     expect(pendingFileOf({ provider: 'anilist', userId: '5' })).toBe('anilist-5.json')
     expect(pendingFileOf({ provider: 'shikimori', userId: '5' })).toBe('5.json')
+  })
+})
+
+describe('merge results reach the mirrors on the owner’s settle (#716)', () => {
+  const AL = ANILIST_KEYS
+  const alQueue = (pc: Pc) => (pc.store.get(AL.updateQueue) ?? []) as any[]
+  const malQueue = (pc: Pc) => (pc.store.get(MYANIMELIST_KEYS.updateQueue) ?? []) as any[]
+  const trackerRow = (trackerId: 'anilist' | 'mal', v: RateV) => ({
+    malId: MAL,
+    remoteId: trackerId === 'anilist' ? ANILIST_MEDIA_IDS[MAL] * 10 : MAL,
+    values: vals(v),
+    updatedAt: T0,
+    smotretAnime: { id: ANIME }
+  })
+  const alRow = (v: RateV) => trackerRow('anilist', v)
+  const alCached = (pc: Pc) =>
+    (pc.store.get(AL.userRates) as any[]).find((row) => row.malId === MAL)?.values
+  const ALL: SyncRateField[] = ['episodes', 'status', 'score', 'rewatches']
+  /** A merge entry of `libraryId` for MAL, as a leg queues it (`mergeQueues`). */
+  const mergeEntry = (
+    libraryId: string,
+    before: RateV,
+    after: RateV,
+    fields: SyncRateField[],
+    queuedAt = 10,
+    provenance?: SyncProvenance
+  ) => ({
+    malId: MAL,
+    rateId: MAL * 10,
+    before: vals(before),
+    after: vals(after),
+    queuedAt,
+    fields,
+    origin: {
+      kind: 'sync-merge',
+      provenance: Object.fromEntries(fields.map((f) => [f, provenance ?? { libraryId }]))
+    }
+  })
+  const shikiBaseEpisodes = async (pc: Pc) =>
+    (await pc.bases.read(`shikimori-${OWNER.id}`))?.doc.titles[ID]?.rate?.episodes.value
+  /** Holds the drain a fan-out write kicks: `drainNow` still drains. */
+  const holdKick = (sync: { syncQueue(): Promise<void> }) =>
+    vi.spyOn(sync, 'syncQueue').mockResolvedValue(undefined)
+
+  /**
+   * A Shikimori-owned v1 library K (base = drive = Shikimori = `rate`) on a PC
+   * with AniList connected as a mirror; AniList cached at `al` (null: no row).
+   */
+  async function shikiOwner(
+    o: {
+      rate?: RateV
+      al?: RateV | null
+      pc?: Parameters<typeof makePc>[0]
+      libraryId?: string
+    } = {}
+  ) {
+    const v = o.rate ?? { episodes: 3 }
+    server.set(MAL, v, T0)
+    const lib = await makeLibrary({
+      doc: titleDoc({ rate: r(v, T0) }),
+      ...(o.libraryId ? { libraryId: o.libraryId } : {})
+    })
+    const pc = makePc({
+      mirrors: true,
+      anilist: { user: ANILIST_USER },
+      ...o.pc,
+      store: {
+        shikimoriUserRates: [cacheEntry(MAL, ANIME, v, T0)],
+        [AL.userRates]: o.al ? [alRow(o.al)] : [],
+        ...o.pc?.store
+      }
+    })
+    if (o.al) pc.anilist!.fake.set(MAL, vals(o.al) as never, { at: T0 })
+    await pc.attach(lib.root)
+    await seedBase(pc, lib.libraryId, lib.root, titleDoc({ rate: r(v) }))
+    await seedShikiBase(pc, v)
+    return { pc, ...lib }
+  }
+
+  /** An AniList-owned library (v2, `ANILIST_5`) attached to `pc`. */
+  async function attachAniListOwned(pc: Pc, libraryId: string, v: RateV = { episodes: 3 }) {
+    const lib = await makeLibrary({
+      tracker: ANILIST_5,
+      libraryId,
+      doc: titleDoc({ rate: r(v, T0) })
+    })
+    await pc.attach(lib.root)
+    return lib
+  }
+
+  async function drainShikimori(pc: Pc): Promise<void> {
+    await pc.sync.drainNow()
+    await pc.runner.quiesce()
+  }
+
+  async function drainAniList(pc: Pc): Promise<void> {
+    await pc.anilist!.sync.drainNow()
+    await pc.runner.quiesce()
+  }
+
+  const alPendingPath = (pc: Pc) =>
+    path.join(pc.userData, 'sync-pending', `anilist-${ANILIST_USER.id}.json`)
+  function seedAlPending(pc: Pc, rates: Record<string, Record<string, unknown>>): void {
+    fs.mkdirSync(path.dirname(alPendingPath(pc)), { recursive: true })
+    fs.writeFileSync(
+      alPendingPath(pc),
+      JSON.stringify({ version: 1, ownerId: String(ANILIST_USER.id), rates })
+    )
+  }
+  async function alPending(pc: Pc): Promise<Record<string, Record<string, any>>> {
+    try {
+      return JSON.parse(fs.readFileSync(alPendingPath(pc), 'utf8')).rates
+    } catch {
+      return {}
+    }
+  }
+
+  it('red on main: a leg raises episodes 3 → 6, Shikimori settles partial keeping its score, and AniList gets one entry: episodes only, from its projection, via mirror, with the provenance', async () => {
+    server.set(MAL, { episodes: 3, score: 5 }, T0)
+    const { root, libraryId } = await makeLibrary({
+      doc: titleDoc({ rate: r({ episodes: 6, score: 8 }, T0 + 500) })
+    })
+    const pc = makePc({
+      mirrors: true,
+      anilist: { user: ANILIST_USER },
+      store: {
+        shikimoriUserRates: [cacheEntry(MAL, ANIME, { episodes: 3, score: 5 }, T0)],
+        [AL.userRates]: [alRow({ episodes: 3, score: 4 })]
+      }
+    })
+    await pc.attach(root)
+    await seedBase(pc, libraryId, root, titleDoc({ rate: r({ episodes: 3, score: 5 }) }))
+    await seedShikiBase(pc, { episodes: 3, score: 5 })
+    const meta = structuredClone(pc.store.get('syncMeta'))
+    const hold = holdKick(pc.anilist!.sync)
+    const kicked = vi.spyOn(pc.sync, 'syncShikimoriQueue').mockResolvedValue(undefined)
+
+    await pc.runner.runAll('manual')
+    expect(queue(pc)).toHaveLength(1)
+    expect(queue(pc)[0]).toMatchObject({ fields: ['episodes', 'score'] })
+    // Never mirrored on queue: only on the settle.
+    expect(alQueue(pc)).toEqual([])
+
+    kicked.mockRestore()
+    // The server's score moves before the drain: the drift rule keeps it.
+    server.set(MAL, { score: 7 })
+    await drainShikimori(pc)
+    expect(server.get(MAL)).toMatchObject({ episodes: 6, score: 7 })
+
+    const q = alQueue(pc)
+    expect(q).toHaveLength(1)
+    expect(q[0]).toEqual({
+      malId: MAL,
+      rateId: ANILIST_MEDIA_IDS[MAL] * 10,
+      before: vals({ episodes: 3, score: 4 }),
+      after: vals({ episodes: 6, score: 4 }),
+      queuedAt: expect.any(Number),
+      fields: ['episodes'],
+      origin: { kind: 'sync-merge', provenance: { episodes: { libraryId } } },
+      via: 'mirror'
+    })
+    // The enqueue patch (#692 § 3), and no clock: the cause isn't the user's.
+    expect(alCached(pc)).toMatchObject({ episodes: 6, score: 4 })
+    expect(pc.store.get('syncMeta')).toEqual(meta)
+    hold.mockRestore()
+    await drainAniList(pc)
+    expect(pc.anilist!.fake.rows.get(MAL)!.values).toMatchObject({ episodes: 6, score: 4 })
+    expect(alQueue(pc)).toEqual([])
+  })
+
+  it('Shikimori-only, with the fan-out wired as in index.ts: no target, no via anywhere, and the settle clears the pending field and advances the base as before', async () => {
+    server.set(MAL, { episodes: 3 }, T0)
+    const { root, libraryId } = await makeLibrary({ doc: titleDoc({ rate: r({ episodes: 3 }) }) })
+    const pc = makePc({
+      mirrors: true,
+      store: { shikimoriUserRates: [cacheEntry(MAL, ANIME, { episodes: 3 }, T0)] }
+    })
+    await pc.attach(root)
+    await seedShikiBase(pc, { episodes: 3 })
+    seedPending(pc, { [MAL]: { episodes: pend(6, T0 + 10, libraryId, [3, T0]) } })
+    const writes = vi.spyOn(pc.fanOut!, 'applyChange')
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(libraryId, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    await drainShikimori(pc)
+    expect(server.get(MAL)!.episodes).toBe(6)
+    expect(pc.fanOut!.mirrorTargets('shikimori', MAL)).toEqual([])
+    expect(writes).not.toHaveBeenCalled()
+    expect(queue(pc)).toEqual([])
+    expect(pc.log.log.mock.calls.flat().join(' ')).not.toMatch(/mirror/)
+    expect(await pending(pc)).toEqual({})
+    expect(await shikiBaseEpisodes(pc)).toBe(6)
+  })
+
+  it('AniList as the owner (T13c) and Shikimori as the mirror: the Shikimori entry has via mirror and no syncMeta.rates write', async () => {
+    server.set(MAL, { episodes: 3, score: 5 }, T0)
+    const pc = makePc({
+      mirrors: true,
+      anilist: { user: ANILIST_USER },
+      store: {
+        shikimoriUserRates: [cacheEntry(MAL, ANIME, { episodes: 3, score: 5 }, T0)],
+        [AL.userRates]: [alRow({ episodes: 3, score: 8 })]
+      }
+    })
+    pc.anilist!.fake.set(MAL, vals({ episodes: 3, score: 8 }) as never, { at: T0 })
+    const { libraryId } = await attachAniListOwned(pc, LIB_B)
+    pc.store.set(AL.updateQueue, [
+      {
+        ...mergeEntry(libraryId, { episodes: 3, score: 8 }, { episodes: 6, score: 8 }, [
+          'episodes'
+        ]),
+        rateId: ANILIST_MEDIA_IDS[MAL] * 10
+      }
+    ])
+    const meta = structuredClone(pc.store.get('syncMeta'))
+    const hold = holdKick(pc.sync.tracker)
+
+    await drainAniList(pc)
+    expect(pc.anilist!.fake.rows.get(MAL)!.values.episodes).toBe(6)
+    expect(queue(pc)).toEqual([
+      {
+        malId: MAL,
+        rateId: MAL * 10,
+        before: vals({ episodes: 3, score: 5 }),
+        after: vals({ episodes: 6, score: 5 }),
+        queuedAt: expect.any(Number),
+        fields: ['episodes'],
+        origin: { kind: 'sync-merge', provenance: { episodes: { libraryId } } },
+        via: 'mirror'
+      }
+    ])
+    expect(pc.store.get('syncMeta')).toEqual(meta)
+    hold.mockRestore()
+    await drainShikimori(pc)
+    expect(server.get(MAL)).toMatchObject({ episodes: 6, score: 5 })
+  })
+
+  it('a mirror with no row, cached or queued, is skipped and logged with the tracker and MAL id', async () => {
+    const { pc, libraryId } = await shikiOwner({ al: null })
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(libraryId, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    await drainShikimori(pc)
+    await drainAniList(pc)
+    expect(server.get(MAL)!.episodes).toBe(6)
+    expect(alQueue(pc)).toEqual([])
+    expect(pc.anilist!.fake.rows.has(MAL)).toBe(false)
+    const skipped = pc.log.log.mock.calls.map((c) => c.join(' ')).filter((m) => /mirror/.test(m))
+    expect(skipped).toHaveLength(1)
+    expect(skipped[0]).toContain('anilist')
+    expect(skipped[0]).toContain(String(MAL))
+  })
+
+  it('a mirror holding only a queued T2b create still gets it: one create item carrying episodes 6 and the create’s other values', async () => {
+    const { pc, libraryId } = await shikiOwner({ al: null })
+    const create = {
+      malId: MAL,
+      rateId: null,
+      before: { ...NO_RATE_BEFORE },
+      after: vals({ episodes: 3, status: 'watching', score: 7 }),
+      queuedAt: 5,
+      fields: ALL,
+      via: 'mirror'
+    }
+    pc.store.set(AL.updateQueue, [create])
+    const hold = holdKick(pc.anilist!.sync)
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(libraryId, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    await drainShikimori(pc)
+    const q = alQueue(pc)
+    expect(q).toHaveLength(2)
+    expect(q[1]).toMatchObject({
+      before: create.after,
+      after: vals({ episodes: 6, status: 'watching', score: 7 }),
+      fields: ['episodes'],
+      via: 'mirror'
+    })
+    const items = consolidateQueue(q)
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({
+      before: NO_RATE_BEFORE,
+      after: vals({ episodes: 6, status: 'watching', score: 7 })
+    })
+    hold.mockRestore()
+    await drainAniList(pc)
+    expect(pc.anilist!.fake.rows.get(MAL)!.values).toMatchObject({
+      episodes: 6,
+      status: 'watching',
+      score: 7
+    })
+  })
+
+  for (const outcome of ['server-won', 'dropped'] as const) {
+    it(`nothing on ${outcome}: every mirror queue is unchanged`, async () => {
+      const { ShikiApiError } = await import('../../src/main/shikimori')
+      const { pc, libraryId } = await shikiOwner({ al: { episodes: 3 } })
+      pc.store.set('shikimoriUpdateQueue', [
+        mergeEntry(libraryId, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+      ])
+      if (outcome === 'server-won') server.set(MAL, { episodes: 4 })
+      else server.writeError = new ShikiApiError('rejected', 422)
+      const settled: any[] = []
+      pc.sync.onItemSettled((e) => settled.push(e))
+      const cached = structuredClone(pc.store.get(AL.userRates))
+      await drainShikimori(pc)
+      expect(settled.map((e) => e.outcome)).toEqual([outcome])
+      expect(alQueue(pc)).toEqual([])
+      expect(pc.store.get(AL.userRates)).toEqual(cached)
+    })
+  }
+
+  it('a confirmed unconfirmedRewatch raise that settles applied is mirrored', async () => {
+    const { pc } = await raiseSetup({
+      rate: { episodes: 12, status: 'completed', rewatches: 1 },
+      baseEps: [],
+      driveEps: [1, 2, 3],
+      flipAt: T0 + 5000,
+      serverAt: T0,
+      pc: {
+        mirrors: true,
+        anilist: { user: ANILIST_USER },
+        store: { [AL.userRates]: [alRow({ episodes: 12, status: 'completed', rewatches: 1 })] }
+      }
+    })
+    const hold = holdKick(pc.anilist!.sync)
+    const kicked = vi.spyOn(pc.sync, 'syncShikimoriQueue').mockResolvedValue(undefined)
+    await pc.runner.runAll('manual')
+    expect((await pending(pc))[MAL].status).toMatchObject({ unconfirmedRewatch: true })
+    expect(alQueue(pc)).toEqual([])
+    kicked.mockRestore()
+    await drainShikimori(pc)
+    expect(server.get(MAL)).toMatchObject({ status: 'rewatching', episodes: 3, rewatches: 2 })
+    expect(alQueue(pc)).toHaveLength(1)
+    expect(alQueue(pc)[0]).toMatchObject({
+      after: { episodes: 3, status: 'rewatching', rewatches: 2 },
+      via: 'mirror'
+    })
+    hold.mockRestore()
+  })
+
+  it('a raise path F cancels is never mirrored, then or later', async () => {
+    const T1 = T0 + 100_000
+    server.set(MAL, { episodes: 12, status: 'completed' }, T1 + 5000)
+    const drive = titleDoc({
+      watch: { ...W([11], T0, 'pc-owner'), ...W([12], T1 - 12, 'pc2') },
+      rate: {
+        malId: MAL,
+        episodes: F(12, T1 - 50, 'pc2'),
+        status: F('completed', T1 - 50, 'pc2'),
+        score: F(0, T0, 'pc2'),
+        rewatches: F(0, T0, 'pc2')
+      }
+    })
+    const { root, libraryId } = await makeLibrary({ doc: drive })
+    const pc = makePc({
+      mirrors: true,
+      anilist: { user: ANILIST_USER },
+      store: {
+        shikimoriUserRates: [cacheEntry(MAL, ANIME, { episodes: 11 }, T0)],
+        watchProgress: localRows([11], T0),
+        [AL.userRates]: [alRow({ episodes: 12, status: 'completed' })]
+      }
+    })
+    await pc.attach(root)
+    await seedBase(
+      pc,
+      libraryId,
+      root,
+      titleDoc({
+        watch: W([11], T0, 'pc-owner'),
+        rate: rate({ episodes: 11 }, T0, 'pc-owner', MAL)
+      })
+    )
+    await seedShikiBase(pc, { episodes: 11 })
+    const hold = holdKick(pc.anilist!.sync)
+    await pc.runner.runAll('manual')
+    const log = await pc.runner.syncLog.read(new Date(pc.clock.t).toISOString().slice(0, 7))
+    expect(log.filter((e) => e.kind === 'rewatch-superseded')).toHaveLength(1)
+    await drainShikimori(pc)
+    expect(alQueue(pc)).toEqual([])
+    await pc.runner.runAll('manual')
+    await drainShikimori(pc)
+    expect(alQueue(pc)).toEqual([])
+    expect(malQueue(pc)).toEqual([])
+    hold.mockRestore()
+  })
+
+  it('a mirror failure on a tracker that owns library L touches none of L’s drops, conflicts or pending', async () => {
+    const { pc, libraryId: K } = await shikiOwner({ al: { episodes: 3 } })
+    const { libraryId: L } = await attachAniListOwned(pc, LIB_B)
+    seedAlPending(pc, { [MAL]: { episodes: { ...pend(6, T0 + 10, L, [3, T0]), drops: 2 } } })
+    for (let i = 0; i < 3; i++) {
+      // Each round's mirror is built on the last one's patch: the server matches it.
+      pc.anilist!.fake.set(MAL, { episodes: 3 + i })
+      pc.store.set('shikimoriUpdateQueue', [
+        mergeEntry(K, { episodes: 3 + i }, { episodes: 4 + i }, ['episodes'], 10 + i)
+      ])
+      const hold = holdKick(pc.anilist!.sync)
+      await drainShikimori(pc)
+      hold.mockRestore()
+      expect(alQueue(pc)).toHaveLength(1)
+      expect(alQueue(pc)[0]).toMatchObject({ via: 'mirror', after: { episodes: 4 + i } })
+      pc.anilist!.fake.fail('item', { member: 'upsertEntry' })
+      await drainAniList(pc)
+      expect(alQueue(pc)).toEqual([])
+    }
+    expect(pc.anilist!.fake.upserts).toHaveLength(3)
+    expect((await alPending(pc))[MAL].episodes).toMatchObject({ value: 6, drops: 2 })
+    expect(fs.existsSync(path.join(pc.userData, 'sync-state', 'conflicts-anilist.json'))).toBe(
+      false
+    )
+  })
+
+  it('two owners, one title, mirror success: L’s pending field stays, since only L’s own settle clears it', async () => {
+    const { pc, libraryId: K } = await shikiOwner({ al: { episodes: 3 } })
+    const { libraryId: L } = await attachAniListOwned(pc, LIB_B)
+    seedAlPending(pc, { [MAL]: { episodes: pend(6, T0 + 10, L, [3, T0]) } })
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(K, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    const hold = holdKick(pc.anilist!.sync)
+    await drainShikimori(pc)
+    hold.mockRestore()
+    const settled: any[] = []
+    pc.anilist!.sync.onItemSettled((e) => settled.push(e))
+    await drainAniList(pc)
+    expect(settled).toMatchObject([{ outcome: 'applied', via: 'mirror' }])
+    expect(pc.anilist!.fake.rows.get(MAL)!.values.episodes).toBe(6)
+    expect((await alPending(pc))[MAL].episodes.value).toBe(6)
+  })
+
+  it('a via settle doesn’t advance the owner’s base: the next Shikimori leg takes the mirrored 6 as a Shikimori-side change (path B)', async () => {
+    const {
+      pc,
+      root,
+      libraryId: L
+    } = await shikiOwner({
+      rate: { episodes: 4 },
+      al: { episodes: 4 }
+    })
+    seedPending(pc, { [MAL]: { episodes: pend(4, T0 + 10, L, [4, T0]) } })
+    const { libraryId: K } = await attachAniListOwned(pc, LIB_B, { episodes: 4 })
+    pc.store.set(AL.updateQueue, [
+      {
+        ...mergeEntry(K, { episodes: 4 }, { episodes: 6 }, ['episodes']),
+        rateId: ANILIST_MEDIA_IDS[MAL] * 10
+      }
+    ])
+    const hold = holdKick(pc.sync.tracker)
+    await drainAniList(pc)
+    hold.mockRestore()
+    expect(queue(pc)).toMatchObject([{ via: 'mirror', after: { episodes: 6 } }])
+    const baseFile = path.join(pc.userData, 'sync-bases', `shikimori-${OWNER.id}.json`)
+    const bytes = fs.readFileSync(baseFile)
+    await drainShikimori(pc)
+    expect(server.get(MAL)!.episodes).toBe(6)
+    const baseKept = fs.readFileSync(baseFile).equals(bytes)
+
+    const kicked = vi.spyOn(pc.sync, 'syncShikimoriQueue').mockResolvedValue(undefined)
+    await pc.runner.runLibrary(L, 'manual')
+    // An advanced base would make L's 4 L's own change: the leg would queue it.
+    expect(queue(pc)).toEqual([])
+    expect(baseKept).toBe(true)
+    expect((await pending(pc))[MAL]?.episodes).toBeUndefined()
+    // The library leg after it carries the 6 to the drive.
+    await pc.runner.runLibrary(L, 'manual')
+    expect(queue(pc)).toEqual([])
+    expect((await driveDoc(root))!.titles![ID].rate!.episodes.value).toBe(6)
+    kicked.mockRestore()
+  })
+
+  it('only the merge fields of a consolidated item are mirrored: the user’s score stays T2b’s', async () => {
+    const { pc, libraryId } = await shikiOwner({
+      rate: { episodes: 3, score: 5 },
+      al: { episodes: 3, score: 5 }
+    })
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(libraryId, { episodes: 3, score: 5 }, { episodes: 6, score: 5 }, ['episodes']),
+      {
+        malId: MAL,
+        rateId: MAL * 10,
+        before: vals({ episodes: 6, score: 5 }),
+        after: vals({ episodes: 6, score: 9 }),
+        queuedAt: 11
+      }
+    ])
+    const settled: any[] = []
+    pc.sync.onItemSettled((e) => settled.push(e))
+    const hold = holdKick(pc.anilist!.sync)
+    await drainShikimori(pc)
+    hold.mockRestore()
+    expect(settled).toHaveLength(1)
+    expect(settled[0]).toMatchObject({ outcome: 'applied', consumedQueuedAts: [10, 11] })
+    expect(settled[0].fieldsApplied).toEqual(expect.arrayContaining(['episodes', 'score']))
+    expect(alQueue(pc)).toHaveLength(1)
+    expect(alQueue(pc)[0]).toMatchObject({
+      fields: ['episodes'],
+      after: vals({ episodes: 6, score: 5 })
+    })
+  })
+
+  /**
+   * §4's race: the Shikimori drain holds K's entry in flight, Forget(K) takes
+   * the runner lock and waits on the queue lock, and the settle the drain then
+   * emits queues behind Forget.
+   */
+  async function forgetMidDrain(pc: Pc, K: string): Promise<void> {
+    let release!: () => void
+    const gate = new Promise<void>((res) => (release = res))
+    const { fakeApi } = await import('../helpers/fake-shikimori')
+    fakeApi.updateUserRate.mockImplementationOnce(
+      async (_t: string, id: number, episodes, status, score, rewatches) => {
+        await gate
+        const [malId] = [...server.rows].find(([, row]) => row.id === id)!
+        server.set(malId, { episodes, status, score, rewatches })
+        return { ...server.get(malId)!, target_id: malId, target_type: 'Anime' }
+      }
+    )
+    const order: string[] = []
+    const settled = pc.sync.onItemSettled(() => order.push('settled'))
+    const drain = pc.sync.syncShikimoriQueue()
+    await new Promise((res) => setTimeout(res, 0))
+    const forgot = pc.attached
+      .forget(K, { confirmDropPending: true })
+      .then(() => order.push('forgotten'))
+    await new Promise((res) => setTimeout(res, 10))
+    expect(order).toEqual([])
+    release()
+    await drain
+    await forgot
+    await pc.runner.quiesce()
+    // The settle came while Forget held the runner lock.
+    expect(order).toEqual(['settled', 'forgotten'])
+    settled()
+  }
+
+  it('Forget racing the mirror step: the settle queued behind Forget mirrors nothing of the forgotten library', async () => {
+    const { pc, libraryId: K } = await shikiOwner({ al: { episodes: 3 } })
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(K, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    const hold = holdKick(pc.anilist!.sync)
+    await forgetMidDrain(pc, K)
+    expect(server.get(MAL)!.episodes).toBe(6)
+    expect(alQueue(pc)).toEqual([])
+    expect(alCached(pc).episodes).toBe(3)
+    hold.mockRestore()
+  })
+
+  it('the same race with a resolution provenance naming K and a still-attached library drops the field too', async () => {
+    const { pc, libraryId: K } = await shikiOwner({ al: { episodes: 3 } })
+    const { libraryId: M } = await attachAniListOwned(pc, LIB_B)
+    pc.store.set('shikimoriUpdateQueue', [
+      {
+        ...mergeEntry(K, { episodes: 3 }, { episodes: 6 }, ['episodes'], 10, {
+          resolution: 'r1',
+          libraryIds: [K, M]
+        }),
+        resolvedFields: ['episodes']
+      }
+    ])
+    const hold = holdKick(pc.anilist!.sync)
+    await forgetMidDrain(pc, K)
+    expect(server.get(MAL)!.episodes).toBe(6)
+    expect(alQueue(pc)).toEqual([])
+    hold.mockRestore()
+  })
+
+  it('Forget removes a mirrored merge entry from the live and a parked AniList queue; a user entry for the title stays', async () => {
+    const { pc, libraryId: K } = await shikiOwner({ al: { episodes: 3, score: 5 } })
+    const user = {
+      malId: MAL,
+      rateId: ANILIST_MEDIA_IDS[MAL] * 10,
+      before: vals({ episodes: 3, score: 5 }),
+      after: vals({ episodes: 3, score: 9 }),
+      queuedAt: 1,
+      fields: ['score'],
+      via: 'mirror'
+    }
+    pc.store.set(AL.updateQueue, [user])
+    pc.store.set(AL.parkedQueues, {
+      '9': {
+        nickname: 'x',
+        entries: [
+          { ...mergeEntry(K, { episodes: 1 }, { episodes: 2 }, ['episodes']), via: 'mirror' }
+        ],
+        parkedAt: 1
+      }
+    })
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(K, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    const hold = holdKick(pc.anilist!.sync)
+    await drainShikimori(pc)
+    expect(alQueue(pc)).toHaveLength(2)
+    expect(alQueue(pc)[1]).toMatchObject({
+      via: 'mirror',
+      origin: { provenance: { episodes: { libraryId: K } } }
+    })
+    await pc.attached.forget(K, { confirmDropPending: true })
+    expect(alQueue(pc)).toEqual([user])
+    expect(pc.store.get(AL.parkedQueues)).toEqual({})
+    hold.mockRestore()
+  })
+
+  it('the mirror entry’s before is the projection: an earlier queued AniList entry’s episodes 4', async () => {
+    const { pc, libraryId } = await shikiOwner({ al: { episodes: 3 } })
+    pc.store.set(AL.updateQueue, [
+      {
+        malId: MAL,
+        rateId: ANILIST_MEDIA_IDS[MAL] * 10,
+        before: vals({ episodes: 3 }),
+        after: vals({ episodes: 4 }),
+        queuedAt: 1,
+        fields: ['episodes'],
+        via: 'mirror'
+      }
+    ])
+    const hold = holdKick(pc.anilist!.sync)
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(libraryId, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    await drainShikimori(pc)
+    expect(alQueue(pc)).toHaveLength(2)
+    expect(alQueue(pc)[1]).toMatchObject({ before: { episodes: 4 }, after: { episodes: 6 } })
+    hold.mockRestore()
+  })
+
+  it('a mirror that already has the settled values gets nothing', async () => {
+    const { pc, libraryId } = await shikiOwner({ al: { episodes: 6 } })
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(libraryId, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    const hold = holdKick(pc.anilist!.sync)
+    await drainShikimori(pc)
+    expect(server.get(MAL)!.episodes).toBe(6)
+    expect(alQueue(pc)).toEqual([])
+    hold.mockRestore()
+  })
+
+  it('discardQueue on the mirror removes the mirrored merge entry and keeps owner-leg entries and parked queues', async () => {
+    const { pc, libraryId: K } = await shikiOwner({ al: { episodes: 3 } })
+    const { libraryId: L } = await attachAniListOwned(pc, LIB_B)
+    const ownerLeg = {
+      ...mergeEntry(L, { episodes: 3, score: 0 }, { episodes: 3, score: 8 }, ['score'], 1),
+      rateId: ANILIST_MEDIA_IDS[MAL] * 10
+    }
+    const parked = {
+      '9': {
+        nickname: 'x',
+        entries: [
+          { ...mergeEntry(K, { episodes: 1 }, { episodes: 2 }, ['episodes']), via: 'mirror' }
+        ],
+        parkedAt: 1
+      }
+    }
+    pc.store.set(AL.updateQueue, [ownerLeg])
+    pc.store.set(AL.parkedQueues, parked)
+    const hold = holdKick(pc.anilist!.sync)
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(K, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    await drainShikimori(pc)
+    expect(alQueue(pc)).toHaveLength(2)
+    expect(await pc.fanOut!.discardQueue('anilist')).toBe(1)
+    expect(alQueue(pc)).toEqual([ownerLeg])
+    expect(pc.store.get(AL.parkedQueues)).toEqual(parked)
+    hold.mockRestore()
+  })
+
+  it('a via settle is never mirrored again: three trackers, one write each, no ping-pong', async () => {
+    const { pc, libraryId } = await shikiOwner({
+      al: { episodes: 3 },
+      pc: {
+        mal: { user: MAL_USER },
+        store: { [MYANIMELIST_KEYS.userRates]: [trackerRow('mal', { episodes: 3 })] }
+      }
+    })
+    pc.mal!.fake.set(MAL, vals({ episodes: 3 }) as never, { at: T0 })
+    pc.store.set('shikimoriUpdateQueue', [
+      mergeEntry(libraryId, { episodes: 3 }, { episodes: 6 }, ['episodes'])
+    ])
+    const holdAl = holdKick(pc.anilist!.sync)
+    const holdMal = holdKick(pc.mal!.sync)
+    const holdShiki = holdKick(pc.sync.tracker)
+    const writes = vi.spyOn(pc.fanOut!, 'applyChange')
+    await drainShikimori(pc)
+    expect(alQueue(pc)).toHaveLength(1)
+    expect(malQueue(pc)).toHaveLength(1)
+    await drainAniList(pc)
+    await pc.mal!.sync.drainNow()
+    await pc.runner.quiesce()
+    // Only the owner's settle wrote: one mirror per other tracker.
+    expect(writes.mock.calls.map(([, , o]) => o.target)).toEqual(['anilist', 'mal'])
+    expect(pc.anilist!.fake.rows.get(MAL)!.values.episodes).toBe(6)
+    expect(pc.mal!.fake.rows.get(MAL)!.values.episodes).toBe(6)
+    expect(pc.anilist!.fake.upserts).toHaveLength(1)
+    expect(pc.mal!.fake.upserts).toHaveLength(1)
+    expect(queue(pc)).toEqual([])
+    expect(alQueue(pc)).toEqual([])
+    expect(malQueue(pc)).toEqual([])
+    holdAl.mockRestore()
+    holdMal.mockRestore()
+    holdShiki.mockRestore()
+  })
+
+  it('a resolution entry is mirrored with its provenance and no resolvedFields: AniList’s drift keeps AniList’s value', async () => {
+    const { pc, libraryId } = await shikiOwner({ al: { episodes: 3 } })
+    const provenance = { resolution: 'r1', libraryIds: [libraryId] }
+    pc.store.set('shikimoriUpdateQueue', [
+      {
+        ...mergeEntry(libraryId, { episodes: 3 }, { episodes: 6 }, ['episodes'], 10, provenance),
+        resolvedFields: ['episodes']
+      }
+    ])
+    const hold = holdKick(pc.anilist!.sync)
+    await drainShikimori(pc)
+    hold.mockRestore()
+    expect(alQueue(pc)).toHaveLength(1)
+    expect(alQueue(pc)[0]).toMatchObject({
+      before: { episodes: 3 },
+      after: { episodes: 6 },
+      fields: ['episodes'],
+      via: 'mirror',
+      origin: { kind: 'sync-merge', provenance: { episodes: provenance } }
+    })
+    const entry = alQueue(pc)[0]
+    // AniList's server moved meanwhile: the scoped drift rule keeps its 5.
+    pc.anilist!.fake.set(MAL, { episodes: 5 })
+    await drainAniList(pc)
+    expect(pc.anilist!.fake.rows.get(MAL)!.values.episodes).toBe(5)
+    expect(entry).not.toHaveProperty('resolvedFields')
   })
 })

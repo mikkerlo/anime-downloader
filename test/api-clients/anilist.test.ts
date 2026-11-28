@@ -598,8 +598,8 @@ describe('capabilities', () => {
     expect(s.calls[0].token).toBe('tok-alice')
   })
 
-  // #756's Verify decides whether this argument stays: if live AniList rejects
-  // or ignores `userId_not`, the argument and this test go.
+  // #756's real-account check (2026-11-28): live AniList honours `userId_not`
+  // under `isFollowing: true`, so the argument stays.
   it('the request excludes the viewer server-side', async () => {
     const s = serve(() => ({ body: anilistFixture('activities') }))
     const { provider } = await createTestAniList()

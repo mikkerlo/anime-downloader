@@ -1566,14 +1566,15 @@ a title not on AniList throws; a mark-watched for one is null.
   - **`getFriendsActivity(session)`**: **up to 50 rows, from at most
     `MAX_ACTIVITY_PAGES` (2) pages** of `Page.activities(isFollowing: true,
     type_in: [ANIME_LIST], userId_not: $userId)` with the session's user id,
-    adult media dropped unless `displayAdultContent`. `userId_not` is an open
-    Verify (below). Page 2 is read only when more than `PAGE_SIZE / 2` (25) of
-    page 1's rows were the viewer's and `hasNextPage` is true; rows are
-    de-duplicated by `id` (a new activity between the two requests shifts the
-    offset) and cut to 50. A failed page 2 is logged and page 1's rows are
-    returned, except an `auth`-class refusal, which rejects the read as page 1's
-    would. Each page logs its row count and how many of those rows were the
-    viewer's (`[anilist] activity: page n, …`).
+    adult media dropped unless `displayAdultContent`. Live AniList honours
+    `userId_not` (§ Verify tasks settled). Page 2 is read only when more
+    than `PAGE_SIZE / 2` (25) of page 1's rows were the viewer's and
+    `hasNextPage` is true; rows are de-duplicated by `id` (a new activity
+    between the two requests shifts the offset) and cut to 50. A failed page
+    2 is logged and page 1's rows are returned, except an `auth`-class
+    refusal, which rejects the read as page 1's would. Each page logs its row
+    count and how many of those rows were the viewer's (`[anilist] activity:
+    page n, …`).
   - `isFollowing: true` also answers the viewer's own rows (seen on a real
     account with no follows), so both reads drop rows whose `user.id` is the
     session's. On the activity page those rows take page slots, which is what
@@ -1664,17 +1665,17 @@ conservative default named in each:
   argument anywhere; if the probe finds a filter, the disabling argument goes
   into `ID_MAP_LOOKUP`, and the calendar query sends the token when one is
   present, with one token-less retry after a 401 (#709).
-- **Whether `Page.activities` takes `userId_not` next to `isFollowing: true`**
-  (#756). The schema lists the argument; live AniList may honour it (no viewer
-  rows on the page), ignore it (the viewer's rows still come back), or reject
-  it with a validation 400, which would fail the whole AniList feed. The
-  `[anilist] activity: page n, …` log line tells the three apart. Default:
-  `FRIENDS_ACTIVITY` passes it; the client-side viewer filter and the second
-  page stand on their own, so "ignored" costs nothing more. If the
-  check finds it ignored or rejected, the argument is dropped.
 
 ### Verify tasks settled
 
+- **`Page.activities` honours `userId_not` next to `isFollowing: true`**
+  (observed 2026-11-28 on #756's real-account check, the #754 test account,
+  which follows nobody). The `FriendsActivity` selection without the argument
+  answered HTTP 200 with 2 rows, both the viewer's; with `userId_not: $userId`
+  bound to the viewer's id it answered HTTP 200 with 0 rows and no error. So
+  `FRIENDS_ACTIVITY` keeps the argument. The client-side viewer filter and the
+  second page stay as the guard, and the `[anilist] activity: page n, …` log
+  line shows in the field whether the top-up ever fires.
 - **The token-rejection shape for a revoked token** (observed 2026-11-27 on
   #734's real-account check): HTTP 400, `errors[0] = {status: 400, message:
   "Invalid token"}`. The classifier files it as `auth` by its message, as the

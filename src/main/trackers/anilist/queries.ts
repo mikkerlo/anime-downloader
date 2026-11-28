@@ -178,9 +178,8 @@ export const FOLLOWING = `query Following($userId: Int!, $page: Int) {
 
 /**
  * `userId_not` (#756) asks AniList to leave out the viewer's own rows, which
- * `isFollowing: true` alone still returns. The schema lists the argument, but
- * whether live AniList accepts and honours it next to `isFollowing` is an open
- * Verify (`docs/trackers.md` § Verify tasks still open).
+ * `isFollowing: true` alone still returns. Live AniList honours it next to
+ * `isFollowing` (`docs/trackers.md` § Verify tasks settled, 2026-11-28).
  */
 export const FRIENDS_ACTIVITY = `query FriendsActivity($page: Int, $userId: Int) {
   Page(page: $page, perPage: ${PAGE_SIZE}) {

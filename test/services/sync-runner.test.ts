@@ -2143,9 +2143,53 @@ describe('the runner double-emits through the Shikimori bridge (#694)', () => {
       order(EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED)
     )
   })
+
+  it('a failed owner revert after the strip: the queue change is still broadcast, and the hook failure is logged (#761)', async () => {
+    const { pc, libraryId } = await ownerSetup({
+      base: { score: 6 },
+      drive: { score: 8 },
+      server: { score: 6 },
+      shikiBase: { score: 6 },
+      bridge: true
+    })
+    pc.offline.value = true
+    await pc.runner.runAll('manual')
+    pc.offline.value = false
+    vi.spyOn(pc.sync, 'syncShikimoriQueue').mockResolvedValue(undefined)
+    await pc.runner.runAll('manual')
+    expect(queue(pc)).toHaveLength(1)
+    // The owner revert's pending save: dropping the library's only field removes the file.
+    const rm = fs.promises.rm
+    const failed = new Error('the pending store is read-only')
+    const spy = vi.spyOn(fs.promises, 'rm').mockImplementation(async (p, opts) => {
+      if (String(p).includes('sync-pending')) throw failed
+      return rm(p, opts)
+    })
+    pc.broadcast.mockClear()
+
+    try {
+      expect(await pc.attached.forget(libraryId, { confirmDropPending: true })).toEqual({
+        needsConfirm: false
+      })
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(queue(pc)).toEqual([])
+    expect(pc.log.error).toHaveBeenCalledWith(
+      `[shared-library] a forget hook failed for ${libraryId}`,
+      failed
+    )
+    const changed = onlyTwin(
+      pc.broadcast.mock.calls,
+      EVENT_CHANNELS.SHIKIMORI_OFFLINE_QUEUE_CHANGED
+    )
+    expect(changed.legacy).toEqual({ length: 0 })
+    expectQueueTwin(changed, {})
+  })
 })
 
-// --- the owner tracker's leg (#715)------------------------------------------------------------
+// --- the owner tracker's leg (#715) ------------------------------------------------------------
 
 /**
  * One non-Shikimori owner tracker, as the suites below take it: AniList here.

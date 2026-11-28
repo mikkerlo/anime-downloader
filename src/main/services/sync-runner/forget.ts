@@ -155,10 +155,13 @@ export function createForgetHook(deps: ForgetHookDeps): ForgetHook {
       for (const t of deps.trackers) {
         await t.withQueueLock(async () => {
           const { keep, changed } = stripTracker(t, libraryId)
-          // Each tracker's own owners' pending fields revert through it (#715).
-          await revertOwners(t.trackerId, libraryId, keep)
-          // After every cache revert: the rate update before the queue change (#761).
-          if (changed) t.broadcastQueueChanged()
+          try {
+            // Each tracker's own owners' pending fields revert through it (#715).
+            await revertOwners(t.trackerId, libraryId, keep)
+          } finally {
+            // After every cache revert: the rate update before the queue change (#761).
+            if (changed) t.broadcastQueueChanged()
+          }
         })
       }
       await deps.bases.remove(`library-${libraryId}`)

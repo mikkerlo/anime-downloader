@@ -36,7 +36,7 @@ import {
 } from '../helpers/sync-runner'
 import { projectRate } from '../../src/main/lib/sync-state/project'
 import { EVENT_CHANNELS } from '../../src/shared/ipc/channels'
-import { expectQueueEvent, expectRateEvent, onlyEvent } from '../helpers/tracker-events'
+import { eventsOf, expectQueueEvent, expectRateEvent, onlyEvent } from '../helpers/tracker-events'
 import { writeState as realWriteState } from '../../src/main/lib/shared-library/write'
 import {
   createLibrarySyncStep,
@@ -927,6 +927,51 @@ describe('the resolution emits through the Shikimori bridge (#694, #717)', () =>
     const changed = onlyEvent(calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
     expect(changed.raw).toEqual({ length: 1 })
     expectQueueEvent(changed, { [MAL]: vals({ score: 7, episodes: 4 }) })
+  })
+
+  it('stripQueued over a parked merge entry only: one queue change with the unchanged live length, and its twin (#761)', async () => {
+    const { pc, rec, libraryId } = await shikimoriSideConflict(true)
+    expect(queue(pc) ?? []).toEqual([])
+    pc.store.set('shikimoriParkedQueues', {
+      '9': {
+        nickname: 'x',
+        entries: [
+          {
+            malId: MAL,
+            rateId: MAL * 10,
+            before: vals({ score: 7, episodes: 3 }),
+            after: vals({ score: 8, episodes: 3 }),
+            queuedAt: 5,
+            fields: ['score'],
+            origin: { kind: 'sync-merge', provenance: { score: { libraryId } } }
+          }
+        ],
+        parkedAt: 1
+      }
+    })
+    pc.offline.value = true
+    pc.broadcast.mockClear()
+
+    await pc.runner.resolve([rec.id], { [rec.id]: keep('shikimori') })
+
+    expect(pc.store.get('shikimoriParkedQueues')).toEqual({})
+    const changed = onlyEvent(pc.broadcast.mock.calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    expect(changed.raw).toEqual({ length: 0 })
+    expectQueueEvent(changed, {})
+  })
+
+  it('stripQueued with nothing queued or parked for the field: no queue change (#761)', async () => {
+    const { pc, rec } = await shikimoriSideConflict(true)
+    expect(queue(pc) ?? []).toEqual([])
+    expect(pc.store.get('shikimoriParkedQueues') ?? {}).toEqual({})
+    pc.offline.value = true
+    pc.broadcast.mockClear()
+
+    await pc.runner.resolve([rec.id], { [rec.id]: keep('shikimori') })
+
+    const calls = pc.broadcast.mock.calls
+    expectRateEvent(onlyEvent(calls, EVENT_CHANNELS.TRACKER_RATE_UPDATED))
+    expect(eventsOf(calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)).toEqual([])
   })
 })
 

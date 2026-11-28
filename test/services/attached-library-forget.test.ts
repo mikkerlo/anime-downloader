@@ -567,6 +567,44 @@ describe('Forget reverts a stripped merge mirror in the mirror’s cache (#716 �
     expect(pc.anilist!.fake.upserts).toEqual([])
   })
 
+  it('the stripped mirror entry’s queue change is broadcast once, with the post-strip length, after the cache revert (#761)', async () => {
+    const { pc, K, broadcast } = await mirrorPc(v(5))
+    await mirrorK(pc, K, v(6))
+    await userMirror(pc, v(6, 9))
+    expect(alQueue(pc)).toHaveLength(2)
+    broadcast.mockClear()
+
+    await forget(pc, K)
+
+    expect(alQueue(pc)).toHaveLength(1)
+    const calls = broadcast.mock.calls.map((c, i) => ({
+      c,
+      order: broadcast.mock.invocationCallOrder[i]
+    }))
+    const queued = calls.filter(({ c }) => c[0] === 'anilist:queue')
+    expect(queued.map(({ c }) => c)).toEqual([['anilist:queue', { length: 1 }]])
+    const rated = calls.filter(({ c }) => c[0] === 'anilist:rate')
+    expect(rated).toHaveLength(1)
+    expect(rated[0].order).toBeLessThan(queued[0].order)
+  })
+
+  it('a Forget that strips nothing broadcasts no queue change (#761)', async () => {
+    const { pc, K, broadcast } = await mirrorPc(v(5))
+    await userMirror(pc, v(6))
+    const queue = structuredClone(alQueue(pc))
+    expect(queue).toHaveLength(1)
+    expect(pc.store.get(AL.parkedQueues) ?? {}).toEqual({})
+    expect(pc.store.get('shikimoriUpdateQueue') ?? []).toEqual([])
+    broadcast.mockClear()
+    pc.broadcast.mockClear()
+
+    await forget(pc, K)
+
+    expect(alQueue(pc)).toEqual(queue)
+    expect(broadcast.mock.calls.filter(([c]) => c === 'anilist:queue')).toEqual([])
+    expect(pc.broadcast.mock.calls.filter(([c]) => c === 'q')).toEqual([])
+  })
+
   it('a later user entry wins and still lands: the cache keeps 8 with no patch, and the drain writes 8 over the server’s 5', async () => {
     const { pc, K, onRateUpdated } = await mirrorPc(v(5))
     await mirrorK(pc, K, v(6))
@@ -602,8 +640,8 @@ describe('Forget reverts a stripped merge mirror in the mirror’s cache (#716 �
     expect(copy).toMatchObject({ via: 'copy', before: v(6), after: v(8) })
   })
 
-  it('parked strips write no cache: the live cache is byte-identical', async () => {
-    const { pc, K } = await mirrorPc(v(6))
+  it('parked strips write no cache: the live cache is byte-identical, and the queue change is broadcast once (#761)', async () => {
+    const { pc, K, broadcast } = await mirrorPc(v(6))
     pc.store.set(AL.parkedQueues, {
       '9': {
         nickname: 'x',
@@ -623,11 +661,15 @@ describe('Forget reverts a stripped merge mirror in the mirror’s cache (#716 �
       }
     })
     const cache = JSON.stringify(pc.store.get(AL.userRates))
+    broadcast.mockClear()
 
     await forget(pc, K)
 
     expect(pc.store.get(AL.parkedQueues)).toEqual({})
     expect(JSON.stringify(pc.store.get(AL.userRates))).toBe(cache)
+    expect(broadcast.mock.calls.filter(([c]) => c === 'anilist:queue')).toEqual([
+      ['anilist:queue', { length: 0 }]
+    ])
   })
 
   it('several stripped entries for one title: 5 → 6, then 6 → 9; the cache reads 5, patched once', async () => {

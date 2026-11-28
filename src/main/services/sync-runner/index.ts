@@ -1682,17 +1682,18 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
         // stripped value would otherwise drain as drift on `field`.
         const live = store.get<QueuedShikimoriUpdate[] | undefined>(t.keys.updateQueue) ?? []
         const nextLive = revertAndRebase(stripFieldSlots(live, malId, field)).queue
-        if (!sameValue(nextLive, live)) {
-          store.set(t.keys.updateQueue, nextLive)
-          t.broadcastQueueChanged()
-        }
+        const liveChanged = !sameValue(nextLive, live)
+        if (liveChanged) store.set(t.keys.updateQueue, nextLive)
         const parked = store.get<ParkedQueues | undefined>(t.keys.parkedQueues) ?? {}
         const nextParked: ParkedQueues = {}
         for (const [owner, bucket] of Object.entries(parked)) {
           const entries = revertAndRebase(stripFieldSlots(bucket.entries, malId, field)).queue
           if (entries.length > 0) nextParked[owner] = { ...bucket, entries }
         }
-        if (!sameValue(nextParked, parked)) store.set(t.keys.parkedQueues, nextParked)
+        const parkedChanged = !sameValue(nextParked, parked)
+        if (parkedChanged) store.set(t.keys.parkedQueues, nextParked)
+        // Once when either write happened, as Forget does (#761).
+        if (liveChanged || parkedChanged) t.broadcastQueueChanged()
       })
     }
   }

@@ -2111,6 +2111,79 @@ describe('the runner emits through the Shikimori bridge (#694, #717)', () => {
     expect(changed.raw).toEqual({ length: 1 })
     expectQueueEvent(changed, { [MAL]: vals({ score: 8 }) })
   })
+
+  it("Forget's owner-leg strip: the cache revert, then one offline-queue-changed (#761)", async () => {
+    const { pc, libraryId } = await ownerSetup({
+      base: { score: 6 },
+      drive: { score: 8 },
+      server: { score: 6 },
+      shikiBase: { score: 6 },
+      bridge: true
+    })
+    pc.offline.value = true
+    await pc.runner.runAll('manual')
+    pc.offline.value = false
+    vi.spyOn(pc.sync, 'syncShikimoriQueue').mockResolvedValue(undefined)
+    await pc.runner.runAll('manual')
+    expect(queue(pc)).toHaveLength(1)
+    pc.broadcast.mockClear()
+
+    await pc.attached.forget(libraryId, { confirmDropPending: true })
+
+    expect(queue(pc)).toEqual([])
+    const calls = pc.broadcast.mock.calls
+    const changed = onlyEvent(calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    expect(changed.raw).toEqual({ length: 0 })
+    expectQueueEvent(changed, {})
+    const reverted = onlyEvent(calls, EVENT_CHANNELS.TRACKER_RATE_UPDATED)
+    expect((reverted.raw as any).rate.score).toBe(6)
+    const order = (channel: string) =>
+      pc.broadcast.mock.invocationCallOrder[calls.findIndex(([c]) => c === channel)]
+    expect(order(EVENT_CHANNELS.TRACKER_RATE_UPDATED)).toBeLessThan(
+      order(EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    )
+  })
+
+  it('a failed owner revert after the strip: the queue change is still broadcast, and the hook failure is logged (#761)', async () => {
+    const { pc, libraryId } = await ownerSetup({
+      base: { score: 6 },
+      drive: { score: 8 },
+      server: { score: 6 },
+      shikiBase: { score: 6 },
+      bridge: true
+    })
+    pc.offline.value = true
+    await pc.runner.runAll('manual')
+    pc.offline.value = false
+    vi.spyOn(pc.sync, 'syncShikimoriQueue').mockResolvedValue(undefined)
+    await pc.runner.runAll('manual')
+    expect(queue(pc)).toHaveLength(1)
+    // The owner revert's pending save: dropping the library's only field removes the file.
+    const rm = fs.promises.rm
+    const failed = new Error('the pending store is read-only')
+    const spy = vi.spyOn(fs.promises, 'rm').mockImplementation(async (p, opts) => {
+      if (String(p).includes('sync-pending')) throw failed
+      return rm(p, opts)
+    })
+    pc.broadcast.mockClear()
+
+    try {
+      expect(await pc.attached.forget(libraryId, { confirmDropPending: true })).toEqual({
+        needsConfirm: false
+      })
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(queue(pc)).toEqual([])
+    expect(pc.log.error).toHaveBeenCalledWith(
+      `[shared-library] a forget hook failed for ${libraryId}`,
+      failed
+    )
+    const changed = onlyEvent(pc.broadcast.mock.calls, EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED)
+    expect(changed.raw).toEqual({ length: 0 })
+    expectQueueEvent(changed, {})
+  })
 })
 
 // --- the owner tracker's leg (#715) ------------------------------------------------------------

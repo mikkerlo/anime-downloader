@@ -141,12 +141,14 @@ export function createMalRecommendationSource(
     },
     async readSeeds(seeds) {
       const out: SeedRead[] = []
+      let lastError: unknown = null
       for (const seed of seeds) {
         let read: MalRecommendationsRead | undefined
         try {
           read = (await provider.getRecommendations([seed.malId]))[0]
         } catch (err) {
           log.warn('[mal] recommendations: the seed read failed for', seed.malId, err)
+          lastError = err
           continue
         }
         if (!read) continue
@@ -160,6 +162,9 @@ export function createMalRecommendationSource(
         }
         out.push({ seedMalId: seed.malId, franchise: malFranchiseOf(read), candidates })
       }
+      // Every seed failed (offline, MAL down): the build fails rather than
+      // storing an empty feed over the cached one.
+      if (out.length === 0 && lastError !== null) throw lastError
       return out
     },
     async readAiring() {

@@ -909,6 +909,17 @@ describe('MyAnimeList as the forYou source (#711)', () => {
     expect(r.store.get('myanimelistRecommendations')).toEqual([])
   })
 
+  it('a forced rebuild while every seed read fails keeps the cached feed, served and stored', async () => {
+    const r = await rig({ mal: [malRow(5114, 10), malRow(21, 8)] })
+    const cachedFeed = [{ malId: 11061, title: 'cached', reason: 'x' }]
+    r.store.set('myanimelistRecommendations', cachedFeed)
+    fakeMal!.on('GET', /\/v2\/anime\/\d+$/, () => ({ status: 404, json: { error: 'not_found' } }))
+    const res = await r.get({ force: true })
+    expect(r.malReads('recommendations,related_anime')).toHaveLength(2)
+    expect(res.entries).toEqual(cachedFeed)
+    expect(r.store.get('myanimelistRecommendations')).toEqual(cachedFeed)
+  })
+
   it('a MAL logout resets it', async () => {
     const r = await rig({ mal: [malRow(5114, 10)] })
     r.ml.seeds.set(5114, { recs: [11061] })

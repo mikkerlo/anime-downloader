@@ -350,7 +350,10 @@ export function createTrackerRecommendations(
       return await buildOnce(id, 'interactive')
     } catch (err) {
       log.warn(`[recommendations] ${id}: build failed:`, err)
-      return null
+      // A forced rebuild that failed (offline, the tracker down) keeps the
+      // cached feed on screen; the cache itself is untouched.
+      const kept = filterOutRated(cached(id), ratedUnion())
+      return kept.length > 0 ? kept : null
     }
   }
 

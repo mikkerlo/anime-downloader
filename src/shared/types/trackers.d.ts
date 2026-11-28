@@ -249,9 +249,9 @@ interface TrackerGetRecommendationsOptions {
   force?: boolean
 }
 
-// The resolved `forYou` source's feed. `entries` is null when the source
-// can't build one (signed out, or the build failed or was dropped by a logout)
-// and `[]` when there are no scored titles to seed from. With no account it is
+// The resolved `forYou` source's feed. `entries` is null when there is nothing
+// to show (signed out, a failed build with no cache, or a build a logout
+// dropped) and `[]` when there are no scored titles to seed from. With no account it is
 // `trackerId: null`.
 interface TrackerRecommendationsResult {
   trackerId: TrackerId | null

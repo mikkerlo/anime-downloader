@@ -1144,6 +1144,9 @@ and the pure scorer in `recommendations.ts`:
   hit**, since its limiter has no priority classes and a build (about 9 s
   warm, up to ~35 s cold) would queue ahead of the next mark-watched. Refresh
   passes `force`. One build per tracker at a time; concurrent reads share it.
+  A build that fails (MyAnimeList's fails when every seed read failed, e.g.
+  offline, rather than store an empty feed) answers the re-filtered cache and
+  leaves it stored.
 - **The session generation** (`lifecycle.generation`) is read when a build
   starts and again before its write: a logout or a switch meanwhile drops the
   result (no write, no broadcast, the caller gets `null`).

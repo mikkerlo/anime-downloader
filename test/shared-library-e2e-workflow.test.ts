@@ -57,6 +57,7 @@ describe('shared-library-e2e workflow', () => {
       'scripts/ci-electron-libs.sh',
       'e2e-shared-library/**',
       'e2e/helpers/profile.ts',
+      'e2e/helpers/stubs/**',
       'playwright.shared-library.config.ts',
       '.github/workflows/shared-library-e2e.yml'
     ]) {

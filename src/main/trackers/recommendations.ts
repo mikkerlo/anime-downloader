@@ -15,9 +15,10 @@
 // - the airing pool, under the same guards, degrading to the seeded pool;
 // - the source's enrichment (MyAnimeList), then rank, split and resolve.
 //
-// One build per tracker at a time. The source tracker's session generation is
-// read at the start and again before the write: a logout or a switch while a
-// build is in flight drops its result. `docs/trackers.md` § For You.
+// One build per tracker and session generation at a time. The source tracker's
+// session generation is read at the start and again before the write: a logout
+// or a switch while a build is in flight drops its result, and a read after a
+// re-login starts its own build. `docs/trackers.md` § For You.
 
 import {
   buildTasteProfile,

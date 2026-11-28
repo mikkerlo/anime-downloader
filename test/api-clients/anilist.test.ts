@@ -572,6 +572,119 @@ describe('capabilities', () => {
     ])
   })
 
+  // #756: the viewer's rows take page slots. The stub ignores `userId_not`, as
+  // the Verify's "ignored" outcome would, so the top-up page is what's tested.
+  describe('getFriendsActivity: the top-up page', () => {
+    const BOB = { id: 6001, name: 'bob', avatar: { medium: null } }
+    const VIEWER = { id: ALICE.id, name: ALICE.nickname, avatar: { medium: null } }
+    const row = (id: number, user: typeof BOB) => ({
+      id,
+      status: 'watched episode',
+      progress: '1',
+      createdAt: id,
+      user,
+      media: { id: 101, idMal: 1, isAdult: false }
+    })
+    /** `count` rows from id `top` down, the ones `isViewer` picks the viewer's. */
+    const rows = (top: number, count: number, isViewer: (i: number) => boolean) =>
+      Array.from({ length: count }, (_, i) => row(top - i, isViewer(i) ? VIEWER : BOB))
+    const page = (activities: unknown[], hasNextPage: boolean) => ({
+      body: { data: { Page: { pageInfo: { hasNextPage }, activities } } }
+    })
+    /** 40 of the viewer's rows and every fifth one bob's, ids 1100 down to 1051. */
+    const mostlyViewer = rows(1100, 50, (i) => i % 5 !== 0)
+    const friendIdsOf = (p: ReturnType<typeof rows>) =>
+      p.filter((a) => a.user.id !== ALICE.id).map((a) => a.id)
+
+    it('an active viewer’s page still yields friend rows', async () => {
+      const second = rows(1050, 50, () => false)
+      const s = serve((call) =>
+        call.variables.page === 1 ? page(mostlyViewer, true) : page(second, true)
+      )
+      const log = vi.fn()
+      const { provider } = await createTestAniList({ provider: { log: { log, warn: () => {} } } })
+      const out = (await provider.getFriendsActivity(SESSION)) as { id: number }[]
+      expect(out.map((a) => a.id)).toEqual([
+        ...friendIdsOf(mostlyViewer),
+        ...second.slice(0, 40).map((a) => a.id)
+      ])
+      const calls = s.of('FriendsActivity')
+      expect(calls.map((c) => c.variables.page)).toEqual([1, 2])
+      expect(calls.map((c) => c.token)).toEqual(['tok-alice', 'tok-alice'])
+      expect(log.mock.calls.map((c) => String(c[0]))).toEqual([
+        "[anilist] activity: page 1, 50 rows, 40 the viewer's",
+        "[anilist] activity: page 2, 50 rows, 0 the viewer's"
+      ])
+    })
+
+    it('page 2’s viewer rows and duplicate ids are dropped', async () => {
+      // An activity logged between the two requests shifts the offset, so
+      // page 1's last friend row comes back first on page 2.
+      const repeated = mostlyViewer[45]
+      expect(repeated.user.id).toBe(BOB.id)
+      const second = [repeated, ...rows(1050, 49, (i) => i < 3)]
+      serve((call) => (call.variables.page === 1 ? page(mostlyViewer, true) : page(second, false)))
+      const { provider } = await createTestAniList()
+      const out = (await provider.getFriendsActivity(SESSION)) as {
+        id: number
+        user: { id: number }
+      }[]
+      expect(out.filter((a) => a.id === repeated.id)).toHaveLength(1)
+      expect(out.filter((a) => a.user.id === ALICE.id)).toEqual([])
+      expect(out.map((a) => a.id)).toEqual([
+        ...friendIdsOf(mostlyViewer),
+        ...rows(1047, 40, () => false).map((a) => a.id)
+      ])
+    })
+
+    it('a page that is exactly half the viewer’s reads no second page', async () => {
+      const half = rows(1100, 50, (i) => i % 2 === 0)
+      const s = serve(() => page(half, true))
+      const { provider } = await createTestAniList()
+      const out = await provider.getFriendsActivity(SESSION)
+      expect(out).toHaveLength(25)
+      expect(s.of('FriendsActivity')).toHaveLength(1)
+    })
+
+    it('no second page when hasNextPage is false', async () => {
+      const s = serve(() => page(mostlyViewer, false))
+      const { provider } = await createTestAniList()
+      const out = await provider.getFriendsActivity(SESSION)
+      expect(out).toHaveLength(10)
+      expect(s.of('FriendsActivity')).toHaveLength(1)
+    })
+
+    it('a failed page 2 keeps page 1’s friend rows, and warns', async () => {
+      const s = serve((call) =>
+        call.variables.page === 1
+          ? page(mostlyViewer, true)
+          : { status: 500, body: { data: null, errors: [{ message: 'boom', status: 500 }] } }
+      )
+      const warn = vi.fn()
+      const { provider } = await createTestAniList({
+        provider: { log: { log: () => {}, warn } }
+      })
+      const out = (await provider.getFriendsActivity(SESSION)) as { id: number }[]
+      expect(out.map((a) => a.id)).toEqual(friendIdsOf(mostlyViewer))
+      expect(s.of('FriendsActivity')).toHaveLength(2)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0][0])).toMatch(/activity: page 2 failed/)
+    })
+
+    it('a refused token on page 2 rejects the read and ends the session', async () => {
+      serve((call) =>
+        call.variables.page === 1
+          ? page(mostlyViewer, true)
+          : { status: 400, body: anilistFixture('invalid-token-400') }
+      )
+      const t = await createTestAniList()
+      const err = await t.provider.getFriendsActivity(SESSION).catch((e) => e)
+      expect(err).toBeInstanceOf(AniListApiError)
+      expect(classifyAnilistError(err)).toBe('auth')
+      expect(t.onSessionExpired).toHaveBeenCalledTimes(1)
+    })
+  })
+
   // #712's real-account check: `isFollowing: true` still answers the viewer's
   // own list activity, which the Friends feed badged as a friend's.
   it('the viewer’s own activity and own rate are never a friend’s, even with no follows', async () => {

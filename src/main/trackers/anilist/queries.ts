@@ -184,6 +184,7 @@ export const FOLLOWING = `query Following($userId: Int!, $page: Int) {
  */
 export const FRIENDS_ACTIVITY = `query FriendsActivity($page: Int, $userId: Int) {
   Page(page: $page, perPage: ${PAGE_SIZE}) {
+    pageInfo { hasNextPage }
     activities(isFollowing: true, type_in: [ANIME_LIST], userId_not: $userId, sort: ID_DESC) {
       ... on ListActivity {
         id

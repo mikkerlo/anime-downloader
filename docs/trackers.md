@@ -1521,15 +1521,23 @@ a title not on AniList throws; a mark-watched for one is null.
     `Page.mediaList(mediaId, isFollowing: true)` with the AniList id from the
     id map, `score(format: POINT_100)`; a title the map knows isn't on AniList
     is `[]` with no request. No adult filter: the user is on that title.
-  - **`getFriendsActivity(session)`**: **one page of 50** of
-    `Page.activities(isFollowing: true, type_in: [ANIME_LIST], userId_not:
-    $userId)` with the session's user id, adult media dropped unless
-    `displayAdultContent`. `userId_not` is an open Verify (below). Each page logs its row count and how
-    many of those rows were the viewer's (`[anilist] activity: page n, …`).
+  - **`getFriendsActivity(session)`**: **up to 50 rows, from at most
+    `MAX_ACTIVITY_PAGES` (2) pages** of `Page.activities(isFollowing: true,
+    type_in: [ANIME_LIST], userId_not: $userId)` with the session's user id,
+    adult media dropped unless `displayAdultContent`. `userId_not` is an open
+    Verify (below). Page 2 is read only when more than `PAGE_SIZE / 2` (25) of
+    page 1's rows were the viewer's and `hasNextPage` is true; rows are
+    de-duplicated by `id` (a new activity between the two requests shifts the
+    offset) and cut to 50. A failed page 2 is logged and page 1's rows are
+    returned, except an `auth`-class refusal, which rejects the read as page 1's
+    would. Each page logs its row count and how many of those rows were the
+    viewer's (`[anilist] activity: page n, …`).
   - `isFollowing: true` also answers the viewer's own rows (seen on a real
     account with no follows), so both reads drop rows whose `user.id` is the
-    session's. `Page.following`'s `userId` is `Int!`, and a document that binds
-    it to a nullable `$userId` is a 400 before it runs.
+    session's. On the activity page those rows take page slots, which is what
+    `userId_not` and the second page pay back. `Page.following`'s `userId` is
+    `Int!`, and a document that binds it to a nullable `$userId` is a 400 before
+    it runs.
 
 ### The calendar (#709)
 
@@ -1619,7 +1627,8 @@ conservative default named in each:
   rows on the page), ignore it (the viewer's rows still come back), or reject
   it with a validation 400, which would fail the whole AniList feed. The
   `[anilist] activity: page n, …` log line tells the three apart. Default:
-  `FRIENDS_ACTIVITY` passes it, and the client-side viewer filter stays. If the
+  `FRIENDS_ACTIVITY` passes it; the client-side viewer filter and the second
+  page stand on their own, so "ignored" costs nothing more. If the
   check finds it ignored or rejected, the argument is dropped.
 
 ### Verify tasks settled
@@ -1663,7 +1672,8 @@ built once in `index.ts` and passed to both routers as `AppDeps.trackerFriends`.
   followed user against the 30/min budget.
 - **Activity** is normalized to `TrackerFriendActivityEntry` and merged newest
   first by time alone. Each source keeps its own cap (Shikimori's
-  `FRIENDS_ACTIVITY_TOTAL_LIMIT` 50, AniList's one page of 50), so the feed is
+  `FRIENDS_ACTIVITY_TOTAL_LIMIT` 50, AniList's 50 rows, from one page or, when
+  the viewer's own rows filled most of it, two), so the feed is
   the union. An AniList item's `createdAt` (unix seconds) becomes ISO; its
   `description` is built by the app from the activity's `status` and
   `progress` (a string, kept verbatim when it is a number or a range like
@@ -1691,9 +1701,10 @@ built once in `index.ts` and passed to both routers as `AppDeps.trackerFriends`.
   and switch reset clears `anilistFriends` (`USER_SCOPED_STATE`) and deletes
   the whole snapshot file, calendar included; `anilistIdMap` survives.
 - **AniList paging and budget.** `Page.following` 4 × 50, `Page.activities`
-  and `Page.mediaList` one page of 50 each, every one at `interactive` (§
-  AniList → Capabilities): the page costs one to four `Page.following`
-  requests and one `Page.activities` request, and the detail block one
+  up to 2 × 50 cut to 50, and `Page.mediaList` one page of 50, every one at
+  `interactive` (§ AniList → Capabilities): the page costs one to four
+  `Page.following` requests and one or two `Page.activities` requests (the
+  second only when page 1 was mostly the viewer's), and the detail block one
   `Page.mediaList` request.
 
 ## Statuses and scores

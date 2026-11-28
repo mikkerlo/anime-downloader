@@ -154,6 +154,8 @@ export function storedAnilistScoreFormat(store: { get(key: string): unknown }): 
 }
 /** `Page.following` pages read at most (#712): 200 followed users, the rest logged as truncated. */
 export const MAX_FOLLOWING_PAGES = 4
+/** `Page.activities` pages read at most (#756): a second only when the viewer's rows took most of the first. */
+export const MAX_ACTIVITY_PAGES = 2
 
 const CAPABILITIES: TrackerCapabilities = {
   getAiringInfo: true,
@@ -379,7 +381,10 @@ export interface AniListProvider extends TrackerSyncProvider<
   getFriends(session: AniListSession): Promise<AniListFriend[]>
   /** One page of 50 of `Page.mediaList(mediaId, isFollowing)`; `[]` for an unmapped title. */
   getFriendsRates(session: AniListSession, malId: number): Promise<unknown[]>
-  /** One page of 50 `ANIME_LIST` activities, adult media dropped unless `displayAdultContent`. */
+  /**
+   * Up to 50 `ANIME_LIST` activities, from at most `MAX_ACTIVITY_PAGES` pages
+   * (#756), adult media dropped unless `displayAdultContent`.
+   */
   getFriendsActivity(session: AniListSession): Promise<unknown[]>
   /** The list titles' details, in batches of 50 at `prefetch`. Never beyond the list (ToU). */
   prefetchDetails(): Promise<void>
@@ -1073,32 +1078,57 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
   }
 
   // `isFollowing: true` also answers the viewer's own rows (#712's real-account
-  // check), so both friends reads drop the session's user.
+  // check), so both friends reads drop the session's user. On the activity
+  // page the viewer's rows take page slots: an active viewer can fill most of
+  // the 50, leaving a handful of friend rows while older ones sit on page 2.
+  // `userId_not` asks AniList to leave them out, and a second page tops the
+  // feed up when more than half of page 1 was still the viewer's (#756).
   const notViewer = (session: AniListSession, row: { user?: { id?: unknown } | null }): boolean =>
     row.user?.id !== session.userId
 
   async function getFriendsActivity(session: AniListSession): Promise<unknown[]> {
-    const data = await client.request<{
-      Page: {
-        activities:
-          | ({
-              user?: { id?: number | null } | null
-              media?: { isAdult?: boolean | null } | null
-            } | null)[]
-          | null
-      }
-    }>(
-      Q.FRIENDS_ACTIVITY,
-      { page: 1, userId: session.userId },
-      { priority: 'interactive', token: session.token }
-    )
-    const rows = data?.Page?.activities ?? []
-    const viewerRows = rows.filter((a) => a && !notViewer(session, a)).length
-    log.log(`[anilist] activity: page 1, ${rows.length} rows, ${viewerRows} the viewer's`)
+    type Activity = {
+      id?: number | null
+      user?: { id?: number | null } | null
+      media?: { isAdult?: boolean | null } | null
+    }
     const adult = showAdult()
-    return rows.filter(
-      (a) => a && a.media && notViewer(session, a) && (adult || !a.media.isAdult)
-    ) as unknown[]
+    const out: Activity[] = []
+    const seen = new Set<number>()
+    for (let page = 1; page <= MAX_ACTIVITY_PAGES; page++) {
+      let data: {
+        Page: {
+          pageInfo?: { hasNextPage?: boolean | null } | null
+          activities: (Activity | null)[] | null
+        }
+      }
+      try {
+        data = await client.request(
+          Q.FRIENDS_ACTIVITY,
+          { page, userId: session.userId },
+          { priority: 'interactive', token: session.token }
+        )
+      } catch (err) {
+        // A feed missing its top-up is only shorter, so page 1 stands. A
+        // refused token still fails the read, as it would on page 1.
+        if (page === 1 || classifyAnilistError(err) === 'auth') throw err
+        log.warn(`[anilist] activity: page ${page} failed, keeping the rows before it:`, err)
+        break
+      }
+      const rows = data?.Page?.activities ?? []
+      const viewerRows = rows.filter((a) => a && !notViewer(session, a)).length
+      log.log(`[anilist] activity: page ${page}, ${rows.length} rows, ${viewerRows} the viewer's`)
+      for (const a of rows) {
+        if (!a || !a.media || !notViewer(session, a) || (!adult && a.media.isAdult)) continue
+        if (typeof a.id === 'number') {
+          if (seen.has(a.id)) continue
+          seen.add(a.id)
+        }
+        out.push(a)
+      }
+      if (viewerRows <= Q.PAGE_SIZE / 2 || !data?.Page?.pageInfo?.hasNextPage) break
+    }
+    return out.slice(0, Q.PAGE_SIZE) as unknown[]
   }
 
   return {

@@ -40,12 +40,7 @@ import { parseEpisodeFromFilename } from './lib/filename'
 import { createEpisodeCompletionHandlers, isMergeExpected } from './lib/episode-completion'
 import { createFfmpegStatus } from './lib/ffmpeg-status'
 import { installShikimoriReferer } from './lib/shikimori-images'
-import {
-  applyApiBaseOverrides,
-  rewriteLegacySmotretUrl,
-  shikimoriOrigin,
-  smotretApiBase
-} from './lib/api-bases'
+import { applyApiBaseOverrides, probeUrlsFor, rewriteLegacySmotretUrl } from './lib/api-bases'
 import { setNetworkObserver, setOfflineCheck } from './lib/net'
 import { installOfflineRequestGate } from './lib/offline-request-gate'
 import { createOfflineService } from './services/offline'
@@ -85,7 +80,7 @@ import { createTrackerChoices } from './services/trackers/choices'
 import { createTrackerReconcile } from './services/trackers/reconcile'
 import { createShikimoriEventBridge } from './trackers/events'
 import { createTrackerLifecycle } from './trackers/lifecycle'
-import { connectedAccounts } from './trackers/primary'
+import { connectedAccounts, resolvePrimary } from './trackers/primary'
 import { createTrackerAuthSessions } from './trackers/auth-session'
 import { createShikimoriProvider } from './trackers/shikimori.provider'
 import { createAiringDep, createTickIfAiringSource } from './trackers/feature-source'
@@ -376,11 +371,12 @@ const coldStorageService = createColdStorageService({
 
 // Offline mode (#567). `net.ts` asks the service before every request and
 // reports every outcome to it; the edges reach the rest of the app through the
-// kick-off, which `bootstrap()` builds once the download manager exists.
+// kick-off, which `bootstrap()` builds once the download manager exists. The
+// probe tries smotret and the primary tracker's origin, read at probe time (#717).
 let offlineKickoff: OfflineKickoff | null = null
 const offlineService = createOfflineService({
   store,
-  probeUrls: () => [smotretApiBase(), shikimoriOrigin()],
+  probeUrls: () => probeUrlsFor(resolvePrimary(store)),
   onOnline: () => offlineKickoff?.onOnline(),
   onOffline: () => offlineKickoff?.onOffline()
 })

@@ -15,6 +15,7 @@ import {
   ANILIST_5,
   ANIME,
   MAL,
+  MAL_5,
   T0,
   cacheEntry,
   driveDoc,
@@ -24,9 +25,11 @@ import {
   server,
   trackerActor,
   vals,
-  writeDrive
+  writeDrive,
+  type Pc
 } from '../helpers/sync-runner'
-import { ANILIST_MEDIA_IDS } from '../helpers/fake-tracker'
+import { ANILIST_MEDIA_IDS, type FakeTracker } from '../helpers/fake-tracker'
+import { ANILIST_KEYS, MYANIMELIST_KEYS } from '../../src/main/trackers/keys'
 import { ALICE, createAniListWorld } from '../helpers/anilist-server'
 import { createFakeSafeStorage } from '../helpers/fake-safe-storage'
 import { doc, rate, watch } from '../helpers/sync-merge'
@@ -370,105 +373,132 @@ describe('a Shikimori merge result mirrored to the real AniList provider, codec 
   })
 })
 
-describe('an AniList-owned library across an owner PC and a claim PC (#715)', () => {
-  const KEY = `${ID}:1`
-  const alRow = (episodes: number, at: number) => ({
-    malId: MAL,
-    remoteId: ANILIST_MEDIA_IDS[MAL] * 10,
-    values: vals({ episodes }),
-    updatedAt: at,
-    smotretAnime: { id: ANIME }
-  })
-  const readRecords = (userData: string, file: string): SyncConflictRecord[] | null => {
-    const p = path.join(userData, 'sync-state', file)
-    return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')).records : null
+// The owner tracker's two-PC story per non-Shikimori tracker (#715): AniList,
+// and MyAnimeList's row on the fake's MAL personality (#717, after #702).
+const OWNER_CASES = [
+  {
+    id: 'anilist' as const,
+    label: 'AniList',
+    owner: ANILIST_5,
+    keys: ANILIST_KEYS,
+    remote: ANILIST_MEDIA_IDS[MAL] * 10,
+    on: (signedIn: boolean) => ({ anilist: signedIn ? {} : { user: null } }),
+    tracker: (pc: Pc) => pc.anilist!
+  },
+  {
+    id: 'mal' as const,
+    label: 'MyAnimeList',
+    owner: MAL_5,
+    keys: MYANIMELIST_KEYS,
+    remote: MAL,
+    on: (signedIn: boolean) => ({ mal: signedIn ? {} : { user: null } }),
+    tracker: (pc: Pc) => pc.mal!
   }
+]
 
-  async function exportAndClaim() {
-    const { root, libraryId } = await makeLibrary({ tracker: ANILIST_5 })
-    const a = makePc({
-      user: null,
-      installId: 'pc-a',
-      anilist: {},
-      store: { watchProgress: rows([1, 2, 3], T0), anilistUserRates: [alRow(3, T0)] }
+describe.each(OWNER_CASES)(
+  'an $label-owned library across an owner PC and a claim PC (#715)',
+  (tc) => {
+    const KEY = `${ID}:1`
+    const alRow = (episodes: number, at: number) => ({
+      malId: MAL,
+      remoteId: tc.remote,
+      values: vals({ episodes }),
+      updatedAt: at,
+      smotretAnime: { id: ANIME }
     })
-    a.anilist!.fake.set(MAL, { episodes: 3 }, { at: T0 })
-    await a.attach(root)
-    const first = await a.runner.runAll('attach')
-    expect(first.libraries[0]).toMatchObject({
-      drive: 'ok',
-      shikimori: 'skipped',
-      tracker: { id: 'anilist', status: 'ok' }
+    const readRecords = (userData: string, file: string): SyncConflictRecord[] | null => {
+      const p = path.join(userData, 'sync-state', file)
+      return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')).records : null
+    }
+    const fakeOf = (pc: Pc) => tc.tracker(pc).fake as unknown as FakeTracker<'anilist'>
+
+    async function exportAndClaim() {
+      const { root, libraryId } = await makeLibrary({ tracker: tc.owner })
+      const a = makePc({
+        user: null,
+        installId: 'pc-a',
+        ...tc.on(true),
+        store: { watchProgress: rows([1, 2, 3], T0), [tc.keys.userRates]: [alRow(3, T0)] }
+      })
+      fakeOf(a).set(MAL, { episodes: 3 }, { at: T0 })
+      await a.attach(root)
+      const first = await a.runner.runAll('attach')
+      expect(first.libraries[0]).toMatchObject({
+        drive: 'ok',
+        shikimori: 'skipped',
+        tracker: { id: tc.id, status: 'ok' }
+      })
+      a.store.set('attachedLibraries', {})
+      // A no-account PC, with the tracker's instance there as in `index.ts`, signed out.
+      const b = makePc({ user: null, installId: 'pc-b', ...tc.on(false) })
+      await b.attach(root, { claim: true })
+      expect(b.attached.get(libraryId)?.role).toBe('claim')
+      await b.runner.runAll('attach')
+      return { root, libraryId, a, b }
+    }
+
+    it(`the claim PC’s watches reach the drive, and the owner PC raises ${tc.label}, never Shikimori`, async () => {
+      const { root, a, b } = await exportAndClaim()
+      b.store.set('watchProgress', {
+        ...(b.store.get('watchProgress') as object),
+        ...rows([4, 5, 6], T0 + 5000)
+      })
+      const rb = await b.runner.runAll('manual')
+      expect(rb.libraries[0]).toMatchObject({
+        drive: 'ok',
+        tracker: { id: tc.id, status: 'skipped', reason: 'claim' }
+      })
+      expect(Object.keys((await driveDoc(root))!.titles![ID].watch!).sort()).toEqual([
+        '1',
+        '2',
+        '3',
+        '4',
+        '5',
+        '6'
+      ])
+      expect(b.store.get('shikimoriUpdateQueue')).toEqual([])
+
+      await a.attach(root)
+      const drain = vi.spyOn(tc.tracker(a).sync, 'syncQueue').mockResolvedValue(undefined)
+      await a.runner.runAll('plug')
+      const q = a.store.get(tc.keys.updateQueue) as {
+        after: { episodes: number }
+        fields: string[]
+      }[]
+      expect(q).toHaveLength(1)
+      expect(q[0]).toMatchObject({ after: { episodes: 6 }, fields: ['episodes'] })
+      expect(a.store.get('shikimoriUpdateQueue')).toEqual([])
+      drain.mockRestore()
+      await tc.tracker(a).sync.drainNow()
+      await a.runner.quiesce()
+      expect(fakeOf(a).rows.get(MAL)!.values.episodes).toBe(6)
     })
-    a.store.set('attachedLibraries', {})
-    // A no-account PC, with AniList's instance there as in `index.ts`, signed out.
-    const b = makePc({ user: null, installId: 'pc-b', anilist: { user: null } })
-    await b.attach(root, { claim: true })
-    expect(b.attached.get(libraryId)?.role).toBe('claim')
-    await b.runner.runAll('attach')
-    return { root, libraryId, a, b }
+
+    it(`a watch conflict on the claim PC lands in conflicts-${tc.id}.json; conflicts.json stays absent`, async () => {
+      const { root, b } = await exportAndClaim()
+      // The owner's other PC re-watches episode 1 on the drive.
+      const now = (await driveDoc(root))! as SyncDoc
+      now.titles[ID].watch!['1'].watched = { value: true, at: T0 + 5000, origin: 'pc-a2' }
+      await writeDrive(root, now, trackerActor(tc.owner, 'pc-a2'))
+      // B unwatches episode 1 after its base.
+      const wp = b.store.get('watchProgress') as Record<string, ReturnType<typeof progressRow>>
+      b.store.set('watchProgress', {
+        ...wp,
+        [KEY]: {
+          ...wp[KEY],
+          watched: false,
+          watchedAt: undefined,
+          updatedAt: T0 + 6000,
+          sync: { position: wp[KEY].sync.position, watched: { at: T0 + 6000, origin: 'pc-b' } }
+        }
+      })
+      await b.runner.runAll('manual')
+      const records = readRecords(b.userData, `conflicts-${tc.id}.json`)
+      expect(records).toEqual([
+        expect.objectContaining({ ownerScope: tc.owner.userId, fieldPath: 'watch.1.watched' })
+      ])
+      expect(readRecords(b.userData, 'conflicts.json')).toBeNull()
+    })
   }
-
-  it('the claim PC’s watches reach the drive, and the owner PC raises AniList, never Shikimori', async () => {
-    const { root, a, b } = await exportAndClaim()
-    b.store.set('watchProgress', {
-      ...(b.store.get('watchProgress') as object),
-      ...rows([4, 5, 6], T0 + 5000)
-    })
-    const rb = await b.runner.runAll('manual')
-    expect(rb.libraries[0]).toMatchObject({
-      drive: 'ok',
-      tracker: { id: 'anilist', status: 'skipped', reason: 'claim' }
-    })
-    expect(Object.keys((await driveDoc(root))!.titles![ID].watch!).sort()).toEqual([
-      '1',
-      '2',
-      '3',
-      '4',
-      '5',
-      '6'
-    ])
-    expect(b.store.get('shikimoriUpdateQueue')).toEqual([])
-
-    await a.attach(root)
-    const drain = vi.spyOn(a.anilist!.sync, 'syncQueue').mockResolvedValue(undefined)
-    await a.runner.runAll('plug')
-    const q = a.store.get('anilistUpdateQueue') as {
-      after: { episodes: number }
-      fields: string[]
-    }[]
-    expect(q).toHaveLength(1)
-    expect(q[0]).toMatchObject({ after: { episodes: 6 }, fields: ['episodes'] })
-    expect(a.store.get('shikimoriUpdateQueue')).toEqual([])
-    drain.mockRestore()
-    await a.anilist!.sync.drainNow()
-    await a.runner.quiesce()
-    expect(a.anilist!.fake.rows.get(MAL)!.values.episodes).toBe(6)
-  })
-
-  it('a watch conflict on the claim PC lands in conflicts-anilist.json; conflicts.json stays absent', async () => {
-    const { root, b } = await exportAndClaim()
-    // The owner's other PC re-watches episode 1 on the drive.
-    const now = (await driveDoc(root))! as SyncDoc
-    now.titles[ID].watch!['1'].watched = { value: true, at: T0 + 5000, origin: 'pc-a2' }
-    await writeDrive(root, now, trackerActor(ANILIST_5, 'pc-a2'))
-    // B unwatches episode 1 after its base.
-    const wp = b.store.get('watchProgress') as Record<string, ReturnType<typeof progressRow>>
-    b.store.set('watchProgress', {
-      ...wp,
-      [KEY]: {
-        ...wp[KEY],
-        watched: false,
-        watchedAt: undefined,
-        updatedAt: T0 + 6000,
-        sync: { position: wp[KEY].sync.position, watched: { at: T0 + 6000, origin: 'pc-b' } }
-      }
-    })
-    await b.runner.runAll('manual')
-    const records = readRecords(b.userData, 'conflicts-anilist.json')
-    expect(records).toEqual([
-      expect.objectContaining({ ownerScope: ANILIST_5.userId, fieldPath: 'watch.1.watched' })
-    ])
-    expect(readRecords(b.userData, 'conflicts.json')).toBeNull()
-  })
-})
+)

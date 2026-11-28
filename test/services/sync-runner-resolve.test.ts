@@ -12,13 +12,15 @@ vi.mock('../../src/main/shikimori', async (orig) => ({
 
 import { cleanup } from '../helpers/shared-library'
 import { doc, rate, watch } from '../helpers/sync-merge'
-import { ANILIST_MEDIA_IDS } from '../helpers/fake-tracker'
-import { ANILIST_KEYS } from '../../src/main/trackers/keys'
+import { ANILIST_MEDIA_IDS, type FakeTracker } from '../helpers/fake-tracker'
+import { ANILIST_KEYS, MYANIMELIST_KEYS } from '../../src/main/trackers/keys'
 import {
   ANILIST_5,
   ANILIST_USER,
   ANIME,
   MAL,
+  MAL_5,
+  MAL_USER,
   OWNER,
   T0,
   cacheEntry,
@@ -930,16 +932,43 @@ describe('the resolution emits through the Shikimori bridge (#694, #717)', () =>
 
 // --- resolve per owner tracker (#715) ----------------------------------------------------------
 
-/** One non-Shikimori owner tracker: AniList here; #717 (T14) adds MyAnimeList's row. */
-const RESOLVE_CASES = [
+/**
+ * One non-Shikimori owner tracker: AniList, and MyAnimeList's row (#717): the
+ * same resolutions into `myanimelistUpdateQueue`, `conflicts-mal.json` and the
+ * `mal-<id>` base, on the fake's MAL personality.
+ */
+interface ResolveCase {
+  id: 'anilist' | 'mal'
+  label: string
+  user: { id: number; nickname: string }
+  owner: { provider: string; userId: string }
+  keys: typeof ANILIST_KEYS | typeof MYANIMELIST_KEYS
+  /** The tracker's own id for a MAL id: AniList's list entry, MAL's MAL id itself. */
+  remote(malId: number): number
+  pc(opts?: Parameters<typeof makePc>[0]): Pc
+  tracker(pc: Pc): NonNullable<Pc['anilist'] | Pc['mal']>
+}
+
+const RESOLVE_CASES: ResolveCase[] = [
   {
-    id: 'anilist' as const,
+    id: 'anilist',
     label: 'AniList',
     user: ANILIST_USER,
     owner: ANILIST_5,
     keys: ANILIST_KEYS,
-    pc: (opts: Parameters<typeof makePc>[0] = {}) =>
-      makePc({ ...opts, anilist: { user: ANILIST_USER } })
+    remote: (malId) => ANILIST_MEDIA_IDS[malId] * 10,
+    pc: (opts = {}) => makePc({ ...opts, anilist: { user: ANILIST_USER } }),
+    tracker: (pc) => pc.anilist!
+  },
+  {
+    id: 'mal',
+    label: 'MyAnimeList',
+    user: MAL_USER,
+    owner: MAL_5,
+    keys: MYANIMELIST_KEYS,
+    remote: (malId) => malId,
+    pc: (opts = {}) => makePc({ ...opts, mal: { user: MAL_USER } }),
+    tracker: (pc) => pc.mal!
   }
 ]
 
@@ -970,7 +999,7 @@ describe.each(RESOLVE_CASES)('resolve on an $label-owned library (#715)', (tc) =
         [tc.keys.userRates]: [
           {
             malId: MAL,
-            remoteId: ANILIST_MEDIA_IDS[MAL] * 10,
+            remoteId: tc.remote(MAL),
             values: vals({ score: 7, episodes: 3 }),
             updatedAt: T0,
             smotretAnime: { id: ANIME }
@@ -978,7 +1007,11 @@ describe.each(RESOLVE_CASES)('resolve on an $label-owned library (#715)', (tc) =
         ]
       }
     })
-    pc.anilist!.fake.set(MAL, { score: 9, episodes: 3 }, { at: T0 })
+    ;(tc.tracker(pc).fake as unknown as FakeTracker<'anilist'>).set(
+      MAL,
+      { score: 9, episodes: 3 },
+      { at: T0 }
+    )
     await pc.attach(lib.root)
     await seedBase(pc, lib.libraryId, lib.root, titleDoc({ rate: r({ score: 7 }) }))
     await pc.bases.write(party, {
@@ -1008,7 +1041,7 @@ describe.each(RESOLVE_CASES)('resolve on an $label-owned library (#715)', (tc) =
 
   it('Keep mine queues exactly one resolvedFields entry to its queue, and kicks its drain, not Shikimori’s', async () => {
     const { pc, rec } = await trackerSideConflict()
-    const sync = pc.anilist!.sync
+    const sync = tc.tracker(pc).sync
     const kicked = vi.spyOn(sync, 'syncQueue').mockResolvedValue(undefined)
     const shiki = vi.spyOn(pc.sync, 'syncShikimoriQueue').mockResolvedValue(undefined)
     const shikiTimer = vi.spyOn(pc.sync, 'startSyncTimer')

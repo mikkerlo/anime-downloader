@@ -1592,11 +1592,13 @@ it; `test/shared-library-e2e-workflow.test.ts` pins that, the npm script's
   `e2e/helpers/profile.ts` (`makeProfile`, `launchApp`, `assertUserData`,
   `assertNoDownloads`), muted, unthrottled and unfocused under `xvfb-run -a`,
   and is closed by its recorded pid (`helpers/duo.ts`).
-- **No network.** Shikimori and smotret are one local stub
-  (`helpers/stub-servers.ts`) behind `ANIME_DL_SHIKIMORI_ORIGIN` and
-  `ANIME_DL_SMOTRET_API_BASE`; both profiles set `prefetchNextEpisode: 'off'`.
-  The stub keeps one rate row per MAL id, so the spec asserts Shikimori's
-  final rate rather than the sequence of requests.
+- **No network.** Shikimori and smotret are local stubs behind
+  `ANIME_DL_SHIKIMORI_ORIGIN` and `ANIME_DL_SMOTRET_API_BASE`, started by
+  `helpers/stub-servers.ts` over the shared ones in `e2e/helpers/stubs/`
+  ([below](#stub-servers-and-the-two-tracker-spec)); both profiles set
+  `prefetchNextEpisode: 'off'`. The Shikimori stub keeps one rate row per MAL
+  id, so the spec asserts Shikimori's final rate rather than the sequence of
+  requests.
 - **The drive** is a temp folder renamed in and out of A's mount parent
   (`ANIME_DL_MOUNT_PARENTS`), and a window-focus event asks the poller for a
   tick.
@@ -1617,6 +1619,57 @@ CI runs it in `.github/workflows/shared-library-e2e.yml` (Linux only; the
 per-OS checks are #587's manual matrix), after `scripts/ci-install-ffmpeg.sh`
 and `scripts/ci-electron-libs.sh`: the profile helper links ffmpeg from
 `PATH`, and the spec builds its clips with it.
+
+## Stub servers and the two-tracker spec
+
+`e2e/helpers/stubs/` holds the local stand-ins both Playwright suites use
+(#717), one `http.Server` each, on its own port:
+
+- **`server.ts`** is the listener. `stop()` calls `closeAllConnections()`
+  before it awaits `close()`, so a keep-alive socket the app holds can't keep
+  a "stopped" stub answering, and the close never waits for the client's idle
+  timeout. `restart()` listens again on the same port, retrying while the old
+  listener's port is still held, so the app's configured origin stays valid.
+- **`shikimori.ts`** keeps one rate row per MAL id: `whoami`, the profile,
+  the rates list and `user_rates` GET / POST / PATCH, with a request log
+  (`calls`). Every other path is a 404.
+- **`smotret.ts`** answers 404 everywhere. It is the offline probe's smotret
+  host: any HTTP answer is "up", so with a tracker's stub stopped the app
+  stays online.
+- **`anilist.ts`** is one GraphQL `POST` endpoint, answering by operation name
+  (`Viewer`, `MediaListCollection`, `MediaList`, `SaveMediaListEntry`,
+  `DeleteMediaListEntry`, and `IdMap` / `Airing` / `Details` for
+  `Page { media(idMal_in) }`) in the shapes of `test/fixtures/anilist/`. It
+  keeps one entry per media id, stores a score at the user's `scoreFormat`
+  step, logs each request with its variables (`calls`, `mutations()`), sends
+  `X-RateLimit-Limit` / `X-RateLimit-Remaining`, and refuses another token.
+
+`e2e-shared-library/helpers/stub-servers.ts`' `startStubs` is a thin wrapper
+over the Shikimori and smotret stubs with its 6.x shape: `calls` is the
+Shikimori log alone, plus `rate(malId)` and `close()`.
+
+`e2e/two-trackers.spec.ts` runs in the blocking `npm run test:e2e` (one
+instance; about 1.6 minutes). Shikimori is the primary, with a list and two
+downloaded episodes of a 12-episode title at `watching` 2; AniList is
+connected from its Settings card with the stub token, on `POINT_5`. Each step
+asserts the stub logs, both queue lengths and the sidebar popover:
+
+1. The `Viewer` check passes and Shikimori stays primary.
+2. The review shows the seeded differences only (a POINT_5 step is not one),
+   and its winners land in each stub through the queues. Once both queues are
+   0, both logs are snapshotted; every count below is from that snapshot.
+3. Marking episode 3 (played past the watched rule, the clock sped up 6×)
+   PATCHes Shikimori and sends AniList exactly one `SaveMediaListEntry` with
+   `progress` and no `scoreRaw` or `status`.
+4. With the Shikimori stub stopped, marking episode 4 grows Shikimori's queue
+   to 1 and its log not at all, AniList gets its write, the popover shows
+   Shikimori "1 pending" and AniList "Synced", and the Offline pill never
+   appears (a `MutationObserver` records it, not a sample).
+5. After `restart()` and a trigger, Shikimori's queue drains with its PATCH,
+   and AniList's log doesn't grow.
+
+Pointing smotret at the Shikimori stub's port instead turns step 4 red: the
+probe loses both hosts, the app goes offline and AniList's write never arrives.
 
 ## Scenario matrix (offline)
 

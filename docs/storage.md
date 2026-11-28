@@ -89,7 +89,7 @@ Attached roots themselves are never storage roots: see [Shared Library](./shared
 
 ### Shikimori display snapshots: `userData/shikimori-snapshots.json` (#570)
 
-The calendar and friends-activity snapshots (see [Shikimori](./shikimori.md#offline-snapshots-568)) persist to `{ version: 1, userId, calendar?: { data, fetchedAt }, friendsActivity?: { data, fetchedAt } }`, written tmp + rename on every stored set. Not a store key, for the same `config.json` re-serialization reason as the merge bases. At startup the shikimori-sync service keeps the file only when `userId` is the stored `shikimoriUser.id` and deletes it otherwise; `clearOfflineSnapshots()` (logout, account switch) deletes it. Since #709 the writer is the shared helper `src/main/trackers/display-snapshots.ts`; the file's path, shape and bytes are unchanged.
+The calendar and friends-activity snapshots (see [Trackers](./trackers.md#offline-snapshots-568)) persist to `{ version: 1, userId, calendar?: { data, fetchedAt }, friendsActivity?: { data, fetchedAt } }`, written tmp + rename on every stored set. Not a store key, for the same `config.json` re-serialization reason as the merge bases. At startup the shikimori-sync service keeps the file only when `userId` is the stored `shikimoriUser.id` and deletes it otherwise; `clearOfflineSnapshots()` (logout, account switch) deletes it. Since #709 the writer is the shared helper `src/main/trackers/display-snapshots.ts`; the file's path, shape and bytes are unchanged.
 
 ### Per-provider display snapshots: `userData/<provider>-snapshots.json` (#709)
 

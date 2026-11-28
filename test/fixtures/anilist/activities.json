@@ -1,6 +1,7 @@
 {
   "data": {
     "Page": {
+      "pageInfo": { "hasNextPage": false },
       "activities": [
         {
           "id": 7001,

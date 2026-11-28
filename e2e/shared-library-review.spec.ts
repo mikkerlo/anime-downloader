@@ -31,10 +31,15 @@ const LIB = '3b0e7a52-5c1f-4d8e-9a6b-2f4c8d1e7a90'
 const T = Date.UTC(2026, 9, 1)
 const iso = (t: number): string => new Date(t).toISOString()
 
-test('a held Shikimori-side score conflict: Review from the toast, Keep mine queues resolvedFields [score], the badge clears', async () => {
+/**
+ * The owned library, this PC's state and the stub server, as both tests take
+ * them: the bases, the library's pending 8 (so Forget warns) and the
+ * `attachedLibraries` record. `seed` is laid over the profile's config.
+ */
+async function ownedLibrary(seed: Record<string, unknown> = {}) {
   const row = { id: MAL * 10, episodes: 3, status: 'watching', score: 9, rewatches: 0 }
   const calls: string[] = []
-  let holdDrain = false
+  const drain = { hold: false }
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
     req.resume()
@@ -55,7 +60,7 @@ test('a held Shikimori-side score conflict: Review from the toast, Keep mine que
         ])
       }
       if (url.pathname === '/api/v2/user_rates' && req.method === 'GET') {
-        if (holdDrain) return json(503, { message: 'held by the spec' })
+        if (drain.hold) return json(503, { message: 'held by the spec' })
         return json(200, [{ ...row, target_id: MAL, target_type: 'Anime' }])
       }
       if (url.pathname === '/api/users/whoami') return json(200, OWNER)
@@ -107,7 +112,8 @@ test('a held Shikimori-side score conflict: Review from the toast, Keep mine que
           smotretAnime
         }
       ],
-      malIdMap: { [MAL]: { id: ANIME, title: 'Frieren' } }
+      malIdMap: { [MAL]: { id: ANIME, title: 'Frieren' } },
+      ...seed
     }
   })
   const mounts = path.join(profile.root, 'mounts')
@@ -198,16 +204,20 @@ test('a held Shikimori-side score conflict: Review from the toast, Keep mine que
   const queue = (): Record<string, unknown>[] =>
     JSON.parse(fs.readFileSync(path.join(profile.userData, 'config.json'), 'utf8'))
       .shikimoriUpdateQueue ?? []
+  const env = {
+    ANIME_DL_SHIKIMORI_ORIGIN: `http://127.0.0.1:${port}`,
+    ANIME_DL_SMOTRET_API_BASE: `http://127.0.0.1:${port}/smotret`,
+    ANIME_DL_MOUNT_PARENTS: mounts
+  }
+  return { server, calls, drain, profile, queue, env }
+}
+
+test('a held Shikimori-side score conflict: Review from the toast, Keep mine queues resolvedFields [score], the badge clears', async () => {
+  const { server, calls, drain, profile, queue, env } = await ownedLibrary()
 
   let launched: LaunchedApp | undefined
   try {
-    launched = await launchApp(profile, {
-      env: {
-        ANIME_DL_SHIKIMORI_ORIGIN: `http://127.0.0.1:${port}`,
-        ANIME_DL_SMOTRET_API_BASE: `http://127.0.0.1:${port}/smotret`,
-        ANIME_DL_MOUNT_PARENTS: mounts
-      }
-    })
+    launched = await launchApp(profile, { env })
     const { app } = launched
     await assertUserData(app, profile)
     const page = await app.firstWindow()
@@ -231,7 +241,7 @@ test('a held Shikimori-side score conflict: Review from the toast, Keep mine que
     await expect(row.getByTestId('col-library')).toContainText('★ 8')
     await expect(row.getByTestId('col-local')).toContainText('★ 8')
 
-    holdDrain = true
+    drain.hold = true
     await row.locator('[data-choice="party:local"] input').check()
     await sheet.getByTestId('apply-picked').click()
     await expect(sheet.getByTestId('review-empty'))
@@ -246,6 +256,65 @@ test('a held Shikimori-side score conflict: Review from the toast, Keep mine que
     await page.getByRole('button', { name: 'Close' }).click()
     await expect(tab.getByTestId('conflict-badge')).toHaveCount(0)
     expect(calls.filter((c) => c.startsWith('PATCH'))).toEqual([])
+  } finally {
+    try {
+      if (launched) assertNoDownloads(launched)
+    } finally {
+      await launched?.app.close()
+      profile.cleanup()
+      server.close()
+    }
+  }
+})
+
+/**
+ * Forget clears the sidebar's "N pending" (#761). Offline, so no drain runs and
+ * nothing else re-broadcasts the queue or the sync status: one queued merge
+ * entry carrying only the library's score is the chip's "1 pending", Forget
+ * strips it whole, and the chip learns it from Forget's own broadcast.
+ */
+test('Forget strips the library’s queued entry and the sidebar chip drops its "1 pending"', async () => {
+  const before = { episodes: 3, status: 'watching', score: 7, rewatches: 0 }
+  const { server, profile, queue, env } = await ownedLibrary({
+    workOffline: true,
+    shikimoriUpdateQueue: [
+      {
+        malId: MAL,
+        rateId: MAL * 10,
+        before,
+        after: { ...before, score: 8 },
+        queuedAt: T + 200,
+        fields: ['score'],
+        origin: { kind: 'sync-merge', provenance: { score: { libraryId: LIB } } }
+      }
+    ]
+  })
+
+  let launched: LaunchedApp | undefined
+  try {
+    launched = await launchApp(profile, { env })
+    const { app } = launched
+    await assertUserData(app, profile)
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+
+    const chip = page.locator('.sidebar-foot .u-sync')
+    await expect(chip).toContainText('1 pending', { timeout: 20_000 })
+
+    await page.locator('.sidebar').getByRole('button', { name: 'Library', exact: true }).click()
+    await page.locator('.pill-tab', { hasText: 'Shared Libraries' }).click()
+    const section = page.getByTestId('shared-library-section')
+    await section.getByTestId('library-menu').click()
+    await page.getByTestId('menu-forget').click()
+    // The library's pending 8 makes main ask first; the second Forget drops it.
+    await page.getByTestId('forget-confirm').click()
+    await expect(page.getByTestId('forget-text')).toHaveClass(/sl-warn/)
+    await expect(chip).toContainText('1 pending')
+    await page.getByTestId('forget-confirm').click()
+    await expect(page.getByTestId('shared-library-section')).toHaveCount(0)
+
+    await expect(chip).not.toContainText('pending', { timeout: 10_000 })
+    expect(queue()).toEqual([])
   } finally {
     try {
       if (launched) assertNoDownloads(launched)

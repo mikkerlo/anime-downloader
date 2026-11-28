@@ -920,6 +920,23 @@ describe('MyAnimeList as the forYou source (#711)', () => {
     expect(r.store.get('myanimelistRecommendations')).toEqual(cachedFeed)
   })
 
+  it('a MAL outage on a forced Refresh after a good build keeps the built feed (review r4727685163)', async () => {
+    // The reviewer's repro: a good build, then `/anime/{id}` and
+    // `/anime/ranking` answer 503 (retries spent), then Refresh.
+    const r = await rig({ mal: [malRow(5114, 10), malRow(21, 8)] })
+    r.ml.seeds.set(5114, { recs: [11061] })
+    r.ml.seeds.set(21, { recs: [1575] })
+    const built = await r.get()
+    expect(r.malIds(built)).toEqual([11061, 1575])
+    const outage = () => ({ status: 503, json: { error: 'unavailable' } })
+    fakeMal!.on('GET', /\/v2\/anime\/\d+$/, outage)
+    fakeMal!.on('GET', api('/anime/ranking'), outage)
+    const res = await r.get({ force: true })
+    expect(res.entries).not.toEqual([])
+    expect(res.entries).toEqual(built.entries)
+    expect(r.store.get('myanimelistRecommendations')).toEqual(built.entries)
+  })
+
   it('a MAL logout resets it', async () => {
     const r = await rig({ mal: [malRow(5114, 10)] })
     r.ml.seeds.set(5114, { recs: [11061] })

@@ -151,7 +151,28 @@ function createMultiApi() {
     }),
     shikimoriGetAuthUrl: vi.fn(async () => 'https://shikimori.io/oauth/authorize?x=1'),
     trackerBeginAuth: vi.fn(async (): Promise<TrackerAuthResult> => ({ status: 'cancelled' })),
-    trackerCompleteAuth: vi.fn(async (): Promise<TrackerAuthResult> => ({ status: 'cancelled' }))
+    trackerCompleteAuth: vi.fn(
+      async (_id: TrackerId, _input?: string): Promise<TrackerAuthResult> => ({
+        status: 'cancelled'
+      })
+    ),
+    // The reconcile review (#708): an empty review against the resolved primary.
+    trackerReconcileStart: vi.fn(async (id: TrackerId) => reconcileState(id)),
+    trackerReconcileGet: vi.fn(async (id: TrackerId) => reconcileState(id)),
+    trackerReconcileApply: vi.fn(async (id: TrackerId) => reconcileState(id)),
+    trackerReconcileCancel: vi.fn(async () => undefined)
+  }
+
+  function reconcileState(id: TrackerId): TrackerReconcileState {
+    return {
+      trackerId: id,
+      primary: resolvedPrimary() ?? 'shikimori',
+      phase: 'ready',
+      readError: null,
+      canRemove: id !== 'shikimori',
+      rows: [],
+      targets: []
+    }
   }
 
   const proxy = new Proxy(api as unknown as Record<string, unknown>, {
@@ -542,14 +563,34 @@ describe('the mirror toggle', () => {
       return w
     }
 
-    it('with `openReconcile` unset (as shipped), an `offerReconcile` result shows no offer', async () => {
+    it('the real store (#708): an `offerReconcile` result shows the offer, and Review opens the sheet for that tracker', async () => {
       const w = await offThenOn()
-      expect(useTrackersStore().openReconcile).toBeNull()
-      expect(w.find('.reconcile-offer-row').exists()).toBe(false)
-      expect(w.text()).not.toContain('Review differences')
+      const offer = card(w, 'anilist').find('.reconcile-offer-row')
+      expect(offer.exists()).toBe(true)
+      expect(offer.text()).toContain('Review differences with Shikimori?')
+      expect(w.find('[data-testid="reconcile-sheet"]').exists()).toBe(false)
+      await offer.find('[data-action="review"]').trigger('click')
+      await flushPromises()
+      expect(fake.api.trackerReconcileStart).toHaveBeenCalledTimes(1)
+      expect(fake.api.trackerReconcileStart).toHaveBeenCalledWith('anilist')
+      expect(useTrackersStore().reconcileOpenFor).toBe('anilist')
+      expect(w.find('[data-testid="reconcile-title"]').text()).toBe(
+        'Review differences: AniList vs Shikimori (primary)'
+      )
+      expect(card(w, 'anilist').find('.reconcile-offer-row').exists()).toBe(false)
     })
 
-    it('with `openReconcile` set (standing in for #708): the offer shows; Review calls it', async () => {
+    it('with `openReconcile` left null, the offer disappears (the mutation the real store must red)', async () => {
+      connect('shikimori', 'anilist')
+      fake.main.mirror.anilist = false
+      const w = await mountTab()
+      useTrackersStore().openReconcile = null
+      await switchOf(w, 'anilist').trigger('click')
+      await flushPromises()
+      expect(card(w, 'anilist').find('.reconcile-offer-row').exists()).toBe(false)
+    })
+
+    it('with an injected `openReconcile`: the offer shows; Review calls it', async () => {
       const openReconcile = vi.fn()
       const w = await offThenOn(openReconcile)
       const offer = card(w, 'anilist').find('.reconcile-offer-row')
@@ -676,5 +717,120 @@ describe('the second-tracker flag hides Connect', () => {
     const w = await mountTab()
     expect(card(w, 'anilist').find('.anilist-open').isVisible()).toBe(true)
     expect(card(w, 'anilist').text()).not.toContain("isn't available yet")
+  })
+})
+
+// #708: the review opens from a sign-in's auth result, never from
+// `tracker:accounts-changed` alone. The flag stays on in an unpackaged build
+// until its one-line flip (it waits for #716), so "removed" is the flag on here.
+describe('the reconcile review: when it opens (#708)', () => {
+  const sheet = (w: VueWrapper) => w.find('[data-testid="reconcile-sheet"]')
+
+  const connectedAccount = (id: TrackerId): TrackerAccount => ({
+    trackerId: id,
+    user: user(id),
+    hasCredentials: true,
+    sessionExpired: false,
+    needsSetup: false,
+    credentialState: 'ok'
+  })
+
+  async function signInAniList(w: VueWrapper): Promise<void> {
+    await card(w, 'anilist').find('.anilist-open').trigger('click')
+    await flushPromises()
+    await card(w, 'anilist').find('.anilist-token').setValue('eyJ.token.sig')
+    await card(w, 'anilist').find('.anilist-submit').trigger('click')
+    await flushPromises()
+  }
+
+  it('connecting a second tracker: its Connect is offered, and the auth result opens the review for it', async () => {
+    connect('shikimori')
+    // Main has the account once the auth resolves; its broadcast hasn't landed
+    // yet, so a store reading its cached accounts would still count one.
+    fake.api.trackerCompleteAuth.mockImplementation(
+      async (id: TrackerId): Promise<TrackerAuthResult> => {
+        fake.main.users[id] = user(id)
+        return { status: 'connected', account: connectedAccount(id) }
+      }
+    )
+    const w = await mountTab()
+    expect(card(w, 'anilist').find('.anilist-open').isVisible()).toBe(true)
+    await signInAniList(w)
+    expect(fake.api.trackerReconcileStart.mock.calls).toEqual([['anilist']])
+    expect(sheet(w).exists()).toBe(true)
+  })
+
+  it('a first tracker’s sign-in opens nothing', async () => {
+    fake.api.trackerCompleteAuth.mockImplementation(
+      async (id: TrackerId): Promise<TrackerAuthResult> => {
+        fake.main.users[id] = user(id)
+        return { status: 'connected', account: connectedAccount(id) }
+      }
+    )
+    const w = await mountTab()
+    await signInAniList(w)
+    expect(fake.api.trackerReconcileStart).not.toHaveBeenCalled()
+    expect(sheet(w).exists()).toBe(false)
+  })
+
+  it('a reconnect of the same account opens nothing', async () => {
+    connect('shikimori', 'anilist')
+    fake.main.expired.anilist = true
+    fake.api.trackerCompleteAuth.mockImplementation(
+      async (id: TrackerId): Promise<TrackerAuthResult> => {
+        fake.main.expired[id] = false
+        return { status: 'connected', account: connectedAccount(id) }
+      }
+    )
+    const w = await mountTab()
+    await card(w, 'anilist')
+      .findAll('button')
+      .find((b) => b.text() === 'Reconnect')!
+      .trigger('click')
+    await flushPromises()
+    await card(w, 'anilist').find('.anilist-token').setValue('eyJ.token.sig')
+    await card(w, 'anilist').find('.anilist-submit').trigger('click')
+    await flushPromises()
+    expect(fake.api.trackerCompleteAuth).toHaveBeenCalled()
+    expect(fake.api.trackerReconcileStart).not.toHaveBeenCalled()
+  })
+
+  it('tracker:accounts-changed alone, from a logout or a mirror change with 2+ still connected, opens no sheet', async () => {
+    connect('shikimori', 'anilist', 'mal')
+    const w = await mountTab()
+    // A logout of MyAnimeList: Shikimori and AniList stay connected.
+    delete fake.main.users.mal
+    fake.announce()
+    await flushPromises()
+    // A mirror change.
+    fake.main.mirror.anilist = false
+    fake.announce()
+    await flushPromises()
+    expect(useTrackersStore().connected).toEqual(['shikimori', 'anilist'])
+    expect(fake.api.trackerReconcileStart).not.toHaveBeenCalled()
+    expect(sheet(w).exists()).toBe(false)
+  })
+
+  it('Settings: each non-primary card has "Review differences", which re-runs the review; the primary has none', async () => {
+    connect('shikimori', 'anilist', 'mal')
+    const w = await mountTab()
+    expect(card(w, 'shikimori').find('[data-action="review-differences"]').exists()).toBe(false)
+    expect(card(w, 'anilist').find('[data-action="review-differences"]').exists()).toBe(true)
+    await card(w, 'mal').find('[data-action="review-differences"]').trigger('click')
+    await flushPromises()
+    expect(fake.api.trackerReconcileStart.mock.calls).toEqual([['mal']])
+    expect(w.find('[data-testid="reconcile-title"]').text()).toBe(
+      'Review differences: MyAnimeList vs Shikimori (primary)'
+    )
+  })
+
+  it('one tracker (a Shikimori-only session): no review action, no offer and no sheet', async () => {
+    connect('shikimori')
+    const w = await mountTab()
+    expect(w.find('[data-action="review-differences"]').exists()).toBe(false)
+    expect(w.find('.reconcile-offer-row').exists()).toBe(false)
+    expect(w.text()).not.toContain('Review differences')
+    expect(sheet(w).exists()).toBe(false)
+    expect(fake.api.trackerReconcileStart).not.toHaveBeenCalled()
   })
 })

@@ -119,6 +119,7 @@ function installApi(
       onTrackerDetailsUpdated: noop,
       onTrackerFriendsRefreshed: noop,
       onTrackerRecommendationsRefreshed: noop,
+      onTrackerReconcileProgress: noop,
       onShikimoriProfileRefreshed: noop,
       onShikimoriFriendsRefreshed: noop,
       onShikimoriRecommendationsRefreshed: noop,

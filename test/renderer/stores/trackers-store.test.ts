@@ -160,7 +160,8 @@ function installApi(opts: {
       onTrackerAccountsChanged: sub(listeners.accountsChanged),
       onTrackerDetailsUpdated: sub(listeners.detailsUpdated),
       onTrackerFriendsRefreshed: sub(listeners.friendsRefreshed),
-      onTrackerRecommendationsRefreshed: sub(listeners.recommendationsRefreshed)
+      onTrackerRecommendationsRefreshed: sub(listeners.recommendationsRefreshed),
+      onTrackerReconcileProgress: sub([])
     }
   }
 }
@@ -978,7 +979,7 @@ describe('useTrackersStore — multi-account controls (#701)', () => {
     expect(store.defaultFeatureSource('airing')).toBe('anilist')
   })
 
-  it('the setters call main and never set-setting; openReconcile starts unset', async () => {
+  it('the setters call main and never set-setting; openReconcile is set (#708)', async () => {
     const store = await makeStore()
     const w = window as unknown as { api: Record<string, unknown> }
     const setSetting = vi.fn()
@@ -1007,7 +1008,8 @@ describe('useTrackersStore — multi-account controls (#701)', () => {
     ])
     expect(trackerSetFeatureSource.mock.calls).toEqual([['details', null]])
     expect(setSetting).not.toHaveBeenCalled()
-    expect(store.openReconcile).toBeNull()
+    // #708 sets it to open the review sheet; T5b's offer shows only while it is set.
+    expect(typeof store.openReconcile).toBe('function')
   })
 
   it('mirrorOn: a missing entry is on', async () => {

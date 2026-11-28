@@ -82,6 +82,7 @@ import { createShikimoriSyncService } from './services/shikimori-sync'
 import { createTrackerFanOut } from './services/trackers/fan-out'
 import { createTrackerRates } from './services/trackers/rates'
 import { createTrackerChoices } from './services/trackers/choices'
+import { createTrackerReconcile } from './services/trackers/reconcile'
 import { createShikimoriEventBridge } from './trackers/events'
 import { createTrackerLifecycle } from './trackers/lifecycle'
 import { connectedAccounts } from './trackers/primary'
@@ -89,6 +90,7 @@ import { createTrackerAuthSessions } from './trackers/auth-session'
 import { createShikimoriProvider } from './trackers/shikimori.provider'
 import { createAiringDep, createTickIfAiringSource } from './trackers/feature-source'
 import { createAniListProvider } from './trackers/anilist/provider'
+import { anilistLimiter } from './trackers/anilist/client'
 import { anilistSessionSteps, createAniListSyncService } from './trackers/anilist/sync'
 import { anilistCalendarSyncHooks, createAniListCalendar } from './trackers/anilist/calendar'
 import { createTrackerFriends } from './services/trackers/friends'
@@ -640,6 +642,28 @@ const trackerChoices = createTrackerChoices({
   trackers: trackerFanOut,
   lifecycle: trackerLifecycle
 })
+// The connect-time reconcile review (#708): AniList's id map and delete at the
+// host limiter's `reconcile` class, MAL's delete, and AniList's limiter rate
+// for the ETA. Its progress channel is passed in here, where the emitter scan
+// (`test/ipc-channels.test.ts`) finds it.
+const trackerReconcile = createTrackerReconcile({
+  store,
+  trackers: trackerFanOut,
+  broadcast: broadcastToAll,
+  progressChannel: EVENT_CHANNELS.TRACKER_RECONCILE_PROGRESS,
+  isOffline,
+  idMap: {
+    trackerId: 'anilist',
+    known: (malId) => anilistProvider.idMap.known(malId),
+    resolve: (malIds) => anilistProvider.idMap.resolve(malIds, { priority: 'reconcile' })
+  },
+  removers: {
+    anilist: async (ref) =>
+      anilistProvider.deleteEntry!(await anilistProvider.auth(), ref, { priority: 'reconcile' }),
+    mal: async (ref) => mal.provider.deleteEntry!(await mal.provider.auth(), ref)
+  },
+  rateLimits: { anilist: () => anilistLimiter.limit() }
+})
 let downloadManager: DownloadManager
 
 // First refreshed by the background ffmpeg-ensure task in `bootstrap()`. The
@@ -986,6 +1010,7 @@ function registerIpcHandlers(): void {
     anilistCalendar,
     trackerFriends,
     trackerRecommendations,
+    trackerReconcile,
     anilistRelated,
     malRelated,
     lookupByMalIds,

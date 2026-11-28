@@ -13,6 +13,7 @@ import SettingsRow from './SettingsRow.vue';
 import ShikimoriConnectForm from './ShikimoriConnectForm.vue';
 import AniListConnectForm from './AniListConnectForm.vue';
 import MalConnectForm from './MalConnectForm.vue';
+import ReconcileSheet from '../trackers/ReconcileSheet.vue';
 
 // Settings → Trackers (#700): one account card per tracker, in `TrackerId`
 // order. The AniList (#703) and MyAnimeList (#702) cards show only while main
@@ -20,8 +21,14 @@ import MalConnectForm from './MalConnectForm.vue';
 // get the primary and mirror controls and this tab the feature sources (#701).
 const libraryStore = useLibraryStore();
 const trackersStore = useTrackersStore();
-const { newTrackerCardsEnabled, connected, featureSources, multiAccount, primaryCapable } =
-  storeToRefs(trackersStore);
+const {
+  newTrackerCardsEnabled,
+  connected,
+  featureSources,
+  multiAccount,
+  primaryCapable,
+  reconcileOpenFor
+} = storeToRefs(trackersStore);
 const { showSaved } = useSettingsAutosave();
 const root = ref<HTMLElement | null>(null);
 
@@ -184,6 +191,13 @@ watch(
         </SettingsRow>
       </SettingsGroup>
     </div>
+
+    <!-- The reconcile review (#708): on connect, on mirror-on and from each card. -->
+    <ReconcileSheet
+      v-if="reconcileOpenFor"
+      :key="reconcileOpenFor"
+      :tracker-id="reconcileOpenFor"
+    />
 
     <TrackerPrimaryDialog
       v-if="primaryChoice"

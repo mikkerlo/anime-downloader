@@ -21,7 +21,10 @@ unknown>`. `TSession` is the provider's session, `TNative` its list row, and
 - **Every data member takes that session first:** `listEntries(session, opts?)`,
   `getEntry(session, ref)`, `upsertEntry(session, ref, values, changedFields)`,
   and the optional `deleteEntry(session, ref)`, which only reconcile's "remove"
-  (#708, T10) uses. `upsertEntry` creates the entry when `ref.remoteId` is null
+  (#708, T10) uses. `getEntry`, `upsertEntry` and `deleteEntry` take an
+  optional last `TrackerCallOptions` (`{ priority: 'reconcile' }` for the
+  review's requests); `listEntries`' options take it too, with `onUnkeyed`.
+  `upsertEntry` creates the entry when `ref.remoteId` is null
   and updates it otherwise. `changedFields` names what the user changed; a
   provider may still send every field, and Shikimori does (today's behaviour).
 - **Members with no session:** `getUser(token)`, which is what produces the
@@ -31,8 +34,8 @@ unknown>`. `TSession` is the provider's session, `TNative` its list row, and
   never re-reads its credentials or its user inside a data member. That is what
   keeps an in-flight item on the old account after an account switch (#588): if
   a member re-read the store, a switch mid-drain would send A's item with B's
-  token. The drain reads the owner once (`services/trackers/sync.ts:447`) and
-  takes its session once (`services/trackers/sync.ts:458`), and keeps both for
+  token. The drain reads the owner once (`services/trackers/sync.ts:475`) and
+  takes its session once (`services/trackers/sync.ts:486`), and keeps both for
   the run.
 - **Capabilities** are optional members, and `TrackerCapabilities` says which a
   provider has: `getAiringInfo`, `getCalendar`, `getRelated`,
@@ -142,23 +145,23 @@ an API error as a network error.
 ### What each class implies
 
 The drain ([the sync service](#the-sync-service), #691) implements this table,
-reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:573-574`):
+reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:607-608`):
 
 | Class | The drain | The queue entry | Also |
 |---|---|---|---|
 | `network` | aborts | kept | |
-| `auth` | aborts | kept | on an `auth()` failure: stop the timer when the session is gone (Shikimori: `instanceof ShikiAuthError`, `services/trackers/sync.ts:479`); after an account switch, the failure belongs to the previous account and is ignored, and the drain re-kicks (`services/trackers/sync.ts:463-466`) |
+| `auth` | aborts | kept | on an `auth()` failure: stop the timer when the session is gone (Shikimori: `instanceof ShikiAuthError`, `services/trackers/sync.ts:507`); after an account switch, the failure belongs to the previous account and is ignored, and the drain re-kicks (`services/trackers/sync.ts:491-494`) |
 | `rate-limit` | aborts | kept | |
 | `server` | continues with the next item | kept; dropped once that item has seen 24 h of server errors | |
 | `item` | continues with the next item | dropped immediately | |
 | `config` | aborts | kept | sets the tracker's "Needs setup" state |
 
 - For Shikimori this is the 6.x drain, decision for decision. `network`, `auth`
-  (401/403) and `rate-limit` (429) abort (`services/trackers/sync.ts:578-593`).
+  (401/403) and `rate-limit` (429) abort (`services/trackers/sync.ts:612-627`).
   A 5xx keeps the item and moves on until `recordConsumedServerError`
-  (`services/trackers/sync.ts:318-342`) reports that item's 24 h window has
-  expired, and then drops it (`services/trackers/sync.ts:595-613`). Anything
-  else drops (`services/trackers/sync.ts:615-617`). Shikimori never produces
+  (`services/trackers/sync.ts:335-359`) reports that item's 24 h window has
+  expired, and then drops it (`services/trackers/sync.ts:629-647`). Anything
+  else drops (`services/trackers/sync.ts:649-651`). Shikimori never produces
   `config`.
 - `item` is the only class that drops on the first error; `server` drops only
   after the 24 h window.
@@ -167,19 +170,19 @@ reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:573-574`):
   `<Tracker> rate limit — will retry`, a kept `server` item writes `<Tracker>
   server error — will retry`, and `network` writes nothing.
 - **The `auth()` failure path** (the token step,
-  `services/trackers/sync.ts:459-481`). A failure there has no item, so whatever
+  `services/trackers/sync.ts:487-509`). A failure there has no item, so whatever
   its class it aborts the run and leaves the queue untouched. In order:
   1. The account-switch check runs first, for every class: if the owner changed
      since the drain started, the error is dropped silently, with no
      `lastSyncError` and no timer change, and the drain re-kicks
-     (`services/trackers/sync.ts:463-466`).
+     (`services/trackers/sync.ts:491-494`).
   2. Otherwise `lastSyncError` is set only for a failure that is not
-     `network`-class (`services/trackers/sync.ts:469-472`).
-  3. A `config`-class failure sets "Needs setup" (`services/trackers/sync.ts:474`),
+     `network`-class (`services/trackers/sync.ts:497-500`).
+  3. A `config`-class failure sets "Needs setup" (`services/trackers/sync.ts:502`),
      so MyAnimeList's `invalid_client` on refresh parks the queue instead of
      refreshing again on every tick.
   4. The timer stops only when the session is gone (the provider's
-     `isSessionGone`, `services/trackers/sync.ts:479`). For Shikimori that is
+     `isSessionGone`, `services/trackers/sync.ts:507`). For Shikimori that is
      `instanceof ShikiAuthError`, which is narrower than the `auth` class: a
      plain `ShikiApiError(403)` from the refresh endpoint classifies as `auth`
      but leaves the timer running, as in 6.x.
@@ -192,7 +195,7 @@ Each classifier lives beside its adapter, not in `errors.ts`: it needs
 
 - **Shikimori** (`src/main/trackers/shikimori.errors.ts`) mirrors the 6.x
   drain's branches in their order, which the generic drain now applies through
-  the class (`services/trackers/sync.ts:571-619`); the first matching row wins,
+  the class (`services/trackers/sync.ts:605-653`); the first matching row wins,
   and it never returns `config`:
   1. `network`: `isNetworkError`, which is false for any `ShikiApiError`, even
      one whose `cause` carries a network code.
@@ -470,6 +473,95 @@ stripped entry for `f` to `before[f]` = the `after[f]` of the nearest survivor
 before it that has `f` (else that earliest stripped `before[f]`), and also
 `after[f]` when it doesn't carry `f`. Non-`via` survivors are never rebased.
 
+## The reconcile review
+
+#708 (T10) adds the connect-time review: the tracker under review (the one
+just connected, or the mirror switched back on; "other" in the code) against
+the current primary. The diff engine is pure,
+`src/main/lib/tracker-reconcile-diff.ts`; the service is
+`src/main/services/trackers/reconcile.ts`; the sheet is
+`components/trackers/ReconcileSheet.vue`.
+
+- **The read phase.** `tracker:reconcile-start` re-reads the reviewed list into
+  its cache (`refreshRates` with `keepQueued`) at the AniList limiter's
+  `reconcile` class. When one side is AniList, the other side's titles that the
+  list read didn't seed are looked up in the id map (`idMal_in`, chunks of 50,
+  also at `reconcile`); the list read and each chunk count toward the read
+  progress. Only a successful lookup that omits a title makes it "can't be
+  matched". A failed lookup (any class) leaves its titles "pending lookup" with
+  the error; the next start looks them up again.
+- **The diff** runs on the two projections (`TrackerFanOut.projection`: each
+  cache with its live queue laid over it, the last live read included, #752),
+  so a winner already queued no longer differs. The categories are differs
+  (with the differing fields), only on the primary, only on the other, can't
+  be matched (a title the AniList side can't hold, or an AniList entry whose
+  media has no `idMal`: the list read reports those through `onUnkeyed`), and
+  pending lookup. "Is this a difference?" is #705's `rateDiff`
+  (`trackers/rate-diff.ts`): score rounding under the AniList user's
+  `scoreFormat` and a score at that scale's step are no difference, in both
+  directions. Rewatch counts are compared as-is: the adapters already deliver
+  them in the app's count-at-start semantics, so the diff applies no shift.
+- **Writing winners.** Each goes through `applyChange(malId, change, { target,
+  cause: 'reconcile' })`: "primary wins" and "add to ‹other›" target the
+  reviewed tracker, "‹other› wins" and "add to ‹primary›" the primary. The
+  entry is field-scoped (`fields` = the decided fields, every field for an
+  add) and carries `via: 'reconcile'`, never `origin`. So it takes the drain's
+  field-scoped drift policy, never fans out again, stays its own work item,
+  survives `discardQueue`, stamps no rate clock and raises no cleanup prompt.
+- **The enqueue-time recompute.** Main holds the decisions and queues them in
+  pages of 25 per target; a target's next page is queued only once the
+  previous one settled. When a page is queued, both projections are read
+  again: a decided field whose winner value no longer equals the value
+  decided on, or whose loser value no longer equals the one shown (a
+  `differs` decision carries `loser`), is dropped and its row returns to
+  undecided (shown again with the fresh values), so a newer edit on either
+  side, a mirror-off edit on the primary included, is never rolled back; a
+  decided field whose pair no longer differs is dropped, and the decision's
+  other fields are still written. An add (and a remove) is all or nothing:
+  if the target now has an entry, or the winner's entry changed, the row
+  returns to undecided.
+- **Priority.** The drain sends a `via: 'reconcile'` item's `getEntry` and
+  `upsertEntry` with `{ priority: 'reconcile' }` (`TrackerCallOptions`); AniList
+  maps it to its limiter class, so a live user request goes first, and a user
+  edit queued behind a page waits for that page only. Shikimori and MAL have
+  no classes and ignore it (MAL keeps its conservative spacing).
+- **Progress and the ETA.** `tracker:reconcile-progress` reports the read phase
+  and each target's apply phase ("N of M sent"). Only a target whose limiter
+  exposes a rate gets an ETA: AniList's remaining items × 2 requests ÷ its
+  current limit. Shikimori and MAL targets report `etaMs: null`.
+- **Failure isolation.** A target's paused drain (rate limit, session expired,
+  "Needs setup", offline) pauses only that target's pages; the review state
+  names the reason per target, and the other target's winners still drain.
+  A reconcile item the drain drops (an `item`-class error, or 24 h of 5xx)
+  counts as not sent (the target's `failed`, "N of M sent · K not sent"),
+  never as sent; its row returns with the error, and the target's list is
+  re-read once that page settles so the diff shows what the server kept. If
+  that re-read fails, the row is still shown, rebuilt from what the sheet
+  showed, and the next page or start re-reads the list again. A re-read that
+  finds the pair equal (the server holds the winner's value after all) ends
+  the row, and it counts as sent. A new decision for the row retries it.
+- **Remove** is a direct `deleteEntry` on the reviewed tracker, at the
+  `reconcile` class, made only while online and never on Shikimori or into a
+  queue. A 404 is success (both providers say so), and success drops the
+  cached row (`removeCachedRate`), so a re-run doesn't list it again. A failed
+  remove counts as not sent and stays on its row with the error, to retry.
+- **Adds.** The drain's create has no cached row to patch, so the target's
+  list is re-read after its last page; until then a settled add stays out.
+- **Resumable, with nothing stored.** The review lives in main for the session,
+  per reviewed tracker; a primary change, or a logout or switch on either
+  side, ends it. Across a restart the queues carry what was applied, and a
+  re-run recomputes the rest. Skips are never sent, so skipped rows come back
+  on every re-run; the sheet says so.
+- **When it is offered.** On a sign-in's successful auth result with 2 or more
+  trackers connected once that account is in (the store reads the accounts
+  afresh for the count, and a reconnect of the same account opens nothing),
+  never on `tracker:accounts-changed` alone; on the mirror-on offer (the store
+  sets `openReconcile`); and from "Review differences" on each non-primary
+  card. A single-tracker user sees none of it.
+- **The second-tracker flag** still gates a packaged build: its one-line flip
+  in `trackers/flags.ts` waits for #716 (T13d), the last of the slices that
+  must land first (§ The second-tracker flag).
+
 ## The IPC surface
 
 #694 (T3a) adds the tracker-generic rate, sync-status and queue channels
@@ -728,8 +820,9 @@ vault.
 
 ### The second-tracker flag
 
-#701 (T5b) gates connecting a second tracker until #708 (T10) removes the
-flag. `secondTrackerEnabled(isPackaged)` (`src/main/trackers/flags.ts`) is
+#701 (T5b) gates connecting a second tracker until the flag is removed. #708
+(T10) ships the review that removal needs; the one-line flip waits for #716
+(T13d). `secondTrackerEnabled(isPackaged)` (`src/main/trackers/flags.ts`) is
 true unpackaged and false packaged. `index.ts` computes it once and passes the
 one value through `AppDeps.secondTrackerEnabled` and the lifecycle's deps, so a
 test flips it by building deps. It is separate from the AniList and MyAnimeList
@@ -1205,8 +1298,17 @@ has the details).
 - **The multi-account controls (#701)** read `multiAccount`,
   `secondTrackerEnabled`, `primaryCapable` and `mirrorOn(id)`, and call
   `setPrimary`, `setMirror` and `setFeatureSource`, which go through #696's
-  setters and leave the state to the broadcast. `openReconcile` is null until
-  #708 sets it.
+  setters and leave the state to the broadcast. `openReconcile` is the
+  store's `openReconcileSheet` (#708).
+- **The reconcile review (#708)**: `reconcileOpenFor` (the sheet's tracker),
+  `reconcileStates` (main's held review per tracker), `reconcilePicks` (the
+  sheet's picks, skips included, kept for the session so Close resumes),
+  `reconcileReadProgress`, and `openReconcileSheet`, `applyReconcile`,
+  `cancelReconcile` and `reviewAfterConnect`. One eager
+  `tracker:reconcile-progress` subscriber keeps the read counts and refetches
+  a held review's rows. `TrackerAccountCard`'s sign-in calls
+  `reviewAfterConnect` with the auth result; `tracker:accounts-changed` never
+  opens the sheet.
 - **`accountsLoaded`** (#704) goes true in the same step that applies the
   first accounts payload (the init read, or a broadcast that beat it), or when
   that read fails, and never goes back. The detail page gates its rate panel
@@ -1342,8 +1444,10 @@ the setter resolves.
   `discarded` ("4 changes discarded", nothing at 0), never the dialog's count.
 - **Switching it back on** returns `offerReconcile`. The card shows "Review
   differences with ‹primary›?" (Review, Not now) only while the store's
-  `openReconcile` is set; #708 (T10) sets it, so until then the offer stays
-  hidden rather than a dead button.
+  `openReconcile` is set, which #708 (T10) does; Review opens the sheet for
+  that tracker.
+- **Review differences** (#708): each non-primary card re-runs the review for
+  its tracker. With one account it isn't there.
 - **Feature sources**, a group below the cards: one row per feature key
   (Calendar, Chronology, For You, Details, Auto-download episode counts for
   `airing`), listing the connected trackers `isCapable` allows. One is plain
@@ -1568,9 +1672,10 @@ POINT_100 85 (app 9) is never part of `changedFields` and is never rewritten
 by an episode bump. **On a lossy scale** (`POINT_5`, `POINT_3`) a written
 `scoreRaw: 70` is stored at the scale's step (80, 85) and reads back as a
 different app score (8, 9). The cache adopts what the server returns, so the
-app's 7 becomes the read-back value and a second drain sends nothing. T10 must
-treat that read-back as no diff. The cache codec keeps a stored raw while it
-still reads as the app score, else stores the app score on the format's step.
+app's 7 becomes the read-back value and a second drain sends nothing. T10's
+review treats that read-back as no diff. The cache codec keeps a stored raw
+while it still reads as the app score, else stores the app score on the
+format's step.
 
 ### The primary branch
 

@@ -89,7 +89,7 @@ const connectBlocked = computed(
 );
 // What the last mirror-off confirm actually removed (its `discarded`).
 const discardedNote = ref(0);
-// Switching the mirror back on offers a review, shown only once #708 sets `openReconcile`.
+// Switching the mirror back on offers a review, shown while the store's `openReconcile` is set (#708).
 const reconcileOffered = ref(false);
 const choiceError = ref('');
 
@@ -151,6 +151,12 @@ function reviewDifferences(): void {
   openReconcile.value?.(props.trackerId);
 }
 
+// Settings' re-run of the review (#708), on each non-primary card with 2+ accounts.
+function rerunReview(): void {
+  reconcileOffered.value = false;
+  void trackersStore.openReconcileSheet(props.trackerId);
+}
+
 // `useShikimoriStore().user` isn't derived from the accounts broadcast (#697),
 // so every sign-in and logout here refreshes it, or the facade's readers would
 // stay signed in until a restart. A failed read isn't the caller's failure.
@@ -191,6 +197,8 @@ async function loadParkedQueues(): Promise<void> {
 async function complete(signIn: () => Promise<TrackerUser>): Promise<void> {
   const prev = user.value;
   const next = await signIn();
+  // A connected auth result: the store opens the review once 2+ trackers are in (#708).
+  void trackersStore.reviewAfterConnect(props.trackerId, prev?.id);
   await syncFacadeUser();
   await loadParkedQueues();
   const prevOwner = prev ? String(prev.id) : null;
@@ -397,6 +405,20 @@ onMounted(async () => {
         :desc="`Changes you make in ${primaryLabel} are sent to ${label} too.`"
       >
         <SettingsSwitch :model-value="mirrorOn" @update:model-value="onMirrorToggle" />
+      </SettingsRow>
+      <SettingsRow
+        v-if="showControls && !isPrimary"
+        class="review-differences-row"
+        label="Review differences"
+        :desc="`Compare your ${label} list with ${primaryLabel} and choose which side wins.`"
+      >
+        <button
+          class="btn btn-sm btn-outline"
+          data-action="review-differences"
+          @click="rerunReview"
+        >
+          Review differences
+        </button>
       </SettingsRow>
       <SettingsRow v-if="discardedNote > 0" stack>
         <div class="inline-result mirror-discarded">

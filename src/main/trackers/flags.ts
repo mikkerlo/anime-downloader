@@ -14,7 +14,8 @@ export function newTrackerCardsEnabled(isPackaged: boolean): boolean {
 
 /**
  * Connecting a second tracker (#701): on in an unpackaged build, off in a
- * packaged one until #708 (T10) removes the flag. While it is off, a sign-in
+ * packaged one until its one-line flip. #708 (T10) ships the review it waited
+ * for; the flip waits for #716 (T13d). While it is off, a sign-in
  * for one tracker is refused when another tracker has a user; a reconnect of
  * the same tracker isn't a second tracker. Main checks it when an attempt
  * begins (`tracker:begin-auth`, `shikimori:get-auth-url`) and again when a

@@ -30,6 +30,7 @@ import {
 } from '../scores'
 import type {
   TrackerAuthFlow,
+  TrackerCallOptions,
   TrackerCapabilities,
   TrackerEntry,
   TrackerListOptions,
@@ -38,7 +39,8 @@ import type {
   TrackerRateEntryPayload,
   TrackerRateField,
   TrackerRef,
-  TrackerSyncProvider
+  TrackerSyncProvider,
+  TrackerUnkeyedEntry
 } from '../types'
 import { classifyAnilistError } from './classify'
 import { ANILIST_AUTHORIZE_URL, createAniListClient, type AniListClient } from './client'
@@ -339,7 +341,7 @@ export interface AniListProviderDeps {
   repeatShift?: number
 }
 
-export interface AniListListOptions extends TrackerListOptions {
+export interface AniListListOptions extends Omit<TrackerListOptions, 'priority'> {
   priority?: AniListPriority
   signal?: AbortSignal
 }
@@ -694,10 +696,17 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     let noIdMal = 0
     let duplicates = 0
     const byMal = new Map<number, AniListListEntry>()
+    const unkeyed: TrackerUnkeyedEntry[] = []
     for (const e of byMedia.values()) {
       const malId = e.media?.idMal
       if (typeof malId !== 'number') {
         noIdMal++
+        unkeyed.push({
+          remoteId: e.id,
+          title: titleOf(e.media),
+          poster: e.media?.coverImage?.large ?? null,
+          values: rateValuesOf(e, shift)
+        })
         continue
       }
       const prev = byMal.get(malId)
@@ -713,6 +722,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
         `[anilist] list refresh: ${byMal.size} entries; left out ${noIdMal} with no MAL id and ${duplicates} sharing a MAL id`
       )
     }
+    opts.onUnkeyed?.(unkeyed)
     const kept = [...byMal.values()]
     idMap.seed(kept.map((e) => ({ malId: e.media.idMal as number, anilistId: e.media.id })))
     const malIds = kept.map((e) => e.media.idMal as number)
@@ -735,15 +745,17 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
 
   async function getEntry(
     session: AniListSession,
-    ref: TrackerRef
+    ref: TrackerRef,
+    opts: TrackerCallOptions = {}
   ): Promise<TrackerEntry<AniListRate> | null> {
-    const mediaId = await mediaIdFor(ref.malId, 'interactive')
+    const priority = opts.priority ?? 'interactive'
+    const mediaId = await mediaIdFor(ref.malId, priority)
     let data: { MediaList: AniListRate | null }
     try {
       data = await client.request(
         Q.MEDIA_LIST,
         { userId: session.userId, mediaId },
-        { priority: 'interactive', token: session.token }
+        { priority, token: session.token }
       )
     } catch (err) {
       // "Not found" comes through `errors`: the drain takes its create branch.
@@ -763,9 +775,11 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     session: AniListSession,
     ref: TrackerRef,
     values: RateValues,
-    changedFields: readonly TrackerRateField[]
+    changedFields: readonly TrackerRateField[],
+    opts: TrackerCallOptions = {}
   ): Promise<TrackerEntry<AniListRate>> {
-    const mediaId = await mediaIdFor(ref.malId, 'interactive')
+    const priority = opts.priority ?? 'interactive'
+    const mediaId = await mediaIdFor(ref.malId, priority)
     const changed = new Set(changedFields)
     const vars: Record<string, unknown> = { mediaId }
     if (changed.has('status')) vars.status = anilistStatusFromApp(values.status)
@@ -778,7 +792,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     }
     if (Object.keys(vars).length === 1) {
       // Nothing to write: answer with the entry as it stands, sending no write.
-      const current = await getEntry(session, ref)
+      const current = await getEntry(session, ref, opts)
       if (current) return current
       vars.status = anilistStatusFromApp(values.status)
       vars.progress = values.episodes
@@ -788,18 +802,22 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     const data = await client.request<{ SaveMediaListEntry: AniListRate }>(
       Q.SAVE_MEDIA_LIST_ENTRY,
       vars,
-      { priority: 'interactive', token: session.token }
+      { priority, token: session.token }
     )
     return toEntry(ref.malId, data.SaveMediaListEntry)
   }
 
-  async function deleteEntry(session: AniListSession, ref: TrackerRef): Promise<void> {
+  async function deleteEntry(
+    session: AniListSession,
+    ref: TrackerRef,
+    opts: TrackerCallOptions = {}
+  ): Promise<void> {
     if (ref.remoteId === null) return
     try {
       await client.request(
         Q.DELETE_MEDIA_LIST_ENTRY,
         { id: ref.remoteId },
-        { priority: 'interactive', token: session.token }
+        { priority: opts.priority ?? 'interactive', token: session.token }
       )
     } catch (err) {
       // Already gone: the one write whose 404 isn't `item`.

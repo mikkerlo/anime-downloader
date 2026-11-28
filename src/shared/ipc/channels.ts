@@ -198,6 +198,11 @@ export const CHANNELS = {
   TRACKER_LIST_ACCOUNTS: 'tracker:list-accounts',
   TRACKER_LOGOUT: 'tracker:logout',
   TRACKER_MARK_EPISODE_WATCHED: 'tracker:mark-episode-watched',
+  // The connect-time reconcile review of one tracker against the primary (#708).
+  TRACKER_RECONCILE_APPLY: 'tracker:reconcile-apply',
+  TRACKER_RECONCILE_CANCEL: 'tracker:reconcile-cancel',
+  TRACKER_RECONCILE_GET: 'tracker:reconcile-get',
+  TRACKER_RECONCILE_START: 'tracker:reconcile-start',
   TRACKER_SET_CLIENT_CONFIG: 'tracker:set-client-config',
   TRACKER_SET_FEATURE_SOURCE: 'tracker:set-feature-source',
   TRACKER_SET_MIRROR: 'tracker:set-mirror',
@@ -368,6 +373,8 @@ export const EVENT_CHANNELS = {
   // One tracker's For You feed after a background rebuild (#711). Shikimori's
   // also goes out on `SHIKIMORI_RECOMMENDATIONS_REFRESHED` until #717.
   TRACKER_RECOMMENDATIONS_REFRESHED: 'tracker:recommendations-refreshed',
+  // The reconcile review's read and apply progress (#708).
+  TRACKER_RECONCILE_PROGRESS: 'tracker:reconcile-progress',
   TRACKER_SYNC_STATUS: 'tracker:sync-status',
 
   // Skip detection

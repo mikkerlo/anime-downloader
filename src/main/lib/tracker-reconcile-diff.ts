@@ -101,6 +101,12 @@ export interface ReconcileDecision {
   choice: TrackerReconcileChoice
   fields: readonly SyncRateField[]
   values: RateValues
+  /**
+   * A `differs` choice's losing side as shown (#758 review): a later edit
+   * there returns the row rather than being rolled back. Null for an add or
+   * a remove, which already bail when the target has an entry.
+   */
+  loser: RateValues | null
 }
 
 /** Which tracker a choice writes: the reviewed one, or the primary. */
@@ -131,8 +137,9 @@ function sameValues(a: RateValues, b: RateValues): boolean {
 /**
  * The page-enqueue recompute (#708 § 3), on both projections read again now.
  *
- * - A field whose winner value no longer equals the decided value is dropped,
- *   and the row returns to undecided.
+ * - A field whose winner value no longer equals the decided value, or whose
+ *   loser value no longer equals the one shown, is dropped, and the row
+ *   returns to undecided: the newer edit is never rolled back.
  * - A field whose pair no longer differs is dropped; the decision's other
  *   fields are still written.
  * - An add (and a remove) is all or nothing: if the target now has an entry
@@ -166,7 +173,8 @@ export function recomputeDecision(
     return { write: null, remove: true, returned: false }
   }
   const winner = d.choice === 'primary' ? primary : other
-  if (!primary || !other || !winner) return none
+  const loser = d.choice === 'primary' ? other : primary
+  if (!primary || !other || !winner || !loser) return none
   const differing = rateDiff(
     { trackerId: now.primaryId, values: primary },
     { trackerId: now.otherId, values: other },
@@ -176,7 +184,8 @@ export function recomputeDecision(
   const fields: SyncRateField[] = []
   for (const f of RATE_FIELDS) {
     if (!d.fields.includes(f)) continue
-    if (winner[f] !== d.values[f]) {
+    // Either side moved since it was shown: a newer edit, never rolled back.
+    if (winner[f] !== d.values[f] || (d.loser !== null && loser[f] !== d.loser[f])) {
       returned = true
       continue
     }

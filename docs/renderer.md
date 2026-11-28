@@ -157,7 +157,9 @@ src/renderer/src/
                                 (Differs / Only on ‹primary› / Only on ‹tracker› / Can't be matched), a
                                 choice per row, a bulk bar per tab (bulk remove asks once), Apply (N writes),
                                 the read bar, "N of M sent · about X min left" per target (no time without
-                                an `etaMs`) and its error line; Close keeps the picks, End review cancels.
+                                an `etaMs`; "· K not sent" for dropped items) and its error line; only a
+                                pick still valid for its row's category is sent; Close keeps the picks,
+                                End review cancels.
                                 Skipped titles come back next time, and the sheet says so
   composables/                 Reactive logic (16 modules — see below)
   stores/                      Pinia stores (see below)

@@ -114,8 +114,14 @@ function confirmRemoveAll(): void {
 }
 
 // ---- Apply -------------------------------------------------------------------
+// Only a pick that is still a choice for the row's current category: a
+// re-read can move a row (Differs to Only on ‹primary›) under its pick.
 const writes = computed(() =>
-  rows.value.filter((r) => decidable(r) && pickOf(r) !== null && pickOf(r) !== 'skip')
+  rows.value.filter((r) => {
+    const p = pickOf(r);
+    if (!decidable(r) || p === null || p === 'skip') return false;
+    return choicesFor(r).some((c) => c.value === p);
+  })
 );
 const busy = ref(false);
 const applyError = ref('');
@@ -125,6 +131,16 @@ function winnerOf(row: TrackerReconcileRow, choice: TrackerReconcileChoice): Tra
   return { ...(side as TrackerRateValues) };
 }
 
+// A `differs` choice's other side as shown: main returns the row if it moved.
+function loserOf(
+  row: TrackerReconcileRow,
+  choice: TrackerReconcileChoice
+): TrackerRateValues | null {
+  if (choice === 'primary') return { ...(row.other as TrackerRateValues) };
+  if (choice === 'other') return { ...(row.primary as TrackerRateValues) };
+  return null;
+}
+
 async function apply(): Promise<void> {
   const decisions: TrackerReconcileDecision[] = writes.value.map((row) => {
     const choice = pickOf(row) as TrackerReconcileChoice;
@@ -132,7 +148,8 @@ async function apply(): Promise<void> {
       malId: row.malId as number,
       choice,
       fields: [...row.fields],
-      values: winnerOf(row, choice)
+      values: winnerOf(row, choice),
+      loser: loserOf(row, choice)
     };
   });
   if (decisions.length === 0) return;
@@ -151,8 +168,9 @@ async function apply(): Promise<void> {
 const targets = computed(() => (state.value?.targets ?? []).filter((t) => t.total > 0));
 
 function sentText(t: TrackerReconcileTarget): string {
-  const base = `${t.sent} of ${t.total} sent`;
-  if (t.etaMs === null || t.sent >= t.total) return base;
+  const failed = t.failed ?? 0;
+  const base = `${t.sent} of ${t.total} sent${failed > 0 ? ` · ${failed} not sent` : ''}`;
+  if (t.etaMs === null || t.sent + failed >= t.total) return base;
   return `${base} · about ${Math.max(1, Math.round(t.etaMs / 60_000))} min left`;
 }
 

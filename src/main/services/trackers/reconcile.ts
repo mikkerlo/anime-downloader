@@ -81,12 +81,16 @@ interface Runner {
   target: TrackerId
   running: Promise<void> | null
   sent: number
+  /** Decisions that will not be sent: a dropped item or a failed remove. */
+  failed: number
   total: number
   /** Queued entries not settled yet: `${malId}:${queuedAt}`. */
   outstanding: Set<string>
   wake: (() => void) | null
   /** An add was queued since the target's list was last re-read. */
   added: boolean
+  /** An item was dropped: the target's list is re-read once its page settles. */
+  dropped: boolean
 }
 
 interface Held {
@@ -107,7 +111,8 @@ interface Held {
    * re-read after its last page, and until then these rows stay out.
    */
   added: Set<number>
-  removeErrors: Map<number, string>
+  /** Why a decided row wasn't written: a failed remove, or a dropped item's error. */
+  rowErrors: Map<number, { error: string; target: TrackerId }>
   runners: Map<TrackerId, Runner>
 }
 
@@ -207,7 +212,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
   function etaOf(r: Runner): number | null {
     const limit = deps.rateLimits?.[r.target]?.()
     if (!limit || limit <= 0) return null
-    const remaining = Math.max(0, r.total - r.sent)
+    const remaining = Math.max(0, r.total - r.sent - r.failed)
     return Math.round(((remaining * REQUESTS_PER_ITEM) / limit) * 60_000)
   }
 
@@ -310,7 +315,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       decisions: new Map(),
       returned: new Set(),
       added: new Set(),
-      removeErrors: new Map(),
+      rowErrors: new Map(),
       runners: new Map()
     }
     held.set(id, h)
@@ -356,7 +361,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
   }
 
   function targetError(target: TrackerId, r: Runner): string | null {
-    if (r.total - r.sent <= 0) return null
+    if (r.total - r.sent - r.failed <= 0) return null
     const t = instance(target)
     const status = t.getSyncStatus()
     if (status.sessionExpired) return 'Session expired'
@@ -374,7 +379,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       .filter((d) => !settledAdd(h, d))
       .map((d) => {
         const decision = h.decisions.get(d.malId)?.choice
-        const error = d.category === 'pending-lookup' ? d.error : h.removeErrors.get(d.malId)
+        const error = d.category === 'pending-lookup' ? d.error : h.rowErrors.get(d.malId)?.error
         return {
           key: `mal:${d.malId}`,
           malId: d.malId,
@@ -412,6 +417,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       targets: [...h.runners.values()].map((r) => ({
         trackerId: r.target,
         sent: r.sent,
+        failed: r.failed,
         total: r.total,
         etaMs: etaOf(r),
         error: targetError(r.target, r)
@@ -441,7 +447,9 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
         total: 0,
         outstanding: new Set(),
         wake: null,
-        added: false
+        added: false,
+        failed: 0,
+        dropped: false
       }
       h.runners.set(target, r)
     }
@@ -460,7 +468,14 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       h.decisions.delete(d.malId)
       h.decisions.set(d.malId, d)
       h.returned.delete(d.malId)
-      h.removeErrors.delete(d.malId)
+      // A retry: the earlier attempt leaves the not-sent count and the total.
+      const failedOn = h.rowErrors.get(d.malId)?.target
+      if (failedOn) {
+        const fr = runnerFor(h, failedOn)
+        fr.failed -= 1
+        fr.total -= 1
+      }
+      h.rowErrors.delete(d.malId)
       runnerFor(h, targetOf(h, d)).total += 1
     }
     for (const r of h.runners.values()) kick(h, r)
@@ -509,16 +524,26 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
         void instance(r.target).drainNow()
         await settledPage(r)
       }
+      // A dropped item's enqueue patch is still in the target's cache: the
+      // list shows what the server kept, so its row comes back in the diff.
+      if (r.dropped && current(h)) {
+        r.dropped = false
+        await reread(r)
+      }
       emitApply(h, r)
     }
     // The adds' created entries reach the target's cache through its list.
     if (r.added && current(h)) {
       r.added = false
-      try {
-        await instance(r.target).refreshRates({ keepQueued: true, priority: 'reconcile' })
-      } catch (err) {
-        log.warn(`[reconcile] re-reading ${TRACKER_LABELS[r.target]} failed:`, err)
-      }
+      await reread(r)
+    }
+  }
+
+  async function reread(r: Runner): Promise<void> {
+    try {
+      await instance(r.target).refreshRates({ keepQueued: true, priority: 'reconcile' })
+    } catch (err) {
+      log.warn(`[reconcile] re-reading ${TRACKER_LABELS[r.target]} failed:`, err)
     }
   }
 
@@ -534,7 +559,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     if (rc.returned) h.returned.add(d.malId)
     if (rc.remove) {
       if (await remove(h, d.malId)) r.sent += 1
-      else r.total -= 1
+      else r.failed += 1
       return
     }
     if (!rc.write) {
@@ -581,7 +606,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
         error = messageOf(err)
       }
     }
-    h.removeErrors.set(malId, error)
+    h.rowErrors.set(malId, { error, target: h.other })
     return false
   }
 
@@ -602,8 +627,19 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       const r = h.runners.get(trackerId)
       if (!r || r.outstanding.size === 0) continue
       const before = r.outstanding.size
+      // A dropped item (an `item`-class error, or 24 h of 5xx) wasn't sent: it
+      // counts as not sent, and its row comes back with the error.
+      let dropped = 0
       if (e.via === 'reconcile') {
-        for (const at of e.consumedQueuedAts) r.outstanding.delete(keyOf(e.malId, at))
+        for (const at of e.consumedQueuedAts) {
+          if (r.outstanding.delete(keyOf(e.malId, at)) && e.outcome === 'dropped') dropped += 1
+        }
+      }
+      if (dropped > 0) {
+        h.returned.add(e.malId)
+        h.added.delete(e.malId)
+        h.rowErrors.set(e.malId, { error: e.error ?? 'Not sent', target: trackerId })
+        r.dropped = true
       }
       const live = new Set(
         liveQueue(trackerId)
@@ -611,7 +647,8 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
           .map((q) => keyOf(q.malId, q.queuedAt))
       )
       for (const k of [...r.outstanding]) if (!live.has(k)) r.outstanding.delete(k)
-      r.sent += before - r.outstanding.size
+      r.failed += dropped
+      r.sent += before - r.outstanding.size - dropped
       if (before !== r.outstanding.size) emitApply(h, r)
       if (r.outstanding.size === 0) r.wake?.()
     }

@@ -217,8 +217,9 @@ describe('recomputeDecision: the page-enqueue recompute', () => {
   const decide = (
     choice: TrackerReconcileChoice,
     values: RateValues,
-    fields: SyncRateField[] = []
-  ): ReconcileDecision => ({ malId: 1, choice, fields, values })
+    fields: SyncRateField[] = [],
+    loser: RateValues | null = null
+  ): ReconcileDecision => ({ malId: 1, choice, fields, values, loser })
 
   it('targets: primary wins and add-to-other write the reviewed tracker; the rest the primary', () => {
     expect(targetSide('primary')).toBe('other')
@@ -244,6 +245,28 @@ describe('recomputeDecision: the page-enqueue recompute', () => {
       remove: false,
       returned: true
     })
+  })
+
+  it('the loser moved since it was shown (a newer edit there): the field is dropped and the row returns (#758)', () => {
+    // "AniList wins" at 5 over Shikimori's 3; the user then marks 6 on Shikimori.
+    const d = decide('other', rv({ episodes: 5 }), ['episodes'], rv({ episodes: 3 }))
+    expect(recomputeDecision(d, now(rv({ episodes: 6 }), rv({ episodes: 5 })))).toEqual({
+      write: null,
+      remove: false,
+      returned: true
+    })
+    // Neither side moved: written.
+    expect(recomputeDecision(d, now(rv({ episodes: 3 }), rv({ episodes: 5 }))).write).toEqual({
+      target: 'primary',
+      values: rv({ episodes: 5 }),
+      fields: ['episodes']
+    })
+  })
+
+  it('a loser change on a field that wasn’t decided doesn’t return the row', () => {
+    const d = decide('primary', rv(), ['episodes'], rv({ episodes: 3 }))
+    const rc = recomputeDecision(d, now(rv(), rv({ episodes: 3, score: 2 })))
+    expect(rc).toMatchObject({ returned: false, write: { fields: ['episodes'] } })
   })
 
   it('a decided field whose pair no longer differs is dropped; the others are still written', () => {

@@ -142,11 +142,41 @@ describe('the sheet', () => {
     await applyButton(w).trigger('click')
     await flushPromises()
     expect(api.trackerReconcileApply).toHaveBeenCalledWith('anilist', [
-      { malId: 1, choice: 'primary', fields: ['episodes'], values: rv() },
-      { malId: 3, choice: 'add-to-other', fields: [], values: rv() },
-      { malId: 4, choice: 'add-to-other', fields: [], values: rv() },
-      { malId: 5, choice: 'add-to-other', fields: [], values: rv() }
+      {
+        malId: 1,
+        choice: 'primary',
+        fields: ['episodes'],
+        values: rv(),
+        loser: rv({ episodes: 3 })
+      },
+      { malId: 3, choice: 'add-to-other', fields: [], values: rv(), loser: null },
+      { malId: 4, choice: 'add-to-other', fields: [], values: rv(), loser: null },
+      { malId: 5, choice: 'add-to-other', fields: [], values: rv(), loser: null }
     ])
+  })
+
+  it('a pick that no longer fits its row’s category after a re-read is not sent (#758)', async () => {
+    const w = await open()
+    await rowEl(w, 'mal:1').find('[data-choice="other"]').setValue(true)
+    await rowEl(w, 'mal:2').find('[data-choice="primary"]').setValue(true)
+    expect(applyButton(w).text()).toBe('Apply (2 writes)')
+    // Retry re-read the list: title 1 is now only on Shikimori, and AniList's side is gone.
+    state = stateOf({ rows: [row(1, 'only-primary'), ...ROWS.slice(1)] })
+    progress!({ trackerId: 'anilist', phase: 'read', done: 1, total: 1, etaMs: null })
+    await flushPromises()
+    expect(applyButton(w).text()).toBe('Apply (1 write)')
+    await applyButton(w).trigger('click')
+    await flushPromises()
+    expect(api.trackerReconcileApply).toHaveBeenCalledWith('anilist', [
+      {
+        malId: 2,
+        choice: 'primary',
+        fields: ['score'],
+        values: rv(),
+        loser: rv({ score: 6 })
+      }
+    ])
+    expect(w.find('[data-testid="reconcile-apply-error"]').exists()).toBe(false)
   })
 
   it('the differs bulk bar: "<primary> wins for all N differences" and "Skip the rest"', async () => {
@@ -245,10 +275,11 @@ describe('progress', () => {
     const w = await open()
     state = stateOf({
       targets: [
-        { trackerId: 'anilist', sent: 2, total: 42, etaMs: 160_000, error: null },
+        { trackerId: 'anilist', sent: 2, failed: 0, total: 42, etaMs: 160_000, error: null },
         {
           trackerId: 'shikimori',
           sent: 1,
+          failed: 0,
           total: 3,
           etaMs: null,
           error: 'Shikimori rate limit — will retry'
@@ -272,6 +303,18 @@ describe('progress', () => {
     expect(w.findAll('[data-testid="reconcile-target-error"]').map((x) => x.text())).toEqual([
       'Shikimori: Shikimori rate limit — will retry'
     ])
+  })
+
+  it('a dropped item shows as not sent, never as all sent (#758)', async () => {
+    const w = await open()
+    state = stateOf({
+      targets: [{ trackerId: 'anilist', sent: 24, failed: 1, total: 25, etaMs: 0, error: null }]
+    })
+    progress!({ trackerId: 'anilist', phase: 'apply', done: 24, total: 25, etaMs: 0 })
+    await flushPromises()
+    expect(w.find('[data-testid="reconcile-sent"]').text()).toBe(
+      'AniList: 24 of 25 sent · 1 not sent'
+    )
   })
 })
 

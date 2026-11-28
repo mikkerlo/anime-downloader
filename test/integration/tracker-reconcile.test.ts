@@ -126,7 +126,14 @@ function decisionFor(
 ): TrackerReconcileDecision {
   const row = state.rows.find((r) => r.malId === malId)!
   const winner = choice === 'primary' || choice === 'add-to-other' ? row.primary : row.other
-  return { malId, choice, fields: [...row.fields], values: { ...winner! } }
+  const loser = choice === 'primary' ? row.other : choice === 'other' ? row.primary : null
+  return {
+    malId,
+    choice,
+    fields: [...row.fields],
+    values: { ...winner! },
+    loser: loser ? { ...loser } : null
+  }
 }
 
 const reconcileDeps = (

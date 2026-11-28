@@ -512,11 +512,14 @@ the current primary. The diff engine is pure,
   pages of 25 per target; a target's next page is queued only once the
   previous one settled. When a page is queued, both projections are read
   again: a decided field whose winner value no longer equals the value
-  decided on is dropped and its row returns to undecided (shown again with
-  the fresh values); a decided field whose pair no longer differs is dropped,
-  and the decision's other fields are still written. An add (and a remove) is
-  all or nothing: if the target now has an entry, or the winner's entry
-  changed, the row returns to undecided.
+  decided on, or whose loser value no longer equals the one shown (a
+  `differs` decision carries `loser`), is dropped and its row returns to
+  undecided (shown again with the fresh values), so a newer edit on either
+  side, a mirror-off edit on the primary included, is never rolled back; a
+  decided field whose pair no longer differs is dropped, and the decision's
+  other fields are still written. An add (and a remove) is all or nothing:
+  if the target now has an entry, or the winner's entry changed, the row
+  returns to undecided.
 - **Priority.** The drain sends a `via: 'reconcile'` item's `getEntry` and
   `upsertEntry` with `{ priority: 'reconcile' }` (`TrackerCallOptions`); AniList
   maps it to its limiter class, so a live user request goes first, and a user
@@ -529,11 +532,16 @@ the current primary. The diff engine is pure,
 - **Failure isolation.** A target's paused drain (rate limit, session expired,
   "Needs setup", offline) pauses only that target's pages; the review state
   names the reason per target, and the other target's winners still drain.
+  A reconcile item the drain drops (an `item`-class error, or 24 h of 5xx)
+  counts as not sent (the target's `failed`, "N of M sent · K not sent"),
+  never as sent; its row returns with the error, and the target's list is
+  re-read once that page settles so the diff shows what the server kept. A
+  new decision for the row retries it.
 - **Remove** is a direct `deleteEntry` on the reviewed tracker, at the
   `reconcile` class, made only while online and never on Shikimori or into a
   queue. A 404 is success (both providers say so), and success drops the
   cached row (`removeCachedRate`), so a re-run doesn't list it again. A failed
-  remove stays on its row with the error, to retry.
+  remove counts as not sent and stays on its row with the error, to retry.
 - **Adds.** The drain's create has no cached row to patch, so the target's
   list is re-read after its last page; until then a settled add stays out.
 - **Resumable, with nothing stored.** The review lives in main for the session,

@@ -388,12 +388,15 @@ type TrackerReconcileChoice = 'primary' | 'other' | 'add-to-other' | 'add-to-pri
 
 // One decision as the sheet sends it. `fields` are the fields it decides (a
 // `differs` row's differing fields; ignored for an add or a remove), and
-// `values` the winner's values as shown: what the user decided on.
+// `values` the winner's values as shown: what the user decided on. `loser` is
+// a `differs` choice's other side as shown (null for an add or a remove): if
+// either side moved by the time its page is queued, the row comes back.
 interface TrackerReconcileDecision {
   malId: number
   choice: TrackerReconcileChoice
   fields: SyncRateField[]
   values: TrackerRateValues
+  loser: TrackerRateValues | null
 }
 
 // One row. `key` is `mal:<id>`, or `unkeyed:<n>` for a listed entry with no
@@ -417,12 +420,15 @@ interface TrackerReconcileRow {
   returned?: boolean
 }
 
-// The winners queued to one tracker. `sent` of `total` have settled; `etaMs`
-// is null for a target with no limiter rate (Shikimori, MAL). `error` is why
-// its pages are paused (rate limited, session expired, offline), else null.
+// The winners queued to one tracker. `sent` of `total` have settled; `failed`
+// will not be sent (a dropped item, a failed remove: each row carries its
+// error); `etaMs` is null for a target with no limiter rate (Shikimori, MAL).
+// `error` is why its pages are paused (rate limited, session expired,
+// offline), else null.
 interface TrackerReconcileTarget {
   trackerId: TrackerId
   sent: number
+  failed: number
   total: number
   etaMs: number | null
   error: string | null

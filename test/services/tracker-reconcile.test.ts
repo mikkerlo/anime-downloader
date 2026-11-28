@@ -287,7 +287,14 @@ const decide = (
 ): ReconcileDecision => {
   const row = r.reconcile.get(id)!.rows.find((x) => x.malId === malId)!
   const winner = choice === 'primary' || choice === 'add-to-other' ? row.primary : row.other
-  return { malId, choice, fields: [...row.fields], values: { ...winner! } }
+  const loser = choice === 'primary' ? row.other : choice === 'other' ? row.primary : null
+  return {
+    malId,
+    choice,
+    fields: [...row.fields],
+    values: { ...winner! },
+    loser: loser ? { ...loser } : null
+  }
 }
 
 /** Every drain and page played out: the drain sleeps 250 ms between items, the timer is 60 s. */
@@ -483,6 +490,34 @@ describe('the enqueue-time recompute (the data-loss case)', () => {
     expect(r.reconcile.get('anilist')!.rows).toEqual([])
   })
 
+  it('the loser moved: "AniList wins" at 5, then the app marks ep 6 on Shikimori with the mirror off; the edit survives (#758)', async () => {
+    const r = make()
+    r.shikiHas([1, rv({ episodes: 3 })])
+    r.has('anilist', [1, rv({ episodes: 5 })])
+    await r.reconcile.start('anilist')
+    const decided = decide(r, 'anilist', 1, 'other')
+    expect(decided).toMatchObject({ values: { episodes: 5 }, loser: { episodes: 3 } })
+    // Mirroring to AniList off: only the loser (the primary) moves.
+    r.store.set('trackerMirror', { anilist: false })
+    await r.userEdit(1, rv({ episodes: 6 }))
+    await settle()
+    expect(server.get(1)!.episodes).toBe(6)
+    const shikiWrites = fakeApi.updateUserRate.mock.calls.length
+
+    r.reconcile.apply('anilist', [decided])
+    await settle()
+    expect(server.get(1)!.episodes).toBe(6)
+    expect(fakeApi.updateUserRate.mock.calls.length).toBe(shikiWrites)
+    expect(r.queueOf('shikimori')).toEqual([])
+    expect(r.reconcile.get('anilist')!.rows[0]).toMatchObject({
+      malId: 1,
+      category: 'differs',
+      returned: true,
+      primary: { episodes: 6 },
+      other: { episodes: 5 }
+    })
+  })
+
   it('a decided field whose pair no longer differs is dropped; the entry’s other decided fields are still queued', async () => {
     const r = make()
     r.shikiHas([1, rv({ episodes: 5, score: 9 })])
@@ -602,6 +637,7 @@ describe('paging', () => {
       {
         trackerId: 'mal',
         sent: 0,
+        failed: 0,
         total: 60,
         etaMs: null,
         error: 'Offline: sends once you reconnect'
@@ -754,6 +790,89 @@ describe('failure isolation', () => {
   )
 })
 
+describe('a dropped reconcile item is not sent (#758)', () => {
+  async function primaryWinsDrops(
+    r: Rig,
+    arrange: () => void
+  ): Promise<TrackerReconcileTarget | undefined> {
+    r.shikiHas([1, rv()], [2, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })], [2, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    r.reconcile.apply(
+      'anilist',
+      [1, 2].map((m) => decide(r, 'anilist', m, 'primary'))
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    arrange()
+    r.offline.value = false
+    await settle()
+    return r.reconcile.get('anilist')!.targets.find((t) => t.trackerId === 'anilist')
+  }
+
+  it('an item-class error on the reconcile upsert: 1 of 2 sent, 1 not sent, and the row comes back with its error', async () => {
+    const r = make()
+    // The first upsert (title 1) answers AniList's 404: an `item`-class drop.
+    const target = await primaryWinsDrops(r, () =>
+      r.alFake.fail('item', { member: 'upsertEntry', times: 1 })
+    )
+    expect(target).toMatchObject({ sent: 1, failed: 1, total: 2, error: null })
+    expect(target!.sent).toBeLessThan(target!.total)
+    expect(r.alFake.rows.get(1)!.values.episodes).toBe(3)
+    expect(r.alFake.rows.get(2)!.values.episodes).toBe(5)
+    const rows = r.reconcile.get('anilist')!.rows
+    expect(rows).toEqual([
+      expect.objectContaining({
+        malId: 1,
+        category: 'differs',
+        returned: true,
+        error: 'AniList API error: 404'
+      })
+    ])
+  })
+
+  it('24 h of 5xx: the drain drops the item; it counts as not sent, and the row comes back with the error', async () => {
+    const r = make()
+    const target = await primaryWinsDrops(r, () => {
+      // Title 1's entry has been failing for a day; one more 500 expires it.
+      const now = Date.now()
+      r.store.set(
+        ANILIST_KEYS.updateQueue,
+        r
+          .queueOf('anilist')
+          .map((q) =>
+            q.malId === 1
+              ? { ...q, firstServerErrorAt: now - 25 * 3_600_000, lastServerErrorAt: now - 60_000 }
+              : q
+          )
+      )
+      r.alFake.fail('server', { member: 'getEntry', times: 1 })
+    })
+    expect(target).toMatchObject({ sent: 1, failed: 1, total: 2 })
+    expect(r.reconcile.get('anilist')!.rows).toEqual([
+      expect.objectContaining({
+        malId: 1,
+        returned: true,
+        error: 'AniList API error: 500'
+      })
+    ])
+  })
+
+  it('a retry of the dropped row leaves the not-sent count, and it can then be sent', async () => {
+    const r = make()
+    await primaryWinsDrops(r, () => r.alFake.fail('item', { member: 'upsertEntry', times: 1 }))
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'primary')])
+    await settle()
+    expect(r.reconcile.get('anilist')!.targets[0]).toMatchObject({
+      sent: 2,
+      failed: 0,
+      total: 2
+    })
+    expect(r.alFake.rows.get(1)!.values.episodes).toBe(5)
+    expect(r.reconcile.get('anilist')!.rows).toEqual([])
+  })
+})
+
 describe('remove', () => {
   async function onlyOnAniList(r: Rig): Promise<void> {
     r.shikiHas([2, rv()])
@@ -867,6 +986,7 @@ describe('resumable', () => {
       {
         trackerId: 'mal',
         sent: 0,
+        failed: 0,
         total: 1,
         etaMs: null,
         error: 'Offline: sends once you reconnect'

@@ -121,11 +121,14 @@ function decisionsArg(value: unknown): ReconcileDecision[] {
     for (const f of fields) {
       if (!RATE_FIELD_NAMES.includes(f as SyncRateField)) throw new Error(`Invalid field: ${f}`)
     }
+    // A `differs` choice carries its losing side as shown; an add or a remove doesn't.
+    const differs = choice === 'primary' || choice === 'other'
     return {
       malId: malIdArg(d.malId),
       choice,
       fields: fields as SyncRateField[],
-      values: rateValuesArg(d.values)
+      values: rateValuesArg(d.values),
+      loser: differs ? rateValuesArg(d.loser) : null
     }
   })
 }

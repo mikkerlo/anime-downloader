@@ -858,6 +858,40 @@ describe('a dropped reconcile item is not sent (#758)', () => {
     ])
   })
 
+  it('the re-read after a drop fails: the row stays visible with its error, and the next start re-reads it (#758)', async () => {
+    const r = make()
+    const target = await primaryWinsDrops(r, () => {
+      r.alFake.fail('item', { member: 'upsertEntry', times: 1 })
+      r.alFake.fail('network', { member: 'listEntries', times: 1 })
+    })
+    expect(target).toMatchObject({ sent: 1, failed: 1, total: 2 })
+    // The enqueue patch still says 5, so the diff alone would list nothing.
+    expect(r.anilist.cachedRate(1)!.values.episodes).toBe(5)
+    expect(r.reconcile.get('anilist')!.rows).toEqual([
+      expect.objectContaining({
+        malId: 1,
+        category: 'differs',
+        returned: true,
+        error: 'AniList API error: 404',
+        fields: ['episodes'],
+        primary: rv(),
+        other: rv({ episodes: 3 })
+      })
+    ])
+    // The next start retries the re-read: the row is the diff's again.
+    const resumed = await r.reconcile.start('anilist')
+    expect(r.anilist.cachedRate(1)!.values.episodes).toBe(3)
+    expect(resumed.rows).toEqual([
+      expect.objectContaining({
+        malId: 1,
+        category: 'differs',
+        returned: true,
+        error: 'AniList API error: 404',
+        other: rv({ episodes: 3 })
+      })
+    ])
+  })
+
   it('a retry of the dropped row leaves the not-sent count, and it can then be sent', async () => {
     const r = make()
     await primaryWinsDrops(r, () => r.alFake.fail('item', { member: 'upsertEntry', times: 1 }))

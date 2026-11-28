@@ -535,8 +535,10 @@ the current primary. The diff engine is pure,
   A reconcile item the drain drops (an `item`-class error, or 24 h of 5xx)
   counts as not sent (the target's `failed`, "N of M sent · K not sent"),
   never as sent; its row returns with the error, and the target's list is
-  re-read once that page settles so the diff shows what the server kept. A
-  new decision for the row retries it.
+  re-read once that page settles so the diff shows what the server kept. If
+  that re-read fails, the row is still shown, rebuilt from what the sheet
+  showed, and the next page or start re-reads the list again. A new
+  decision for the row retries it.
 - **Remove** is a direct `deleteEntry` on the reviewed tracker, at the
   `reconcile` class, made only while online and never on Shikimori or into a
   queue. A 404 is success (both providers say so), and success drops the

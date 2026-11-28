@@ -112,7 +112,9 @@ interface Held {
    */
   added: Set<number>
   /** Why a decided row wasn't written: a failed remove, or a dropped item's error. */
-  rowErrors: Map<number, { error: string; target: TrackerId }>
+  rowErrors: Map<number, { error: string; target: TrackerId; decision?: ReconcileDecision }>
+  /** The decision behind each queued entry, by MAL id: a drop's row is rebuilt from it. */
+  queued: Map<number, ReconcileDecision>
   runners: Map<TrackerId, Runner>
 }
 
@@ -301,6 +303,10 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       // A resumed review re-reads only what failed: the list, or the lookups.
       else if (h.readError) await begin(h, { list: true })
       else if ((needsLookup(h)?.malIds.length ?? 0) > 0) await begin(h, { list: false })
+      // A target whose re-read after a drop failed is re-read now.
+      for (const r of h.runners.values()) {
+        if (r.dropped && !r.running && (await reread(r))) r.dropped = false
+      }
       return snapshot(h)
     }
     h = {
@@ -316,6 +322,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       returned: new Set(),
       added: new Set(),
       rowErrors: new Map(),
+      queued: new Map(),
       runners: new Map()
     }
     held.set(id, h)
@@ -374,6 +381,22 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
   const settledAdd = (h: Held, d: ReconcileDiffRow): boolean =>
     h.added.has(d.malId) && (d.category === 'only-primary' || d.category === 'only-other')
 
+  /** A decided row as the sheet showed it: the winner's values and the loser's. */
+  function shownRow(
+    d: ReconcileDecision
+  ): Pick<TrackerReconcileRow, 'category' | 'primary' | 'other' | 'fields'> {
+    switch (d.choice) {
+      case 'primary':
+        return { category: 'differs', primary: d.values, other: d.loser, fields: [...d.fields] }
+      case 'other':
+        return { category: 'differs', primary: d.loser, other: d.values, fields: [...d.fields] }
+      case 'add-to-other':
+        return { category: 'only-primary', primary: d.values, other: null, fields: [] }
+      default:
+        return { category: 'only-other', primary: null, other: d.values, fields: [] }
+    }
+  }
+
   function snapshot(h: Held): TrackerReconcileState {
     const rows: TrackerReconcileRow[] = diff(h)
       .filter((d) => !settledAdd(h, d))
@@ -394,6 +417,22 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
           ...(h.returned.has(d.malId) ? { returned: true } : {})
         }
       })
+    // A dropped item whose re-read hasn't landed: its enqueue patch still makes
+    // the pair look equal, so the row is rebuilt from what the sheet showed.
+    const listed = new Set(rows.map((x) => x.malId))
+    for (const [malId, failure] of h.rowErrors) {
+      const d = failure.decision
+      if (!d || listed.has(malId)) continue
+      rows.push({
+        key: `mal:${malId}`,
+        malId,
+        ...display(h, malId),
+        ...shownRow(d),
+        error: failure.error,
+        returned: true
+      })
+    }
+    rows.sort((a, b) => (a.malId as number) - (b.malId as number))
     h.unkeyed.forEach((u, i) =>
       rows.push({
         key: `unkeyed:${i}`,
@@ -526,10 +565,8 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       }
       // A dropped item's enqueue patch is still in the target's cache: the
       // list shows what the server kept, so its row comes back in the diff.
-      if (r.dropped && current(h)) {
-        r.dropped = false
-        await reread(r)
-      }
+      // Cleared only once the re-read lands: the next page or start retries it.
+      if (r.dropped && current(h) && (await reread(r))) r.dropped = false
       emitApply(h, r)
     }
     // The adds' created entries reach the target's cache through its list.
@@ -539,11 +576,14 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     }
   }
 
-  async function reread(r: Runner): Promise<void> {
+  /** Whether the target's list landed in its cache. */
+  async function reread(r: Runner): Promise<boolean> {
     try {
-      await instance(r.target).refreshRates({ keepQueued: true, priority: 'reconcile' })
+      const t = instance(r.target)
+      return (await t.refreshRates({ keepQueued: true, priority: 'reconcile' })) !== null
     } catch (err) {
       log.warn(`[reconcile] re-reading ${TRACKER_LABELS[r.target]} failed:`, err)
+      return false
     }
   }
 
@@ -574,8 +614,10 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
         { target: r.target, cause: 'reconcile' }
       )
       const entry = outcome.kind === 'queued' ? outcome.entry : null
-      if (entry) r.outstanding.add(keyOf(entry.malId, entry.queuedAt))
-      else r.sent += 1
+      if (entry) {
+        r.outstanding.add(keyOf(entry.malId, entry.queuedAt))
+        h.queued.set(d.malId, d)
+      } else r.sent += 1
       if (entry && (d.choice === 'add-to-other' || d.choice === 'add-to-primary')) {
         h.added.add(d.malId)
         r.added = true
@@ -638,7 +680,12 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       if (dropped > 0) {
         h.returned.add(e.malId)
         h.added.delete(e.malId)
-        h.rowErrors.set(e.malId, { error: e.error ?? 'Not sent', target: trackerId })
+        const decision = h.queued.get(e.malId)
+        h.rowErrors.set(e.malId, {
+          error: e.error ?? 'Not sent',
+          target: trackerId,
+          ...(decision ? { decision } : {})
+        })
         r.dropped = true
       }
       const live = new Set(

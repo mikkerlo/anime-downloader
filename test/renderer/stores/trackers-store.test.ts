@@ -1732,6 +1732,55 @@ describe('useTrackersStore — a review finishing in the background (#774)', () 
     }
   })
 
+  it('Open review and Close inside the retry window: the retry never runs, and no summary toast follows (#780 review)', async () => {
+    const store = await inBackground()
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      reconcileGet.mockRejectedValueOnce(new Error('ipc down'))
+      emit.reconcileProgress(applied(10, { final: true }))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(reconcileGet).toHaveBeenCalledTimes(1)
+      reconcileStart.mockResolvedValue(
+        review({ rows: [], targets: [target({ sent: 10, settled: true })] })
+      )
+      await store.openReconcileSheet('anilist')
+      store.closeReconcile()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(reconcileGet).toHaveBeenCalledTimes(1)
+      expect(store.reconcileFinished).toEqual({})
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a completion get that fails after the sheet reopened neither warns nor retries (#780 review)', async () => {
+    const store = await inBackground()
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const late = deferred<TrackerReconcileState | null>()
+      reconcileGet.mockImplementation(() => late.promise)
+      emit.reconcileProgress(applied(10, { final: true }))
+      await vi.advanceTimersByTimeAsync(0)
+      reconcileStart.mockResolvedValue(
+        review({ rows: [], targets: [target({ sent: 10, settled: true })] })
+      )
+      await store.openReconcileSheet('anilist')
+      late.reject(new Error('ipc down'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(warn).not.toHaveBeenCalled()
+      store.closeReconcile()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(reconcileGet).toHaveBeenCalledTimes(1)
+      expect(store.reconcileFinished).toEqual({})
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   it('an apply event that lands while End review waits on main is cleared once it answers: no row, no chip lift (#780 review)', async () => {
     const store = await inBackground()
     const cancelled = deferred<undefined>()

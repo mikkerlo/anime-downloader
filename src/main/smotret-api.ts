@@ -123,6 +123,8 @@ export class SmotretApi {
 
   async getAnime(id: number): Promise<{ data: AnimeDetail }> {
     const json = (await this.request(`/series/${id}`)) as { data: AnimeDetail }
+    // Announced titles come back with no `episodes` key at all (#781).
+    json.data.episodes ??= []
     for (const ep of json.data.episodes) {
       ep.episodeInt = String(ep.episodeInt)
     }

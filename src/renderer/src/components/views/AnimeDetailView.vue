@@ -31,6 +31,7 @@ import { rateText, useSharedLibrariesStore } from '../../stores/shared-libraries
 import { TrackerKey, SkipDetectionKey, EpisodeListKey, EpisodeDownloadsKey } from '../detail/keys';
 import { TRANSLATION_TYPES } from '../detail/translation-types';
 import { buildTitleRatings } from '../detail/ratings';
+import { ipcErrorText } from '../../lib/ipc-error';
 
 const props = defineProps<{
   animeId: number;
@@ -51,6 +52,26 @@ const recentlyViewed = useRecentlyViewedStore();
 
 const anime = ref<AnimeDetail | null>(null);
 const loading = ref(true);
+// A cold open whose `get-anime` failed with nothing painted (#781). Set until a
+// load paints the title; the fallback page shows it with Back and Retry.
+const loadError = ref<string | null>(null);
+
+// The fallback page's hero (#781): the card the title was opened from, else its
+// Recently viewed entry (Home loads that list at startup and stays mounted).
+const fallbackSnapshot = computed<AnimeSearchResult | null>(
+  () =>
+    libraryStore.openedSnapshot(props.animeId) ??
+    recentlyViewed.entries.find((e) => e.animeId === props.animeId)?.anime ??
+    null
+);
+const fallbackTitle = computed(() =>
+  fallbackSnapshot.value ? _getAnimeName(fallbackSnapshot.value) : `Title #${props.animeId}`
+);
+const fallbackPoster = computed(() =>
+  fallbackSnapshot.value?.posterUrlSmall
+    ? getPosterSrc(props.animeId, fallbackSnapshot.value.posterUrlSmall, libraryStore.posterIds)
+    : ''
+);
 
 // Attached Shared Libraries (#578). A title that is only on a drive renders in
 // the attached form, from the drive's snapshot, with no network and no
@@ -155,6 +176,7 @@ const {
   currentPage,
   focusApplied,
   loadingEpisodes,
+  episodesLoadError,
   filteredEpisodes,
   episodeRows,
   isPaginated,
@@ -167,6 +189,11 @@ const {
   applyFocusEpisode,
   resetEpisodeOverrides
 } = episodeList;
+
+// Announced titles, or every episode inactive (#781): a note in place of the
+// list. Keyed on the list, not series `isActive`, so a title whose episodes
+// were all pulled reads the same.
+const noEpisodes = computed(() => !loadingEpisodes.value && filteredEpisodes.value.length === 0);
 
 const trackerRate = useTrackerRate({ anime, shikimoriStore, trackersStore });
 provide(TrackerKey, trackerRate);
@@ -243,8 +270,9 @@ function onMouseBack(e: MouseEvent): void {
 
 onMounted(async () => {
   window.addEventListener('mouseup', onMouseBack);
-  playerMode.value =
-    ((await window.api.getSetting('playerMode')) as string as typeof playerMode.value) || 'system';
+  // A failed settings read keeps the default rather than hanging on "Loading…" (#781).
+  const savedPlayerMode = await window.api.getSetting('playerMode').catch(() => null);
+  playerMode.value = (savedPlayerMode as string as typeof playerMode.value) || 'system';
   await prefs.loadInitialTranslationType(props.initialPrefs?.translationType);
 
   window.api
@@ -322,11 +350,24 @@ watch(appOffline, (offline) => {
     return;
   }
   if (loading.value) return;
+  // As before #781: the online edge shows "Loading…", not the online error.
+  loadError.value = null;
+  reloadDetail();
+});
+
+// Loads a page that painted nothing: the back-online edge above, and Retry on
+// the fallback page (#781). `loadError` stays set until the load settles, so a
+// Retry keeps the fallback (Back, "Retrying…") on screen instead of "Loading…".
+function reloadDetail(): void {
+  if (loading.value || disposed) return;
   loading.value = true;
   void loadDetail().then((current) => {
-    if (current && anime.value) void trackerRate.loadTrackerData(chronology.loadRelated);
+    if (!current || !anime.value) return;
+    // The mount tail matched the queue against a page with no title.
+    updateDownloadGroups(downloadsStore.groups);
+    void trackerRate.loadTrackerData(chronology.loadRelated);
   });
-});
+}
 
 // Cache paint, then the network (#196). False when the mount was superseded.
 async function loadDetail(): Promise<boolean> {
@@ -344,13 +385,13 @@ async function loadDetail(): Promise<boolean> {
       cachedAt.value = cached.cachedAt;
       cacheStale.value = cached.stale;
       loading.value = false;
+      loadError.value = null;
       renderedFromCache = true;
       recordViewOnce(strippedAnime(), cached.data.myAnimeListId ?? null);
+      libraryStore.clearOpenedSnapshot(props.animeId);
       // Single file scan per open (#196) — the background getAnime refresh below
       // does NOT re-run it.
-      await loadPageEpisodes();
-      await checkFileStatus();
-      if (!props.initialPrefs?.translationType) applyDownloadedTranslationDefault();
+      applyTranslationDefaultOnLoad(await settlePageLoad());
     }
   } catch (err) {
     console.error('Failed to read anime cache:', err);
@@ -373,18 +414,22 @@ async function loadDetail(): Promise<boolean> {
       dataSource.value = res.source;
       // Also the back-online load of a page that painted nothing offline.
       recordViewOnce(strippedAnime(), res.data?.myAnimeListId ?? null);
+      libraryStore.clearOpenedSnapshot(props.animeId);
       // No setAnimeCache here: the get-anime handler already persisted the
       // fresh detail on an 'api' response, so a renderer echo would only
       // rewrite the store file a second time.
-      await Promise.all([loadPageEpisodes(), checkFileStatus()]);
+      const episodesLoaded = await settlePageLoad();
       if (disposed || gen !== loadGeneration) return false;
-      if (!props.initialPrefs?.translationType) {
-        applyDownloadedTranslationDefault();
-      }
+      applyTranslationDefaultOnLoad(episodesLoaded);
     } catch (err) {
       console.error('Failed to load anime detail view:', err);
+      // Nothing painted: the fallback page (Back, the error, Retry), not a blank one.
+      if (!disposed && gen === loadGeneration && !anime.value) loadError.value = ipcErrorText(err);
     } finally {
-      if (!disposed && gen === loadGeneration) loading.value = false;
+      if (!disposed && gen === loadGeneration) {
+        loading.value = false;
+        if (anime.value) loadError.value = null;
+      }
     }
   }
   return true;
@@ -427,6 +472,47 @@ async function refreshAnimeInBackground(gen: number): Promise<void> {
     // Offline / refresh failed — the cache paint stands; leave dataSource='cache'.
   }
 }
+
+// The page's translations and its file scan, settled together on both the
+// cache paint and the cold open (#781): a failed translations fetch skips
+// neither the scan that marks downloaded episodes nor the translation default.
+// True when the translations loaded.
+async function settlePageLoad(): Promise<boolean> {
+  const [episodesResult, filesResult] = await Promise.allSettled([
+    loadPageEpisodes(),
+    checkFileStatus()
+  ]);
+  if (episodesResult.status === 'rejected') {
+    console.error('Failed to load the episode translations:', episodesResult.reason);
+  }
+  if (filesResult.status === 'rejected') {
+    console.error('Failed to scan the episode files:', filesResult.reason);
+  }
+  return episodesResult.status === 'fulfilled';
+}
+
+// The downloaded-translation default needs the translations for its author:
+// after a failed fetch it is applied again once a later one lands (the list's
+// Retry, a page change).
+let translationDefaultPending = false;
+
+function applyTranslationDefaultOnLoad(episodesLoaded: boolean): void {
+  if (props.initialPrefs?.translationType) return;
+  applyDownloadedTranslationDefault();
+  translationDefaultPending = !episodesLoaded;
+}
+
+// A pick from either select (a user `change`, never the default's own write)
+// wins over the pending default, so a Retry doesn't put it back.
+function keepManualTranslationPick(): void {
+  translationDefaultPending = false;
+}
+
+watch(loadingEpisodes, (busy) => {
+  if (busy || !translationDefaultPending || episodesLoadError.value) return;
+  translationDefaultPending = false;
+  applyDownloadedTranslationDefault();
+});
 
 // Wraps the prefs composable's helper so call sites stay terse.
 function applyDownloadedTranslationDefault(): void {
@@ -654,7 +740,7 @@ const ratings = computed(() =>
 
 <template>
   <main class="detail-view">
-    <div v-if="loading" class="status-text">Loading…</div>
+    <div v-if="loading && !loadError" class="status-text">Loading…</div>
 
     <div v-else-if="anime" class="body">
       <div class="detail-hero">
@@ -865,10 +951,10 @@ const ratings = computed(() =>
       <div class="detail-cols">
         <div class="ep-section">
           <div class="ep-toolbar">
-            <div>
+            <div v-if="!noEpisodes">
               <span class="select-label">Translation type</span>
               <div class="select-wrap">
-                <select v-model="translationType">
+                <select v-model="translationType" @change="keepManualTranslationPick">
                   <option v-for="t in TRANSLATION_TYPES" :key="t.value" :value="t.value">
                     {{ t.label }} ({{ translationTypeCounts.get(t.value) || 0 }}/{{
                       filteredEpisodes.length
@@ -886,10 +972,10 @@ const ratings = computed(() =>
                 </svg>
               </div>
             </div>
-            <div>
+            <div v-if="!noEpisodes">
               <span class="select-label">Author</span>
               <div class="select-wrap">
-                <select v-model="selectedAuthor">
+                <select v-model="selectedAuthor" @change="keepManualTranslationPick">
                   <option v-for="[author, count] in availableAuthors" :key="author" :value="author">
                     {{ author }} ({{ count }}/{{ filteredEpisodes.length }})
                   </option>
@@ -913,7 +999,7 @@ const ratings = computed(() =>
               :disabled="
                 episodeRows.every((r) => !r.selectedTr) || downloading || !!downloadBlockedReason
               "
-              :title="downloadBlockedReason ?? undefined"
+              :title="downloadBlockedReason ?? (noEpisodes ? 'No episodes yet' : undefined)"
             >
               {{
                 downloading
@@ -939,7 +1025,15 @@ const ratings = computed(() =>
             <span class="muted">{{ filteredEpisodes.length }} total</span>
           </div>
 
+          <div v-if="noEpisodes" class="empty-state no-episodes" data-testid="detail-no-episodes">
+            <p class="no-episodes-head">No episodes yet</p>
+            <p>
+              smotret-anime lists this title but no episodes for it yet. Announced titles get their
+              episodes here once they air.
+            </p>
+          </div>
           <EpisodeList
+            v-else
             :player-mode="playerMode"
             :translation-type="translationType"
             :poster-url="posterSrc"
@@ -952,7 +1046,7 @@ const ratings = computed(() =>
             :exclude="localEpisodeInts"
           />
 
-          <SkipDetectionPanel :filtered-episodes="filteredEpisodes" />
+          <SkipDetectionPanel v-if="!noEpisodes" :filtered-episodes="filteredEpisodes" />
         </div>
 
         <aside class="detail-side">
@@ -1041,7 +1135,64 @@ const ratings = computed(() =>
         </div>
       </div>
     </div>
-    <OfflineNotice v-else-if="appOffline" reason="This title needs an internet connection" />
+    <div
+      v-else-if="appOffline || loadError"
+      class="body load-fallback"
+      :data-testid="appOffline ? 'detail-offline' : 'detail-load-error'"
+    >
+      <div class="detail-hero">
+        <div class="detail-top">
+          <div v-if="fallbackPoster" class="detail-poster">
+            <img :src="fallbackPoster" :alt="fallbackTitle" />
+          </div>
+          <div class="detail-meta">
+            <button class="btn btn-ghost btn-sm back-btn" @click="libraryStore.closeAnime()">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                width="15"
+                height="15"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"
+                />
+              </svg>
+              Back
+            </button>
+            <h2 class="fallback-title" data-testid="detail-fallback-title">
+              {{ fallbackTitle }}
+            </h2>
+          </div>
+        </div>
+      </div>
+      <OfflineNotice v-if="appOffline" reason="This title needs an internet connection" />
+      <div v-else class="empty-state">
+        <div class="es-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"
+            />
+          </svg>
+        </div>
+        <p>Couldn't load this title from smotret-anime.</p>
+        <p class="load-error-text">{{ loadError }}</p>
+        <button
+          type="button"
+          class="retry-btn"
+          data-testid="detail-load-retry"
+          :disabled="loading"
+          @click="reloadDetail"
+        >
+          {{ loading ? 'Retrying…' : 'Retry' }}
+        </button>
+      </div>
+    </div>
     <CleanupModal
       v-if="cleanupModalOpen && anime"
       :anime-id="props.animeId"
@@ -1446,5 +1597,65 @@ const ratings = computed(() =>
 .attached-form.unplugged .detail-poster img {
   opacity: 0.45;
   filter: grayscale(0.8);
+}
+
+/* No episodes yet (#781): a small note, not a page-sized empty state. */
+.empty-state.no-episodes {
+  padding: 28px 20px 32px;
+}
+
+.no-episodes .no-episodes-head {
+  color: var(--text);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+/* The fallback page (#781): the hero's h1 look, on an h2 (no title painted). */
+.detail-meta .fallback-title {
+  font-family: var(--font-display);
+  font-size: 2.1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+.load-fallback .empty-state {
+  padding: 48px 20px;
+}
+
+.load-fallback .empty-state p {
+  margin-bottom: 8px;
+}
+
+.load-fallback .load-error-text {
+  color: var(--text-faint);
+  font-size: 0.85rem;
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+
+.retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  padding: 8px 14px;
+  border-radius: var(--radius-btn);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.retry-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.retry-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 </style>

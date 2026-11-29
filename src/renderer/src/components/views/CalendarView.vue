@@ -180,7 +180,8 @@ function accountsReady(): Promise<void> {
 }
 
 async function load(force = false): Promise<void> {
-  await loadViewSetting();
+  // A failed read keeps the week view rather than aborting the load (#781).
+  await loadViewSetting().catch(() => {});
   await accountsReady();
   // The resolved `calendar` source (#709): AniList or Shikimori. MyAnimeList
   // has no airing schedule, so a MAL-only account has none.

@@ -19,12 +19,23 @@ const {
   currentPage,
   totalPages,
   isPaginated,
-  goToPage
+  goToPage,
+  episodesLoadError,
+  loadPageEpisodes
 } = list;
+
+// The rejection is already shown inline as `episodesLoadError`.
+function retryEpisodes(): void {
+  loadPageEpisodes().catch((err) => console.warn('[anime-detail] translations retry failed:', err));
+}
 </script>
 
 <template>
   <div v-if="loadingEpisodes" class="status-text">Loading episodes...</div>
+  <div v-else-if="episodesLoadError" class="load-error" data-testid="episodes-load-error">
+    <span>Couldn't load translations.</span>
+    <button type="button" class="retry-btn" @click="retryEpisodes">Retry</button>
+  </div>
 
   <div v-if="isPaginated" class="pagination">
     <button class="page-btn" :disabled="currentPage === 0" @click="goToPage(currentPage - 1)">
@@ -85,6 +96,32 @@ const {
   color: var(--text-faint);
   font-size: 1.05rem;
   padding: 40px 0;
+}
+
+.load-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-3);
+  font-size: 0.95rem;
+  padding: 16px 0 20px;
+}
+
+.retry-btn {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  padding: 6px 12px;
+  border-radius: var(--radius-btn);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.retry-btn:hover {
+  background: var(--surface-3);
 }
 
 .pagination {

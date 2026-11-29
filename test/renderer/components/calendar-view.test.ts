@@ -334,3 +334,27 @@ describe('CalendarView — not connected', () => {
     expect(getCalendar).not.toHaveBeenCalled()
   })
 })
+
+// #781: `load()` awaited the view setting outside its try, so a failed read
+// aborted the load before the calendar read and fell to the empty state.
+describe('CalendarView — a failed view-setting read (#781)', () => {
+  it('still reads the calendar and renders the entries, on the week view', async () => {
+    const getCalendar = vi
+      .fn()
+      .mockResolvedValue(
+        resultFrom([entry(new Date(2026, 2, 18, 20, 0, 0), 'Frieren')], Date.now(), false)
+      )
+    stubWith({
+      ...BASE,
+      getSetting: vi.fn().mockRejectedValue(new Error('store read failed')),
+      trackerGetCalendar: getCalendar
+    })
+    const wrapper = mount(CalendarView)
+    await flushPromises()
+
+    expect(getCalendar).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAll('.ce-title').map((t) => t.text())).toEqual(['Frieren'])
+    // The default: one week per page.
+    expect(wrapper.findAll('.cal-col')).toHaveLength(7)
+  })
+})

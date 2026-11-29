@@ -411,7 +411,7 @@ onUnmounted(() => {
                 :prioritized="priorityIds.has(a.id)"
                 @toggle-star="toggleStar"
                 @toggle-priority="togglePriority"
-                @click="libraryStore.openAnime(a.id)"
+                @click="libraryStore.openAnime(a.id, undefined, a)"
               />
               <button
                 class="cw-dismiss rv-remove"
@@ -450,7 +450,7 @@ onUnmounted(() => {
               :prioritized="priorityIds.has(a.id)"
               @toggle-star="toggleStar"
               @toggle-priority="togglePriority"
-              @click="libraryStore.openAnime(a.id)"
+              @click="libraryStore.openAnime(a.id, undefined, a)"
             />
           </div>
         </template>

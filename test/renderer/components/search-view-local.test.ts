@@ -560,7 +560,14 @@ describe('SearchView — titles on an attached Shared Library (#583)', () => {
     const openAnime = vi.spyOn(store, 'openAnime')
     await submit(wrapper, 'frieren')
     await wrapper.find('[data-testid="local-card"] .acard').trigger('click')
-    expect(openAnime).toHaveBeenCalledWith(101)
+    // The card rides along as the detail page's fallback hero (#781), with the
+    // drive poster moved to the id's own scheme URL, as the star stores it.
+    expect(openAnime).toHaveBeenCalledWith(
+      101,
+      undefined,
+      expect.objectContaining({ id: 101, posterUrlSmall: 'anime-poster://101' })
+    )
+    expect(store.openedSnapshot(101)).toMatchObject({ id: 101 })
   })
 
   it("starring a drive title stores the poster as anime-poster://<id>, as the tab's star does", async () => {

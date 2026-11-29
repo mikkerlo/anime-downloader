@@ -1,0 +1,33 @@
+{
+  "data": {
+    "id": 44015,
+    "title": "Поднятие уровня в одиночку: За гранью системы / Ore dake Level Up na Ken: Beyond the System",
+    "titles": {
+      "romaji": "Ore dake Level Up na Ken: Beyond the System",
+      "ru": "Поднятие уровня в одиночку: За гранью системы",
+      "en": "Solo Leveling: Beyond the System",
+      "ja": "劇場版 俺だけレベルアップな件 -Beyond the System-"
+    },
+    "posterUrl": "https://smotret-anime.com/posters/44015.27372657354.jpg",
+    "posterUrlSmall": "https://smotret-anime.com/posters/44015.27372657354.200x600.0.jpg",
+    "numberOfEpisodes": 1,
+    "type": "movie",
+    "typeTitle": "Фильм",
+    "year": 0,
+    "season": "",
+    "isActive": 0,
+    "isAiring": 0,
+    "myAnimeListId": 64546,
+    "descriptions": [
+      {
+        "source": "shikimori.me",
+        "value": "Продолжение  «Поднятие уровня в одиночку 2: Восстаньте из тени»."
+      }
+    ],
+    "genres": [
+      { "id": 1, "title": "Экшен" },
+      { "id": 2, "title": "Приключения" },
+      { "id": 10, "title": "Фэнтези" }
+    ]
+  }
+}

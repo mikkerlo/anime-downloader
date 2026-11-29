@@ -86,7 +86,8 @@ describe('LibraryView — multi-select export (#574)', () => {
     await flushPromises()
     const openAnime = vi.spyOn(useLibraryStore(), 'openAnime')
     await w.findAll('.acard')[1].trigger('click')
-    expect(openAnime).toHaveBeenCalledWith(2)
+    // The card rides along as the detail page's fallback hero (#781).
+    expect(openAnime).toHaveBeenCalledWith(2, undefined, expect.objectContaining({ id: 2 }))
   })
 
   it('Done leaves select mode and clears the selection', async () => {

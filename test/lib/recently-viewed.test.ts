@@ -83,7 +83,7 @@ describe('recently-viewed — normalize', () => {
     expect(normalize('[]')).toEqual([])
   })
 
-  it('drops rows with a non-integer or missing id and rows without anime', () => {
+  it('drops rows with a non-integer or missing id, rows without anime, and rows whose anime.id differs', () => {
     const list = normalize([
       row(1, 10),
       { ...row(2, 9), animeId: 2.5 },
@@ -93,9 +93,16 @@ describe('recently-viewed — normalize', () => {
       { ...row(6, 5), anime: null },
       null,
       'junk',
-      row(7, 4)
+      row(7, 4),
+      // Home keys, opens and removes a card by `anime.id` (#771 review).
+      { ...row(8, 3), anime: {} },
+      { ...row(9, 3), anime: anime(10) },
+      { ...row(11, 3), anime: 'x' },
+      // A dropped row doesn't claim its id: a later good row for 9 stays.
+      row(9, 2)
     ])
-    expect(ids(list)).toEqual([1, 7])
+    expect(ids(list)).toEqual([1, 7, 9])
+    expect(list.every((e) => e.anime.id === e.animeId)).toBe(true)
   })
 
   it('dedupes so the first occurrence wins', () => {

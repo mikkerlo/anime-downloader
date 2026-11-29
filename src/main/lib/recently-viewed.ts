@@ -54,7 +54,8 @@ export function normalize(list: unknown, max = RECENTLY_VIEWED_MAX): RecentlyVie
     if (!row || typeof row !== 'object') continue
     const r = row as Partial<RecentlyViewedEntry>
     if (!isId(r.animeId) || seen.has(r.animeId)) continue
-    if (!r.anime || typeof r.anime !== 'object') continue
+    // Home keys, opens and removes a card by `anime.id`, so it must match.
+    if (!r.anime || typeof r.anime !== 'object' || r.anime.id !== r.animeId) continue
     seen.add(r.animeId)
     out.push({
       animeId: r.animeId,

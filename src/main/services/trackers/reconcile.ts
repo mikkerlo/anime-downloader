@@ -17,6 +17,7 @@
 //   never on Shikimori and never queued; success drops its cached row.
 
 import type { QueuedTrackerUpdate } from '../../lib/shikimori-queue'
+import type { RateValues } from '../../lib/shikimori-rate'
 import {
   reconcileDiff,
   recomputeDecision,
@@ -56,7 +57,10 @@ export interface ReconcileIdMap {
 
 export interface TrackerReconcileDeps {
   store: StorageService
-  trackers: Pick<TrackerFanOut, 'applyChange' | 'projection' | 'primary' | 'syncServices'>
+  trackers: Pick<
+    TrackerFanOut,
+    'applyChange' | 'projection' | 'projectionReader' | 'primary' | 'syncServices'
+  >
   broadcast: (channel: string, ...args: unknown[]) => void
   /** `tracker:reconcile-progress`, passed in from `index.ts`. */
   progressChannel: string
@@ -108,6 +112,11 @@ interface Held {
   lookupErrors: Map<number, string>
   /** Held decisions, in the order they were made; a page takes the first. */
   decisions: Map<number, ReconcileDecision>
+  /**
+   * A page's decisions not queued yet: the page yields between them (#773),
+   * and a snapshot in the gap still shows them as decided.
+   */
+  inPage: Map<number, ReconcileDecision>
   returned: Set<number>
   /**
    * Adds already queued. The drain's create has no cached row to patch, so the
@@ -120,6 +129,19 @@ interface Held {
   /** The decision behind each queued entry, by MAL id: a drop's row is rebuilt from it. */
   queued: Map<number, ReconcileDecision>
   runners: Map<TrackerId, Runner>
+}
+
+/**
+ * Both sides of a review read once, for one synchronous `snapshot` or
+ * `landed` (#773): never kept across an await, where it would answer from a
+ * stale read.
+ */
+interface ReadScope {
+  projection: Record<'primary' | 'other', (malId: number) => RateValues | null>
+  /** Every MAL id either side projects. */
+  malIds: number[]
+  /** The first cached row per MAL id, the primary's before the reviewed tracker's: `display`'s. */
+  rows: Map<number, { t: Instance; row: unknown }>
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -148,15 +170,37 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     (store.get(TRACKER_KEYS[id].userRates) as unknown[] | undefined) ?? []
 
   /** Every MAL id the tracker projects: its cached rows and its live queue. */
-  function projectedMalIds(id: TrackerId): number[] {
+  function projectedMalIds(id: TrackerId, rows: unknown[] = cachedRows(id)): number[] {
     const t = instance(id)
     const ids = new Set<number>()
-    for (const row of cachedRows(id)) {
+    for (const row of rows) {
       const malId = t.rateCache.malIdOf(row)
       if (typeof malId === 'number') ids.add(malId)
     }
     for (const q of liveQueue(id)) ids.add(q.malId)
     return [...ids]
+  }
+
+  function readScope(h: Held): ReadScope {
+    const rows = new Map<number, { t: Instance; row: unknown }>()
+    const malIds: number[] = []
+    for (const id of [h.primary, h.other]) {
+      const t = instance(id)
+      const cached = cachedRows(id)
+      for (const row of cached) {
+        const malId = t.rateCache.malIdOf(row)
+        if (typeof malId === 'number' && !rows.has(malId)) rows.set(malId, { t, row })
+      }
+      malIds.push(...projectedMalIds(id, cached))
+    }
+    return {
+      projection: {
+        primary: trackers.projectionReader(h.primary),
+        other: trackers.projectionReader(h.other)
+      },
+      malIds,
+      rows
+    }
   }
 
   function current(h: Held): boolean {
@@ -323,6 +367,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       unkeyed: [],
       lookupErrors: new Map(),
       decisions: new Map(),
+      inPage: new Map(),
       returned: new Set(),
       added: new Set(),
       rowErrors: new Map(),
@@ -345,30 +390,26 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     return { state: 'pending', error: h.lookupErrors.get(malId) ?? null }
   }
 
-  function diff(h: Held): ReconcileDiffRow[] {
+  function diff(h: Held, scope: ReadScope): ReconcileDiffRow[] {
     return reconcileDiff({
       primary: h.primary,
       other: h.other,
       scoreFormat: storedAnilistScoreFormat(store),
-      malIds: [...projectedMalIds(h.primary), ...projectedMalIds(h.other)],
-      primaryValues: (m) => trackers.projection(h.primary, m),
-      otherValues: (m) => trackers.projection(h.other, m),
+      malIds: scope.malIds,
+      primaryValues: scope.projection.primary,
+      otherValues: scope.projection.other,
       mapping: (m, missingOn) => mapping(m, missingOn, h)
     })
   }
 
-  function display(h: Held, malId: number): { title: string; poster: string | null } {
-    for (const id of [h.primary, h.other]) {
-      const t = instance(id)
-      const row = cachedRows(id).find((r) => t.rateCache.malIdOf(r) === malId)
-      if (!row) continue
-      const e = t.rateCache.entryOf(row)
-      return {
-        title: e.anime.title || e.smotretAnime?.title || `#${malId}`,
-        poster: e.anime.poster ?? e.smotretAnime?.posterUrlSmall ?? null
-      }
+  function display(scope: ReadScope, malId: number): { title: string; poster: string | null } {
+    const found = scope.rows.get(malId)
+    if (!found) return { title: `#${malId}`, poster: null }
+    const e = found.t.rateCache.entryOf(found.row)
+    return {
+      title: e.anime.title || e.smotretAnime?.title || `#${malId}`,
+      poster: e.anime.poster ?? e.smotretAnime?.posterUrlSmall ?? null
     }
-    return { title: `#${malId}`, poster: null }
   }
 
   function targetError(target: TrackerId, r: Runner): string | null {
@@ -402,16 +443,17 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
   }
 
   function snapshot(h: Held): TrackerReconcileState {
-    const rows: TrackerReconcileRow[] = diff(h)
+    const scope = readScope(h)
+    const rows: TrackerReconcileRow[] = diff(h, scope)
       .filter((d) => !settledAdd(h, d))
       .map((d) => {
-        const decision = h.decisions.get(d.malId)?.choice
+        const decision = (h.decisions.get(d.malId) ?? h.inPage.get(d.malId))?.choice
         const error = d.category === 'pending-lookup' ? d.error : h.rowErrors.get(d.malId)?.error
         return {
           key: `mal:${d.malId}`,
           malId: d.malId,
           category: d.category,
-          ...display(h, d.malId),
+          ...display(scope, d.malId),
           primary: d.primary,
           other: d.other,
           fields: d.fields,
@@ -430,7 +472,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       rows.push({
         key: `mal:${malId}`,
         malId,
-        ...display(h, malId),
+        ...display(scope, malId),
         ...shownRow(d),
         error: failure.error,
         returned: true
@@ -546,7 +588,10 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       if (page.length >= pageSize) break
       if (targetOf(h, d) === r.target) page.push(d)
     }
-    for (const d of page) h.decisions.delete(d.malId)
+    for (const d of page) {
+      h.decisions.delete(d.malId)
+      h.inPage.set(d.malId, d)
+    }
     return page
   }
 
@@ -558,9 +603,32 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       }
       const page = nextPage(h, r)
       if (page.length === 0) break
-      for (const d of page) {
-        if (!current(h)) return
-        await queueDecision(h, r, d)
+      // Each decision leaves `inPage` once queued, and every one still there
+      // leaves it when the page ends, an early return included.
+      const leave = (d: ReconcileDecision): void => {
+        if (h.inPage.get(d.malId) === d) h.inPage.delete(d.malId)
+      }
+      try {
+        for (const [i, d] of page.entries()) {
+          if (i > 0) {
+            // A macrotask between decisions: each persists the queue, and IPC
+            // is served in between (#773). A logout in the gap ends the review.
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            if (!current(h)) return
+            if (!stillValid(h)) {
+              drop(h.other)
+              return
+            }
+          }
+          if (!current(h)) return
+          try {
+            await queueDecision(h, r, d)
+          } finally {
+            leave(d)
+          }
+        }
+      } finally {
+        for (const d of page) leave(d)
       }
       emitApply(h, r)
       if (r.outstanding.size > 0) {
@@ -587,7 +655,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
    */
   function landed(h: Held, r: Runner): void {
     r.dropped = false
-    const listed = new Set(diff(h).map((d) => d.malId))
+    const listed = new Set(diff(h, readScope(h)).map((d) => d.malId))
     for (const [malId, failure] of [...h.rowErrors]) {
       if (!failure.decision || failure.target !== r.target || listed.has(malId)) continue
       h.rowErrors.delete(malId)

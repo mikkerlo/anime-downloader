@@ -64,6 +64,9 @@ type PerTracker<T> = Partial<Record<TrackerId, T>>
 /** A row's pick in the reconcile sheet (#708): a choice main holds once applied, or a skip. */
 export type TrackerReconcilePick = TrackerReconcileChoice | 'skip'
 
+/** The least time between the starts of two reconcile gets for one tracker (#773). */
+export const RECONCILE_REFRESH_MIN_MS = 1000
+
 /** The Auto-download hint when an account is connected but nothing can be the `airing` source (#706). */
 export const AIRING_UNAVAILABLE_HINT =
   'MyAnimeList has no airing data — connect AniList or Shikimori to auto-download'
@@ -233,9 +236,16 @@ export const useTrackersStore = defineStore('trackers', () => {
     if (changed) reconcilePicks.value = { ...reconcilePicks.value, [id]: picks }
   }
 
+  // The `start` calls in flight per tracker: only then can a read event be a
+  // re-read in progress. Its reply can overtake the read's last broadcasts.
+  const reconcileStarting = new Map<TrackerId, number>()
+
   async function openReconcileSheet(id: TrackerId): Promise<void> {
+    // `start` answers with the current state: an older get's answer is dropped.
+    resetReconcileRefresh(id)
     reconcileOpenFor.value = id
     reconcileErrors.value = without(reconcileErrors.value, id)
+    reconcileStarting.set(id, (reconcileStarting.get(id) ?? 0) + 1)
     try {
       setReconcileState(id, await window.api.trackerReconcileStart(id))
     } catch (err) {
@@ -243,12 +253,15 @@ export const useTrackersStore = defineStore('trackers', () => {
         ...reconcileErrors.value,
         [id]: err instanceof Error ? err.message : String(err)
       }
+    } finally {
+      reconcileStarting.set(id, (reconcileStarting.get(id) ?? 1) - 1)
     }
   }
   openReconcile.value = (id) => void openReconcileSheet(id)
 
   /** Closes the sheet; main keeps the review and this store keeps the picks. */
   function closeReconcile(): void {
+    if (reconcileOpenFor.value) resetReconcileRefresh(reconcileOpenFor.value)
     reconcileOpenFor.value = null
   }
 
@@ -270,6 +283,7 @@ export const useTrackersStore = defineStore('trackers', () => {
     id: TrackerId,
     decisions: TrackerReconcileDecision[]
   ): Promise<void> {
+    resetReconcileRefresh(id)
     const state = await window.api.trackerReconcileApply(id, decisions)
     const sent = new Set(decisions.map((d) => `mal:${d.malId}`))
     const picks = Object.fromEntries(
@@ -281,6 +295,7 @@ export const useTrackersStore = defineStore('trackers', () => {
 
   /** Ends the review: main drops it (queued winners stay queued) and the picks go. */
   async function cancelReconcile(id: TrackerId): Promise<void> {
+    resetReconcileRefresh(id)
     await window.api.trackerReconcileCancel(id)
     reconcileStates.value = without(reconcileStates.value, id)
     reconcilePicks.value = without(reconcilePicks.value, id)
@@ -307,15 +322,74 @@ export const useTrackersStore = defineStore('trackers', () => {
     if (count >= 2 && next.primary !== id) await openReconcileSheet(id)
   }
 
-  // Coalesced per tracker: a page settling emits per item.
-  const reconcileRefresh = new Set<TrackerId>()
+  // A page settling emits per item, and each get is a whole snapshot in main
+  // (#773): only the open sheet refreshes, one get at a time, at most one a
+  // second, with one trailing get for the events that landed in between.
+  interface ReconcileRefresh {
+    inFlight: boolean
+    dirty: boolean
+    timer: ReturnType<typeof setTimeout> | null
+    lastStart: number
+    /** Bumped by open, apply, close and cancel: a get answered after it is dropped. */
+    seq: number
+  }
+  const reconcileRefresh = new Map<TrackerId, ReconcileRefresh>()
+
+  function refreshSlot(id: TrackerId): ReconcileRefresh {
+    let s = reconcileRefresh.get(id)
+    if (!s) {
+      s = { inFlight: false, dirty: false, timer: null, lastStart: -Infinity, seq: 0 }
+      reconcileRefresh.set(id, s)
+    }
+    return s
+  }
+
+  const reconcileRefreshable = (id: TrackerId): boolean =>
+    reconcileOpenFor.value === id && !!reconcileStates.value[id]
+
+  function resetReconcileRefresh(id: TrackerId): void {
+    const s = refreshSlot(id)
+    if (s.timer) clearTimeout(s.timer)
+    s.timer = null
+    s.dirty = false
+    s.seq++
+  }
+
   function scheduleReconcileRefresh(id: TrackerId): void {
-    if (reconcileRefresh.has(id) || !reconcileStates.value[id]) return
-    reconcileRefresh.add(id)
-    queueMicrotask(() => {
-      reconcileRefresh.delete(id)
-      void refreshReconcile(id).catch(() => {})
-    })
+    if (!reconcileRefreshable(id)) return
+    refreshSlot(id).dirty = true
+    pumpReconcileRefresh(id)
+  }
+
+  function pumpReconcileRefresh(id: TrackerId): void {
+    const s = refreshSlot(id)
+    if (s.inFlight || s.timer || !s.dirty) return
+    const wait = s.lastStart + RECONCILE_REFRESH_MIN_MS - Date.now()
+    if (wait > 0) {
+      s.timer = setTimeout(() => {
+        s.timer = null
+        pumpReconcileRefresh(id)
+      }, wait)
+      return
+    }
+    s.dirty = false
+    // Checked again when a trailing get fires: the sheet may have closed since.
+    if (!reconcileRefreshable(id)) return
+    s.inFlight = true
+    s.lastStart = Date.now()
+    const seq = s.seq
+    window.api
+      .trackerReconcileGet(id)
+      .then((state) => {
+        if (seq !== s.seq || reconcileOpenFor.value !== id) return
+        if (state) setReconcileState(id, state)
+        else reconcileStates.value = without(reconcileStates.value, id)
+      })
+      .catch(() => {})
+      .finally(() => {
+        s.inFlight = false
+        pumpReconcileRefresh(id)
+      })
   }
 
   // The account half of the Auto-download gate: the `airing` source resolves,
@@ -675,10 +749,21 @@ export const useTrackersStore = defineStore('trackers', () => {
     recommendationsFeed.value = { trackerId, entries }
   })
   // The review's read and apply progress (#708): the read phase's counts are
-  // kept for the sheet's bar; every event refreshes a held review's rows.
+  // kept for the sheet's bar, and `start` answers with its rows once the read
+  // ends. A re-read of a loaded review shows as reading from its first event
+  // while its `start` is in flight; a read event that lands after `start`
+  // answered is stale (#773). An apply event refreshes the open sheet's rows.
   void window.api.onTrackerReconcileProgress((e) => {
     if (e.phase === 'read') {
       reconcileReadProgress.value = { ...reconcileReadProgress.value, [e.trackerId]: e }
+      const state = reconcileStates.value[e.trackerId]
+      if (state && state.phase !== 'reading' && (reconcileStarting.get(e.trackerId) ?? 0) > 0) {
+        reconcileStates.value = {
+          ...reconcileStates.value,
+          [e.trackerId]: { ...state, phase: 'reading' }
+        }
+      }
+      return
     }
     scheduleReconcileRefresh(e.trackerId)
   })

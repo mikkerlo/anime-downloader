@@ -1043,3 +1043,58 @@ describe('AnimeDetailView — the fallback page when get-anime fails (#781)', ()
     wrapper.unmount()
   })
 })
+
+describe('AnimeDetailView — a title with no episodes yet (#781)', () => {
+  it('renders the hero and a "No episodes yet" note; Download all is disabled with that tooltip', async () => {
+    const api = installApi({
+      getAnime: vi.fn().mockResolvedValue({ source: 'api', data: detail({ episodes: [] }) })
+    })
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.find('h1').text()).toBe('Tesuto')
+    const note = wrapper.find('[data-testid="detail-no-episodes"]')
+    expect(note.exists()).toBe(true)
+    expect(note.text()).toContain('No episodes yet')
+    expect(note.text()).toContain(
+      'smotret-anime lists this title but no episodes for it yet. Announced titles get their episodes here once they air.'
+    )
+    expect(wrapper.text()).not.toContain('Loading episodes...')
+    const all = wrapper.find('[data-testid="download-all"]')
+    expect(all.exists()).toBe(true)
+    expect(all.attributes('disabled')).toBeDefined()
+    expect(all.attributes('title')).toBe('No episodes yet')
+    // Nothing to pick a translation for, and nothing to detect skips on.
+    expect(wrapper.find('.ep-toolbar select').exists()).toBe(false)
+    expect(wrapper.find('.skip-panel').exists()).toBe(false)
+    expect(api.getEpisodesBatch).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('offline, the offline reason still wins the Download all tooltip', async () => {
+    installApi({
+      getAnimeCache: vi
+        .fn()
+        .mockResolvedValue({ data: detail({ episodes: [] }), cachedAt: Date.now() }),
+      getAnime: vi.fn().mockRejectedValue(new Error('Offline: network access is turned off')),
+      offline: offlineApi('offline-manual')
+    })
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-no-episodes"]').exists()).toBe(true)
+    const title = wrapper.find('[data-testid="download-all"]').attributes('title')
+    expect(title).toBeTruthy()
+    expect(title).not.toBe('No episodes yet')
+    wrapper.unmount()
+  })
+
+  it('a title with episodes shows no note and keeps the selectors', async () => {
+    installApi()
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-no-episodes"]').exists()).toBe(false)
+    expect(wrapper.findAll('.ep-toolbar select')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="download-all"]').attributes('title')).toBeUndefined()
+    wrapper.unmount()
+  })
+})

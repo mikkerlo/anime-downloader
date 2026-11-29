@@ -193,6 +193,11 @@ const {
   resetEpisodeOverrides
 } = episodeList;
 
+// Announced titles, or every episode inactive (#781): a note in place of the
+// list. Keyed on the list, not series `isActive`, so a title whose episodes
+// were all pulled reads the same.
+const noEpisodes = computed(() => !loadingEpisodes.value && filteredEpisodes.value.length === 0);
+
 const trackerRate = useTrackerRate({ anime, shikimoriStore, trackersStore });
 provide(TrackerKey, trackerRate);
 const { resumeProgress, friendsRates, friendsLoading, friendsCollapsed } = trackerRate;
@@ -915,7 +920,7 @@ const ratings = computed(() =>
       <div class="detail-cols">
         <div class="ep-section">
           <div class="ep-toolbar">
-            <div>
+            <div v-if="!noEpisodes">
               <span class="select-label">Translation type</span>
               <div class="select-wrap">
                 <select v-model="translationType">
@@ -936,7 +941,7 @@ const ratings = computed(() =>
                 </svg>
               </div>
             </div>
-            <div>
+            <div v-if="!noEpisodes">
               <span class="select-label">Author</span>
               <div class="select-wrap">
                 <select v-model="selectedAuthor">
@@ -963,7 +968,7 @@ const ratings = computed(() =>
               :disabled="
                 episodeRows.every((r) => !r.selectedTr) || downloading || !!downloadBlockedReason
               "
-              :title="downloadBlockedReason ?? undefined"
+              :title="downloadBlockedReason ?? (noEpisodes ? 'No episodes yet' : undefined)"
             >
               {{
                 downloading
@@ -989,7 +994,15 @@ const ratings = computed(() =>
             <span class="muted">{{ filteredEpisodes.length }} total</span>
           </div>
 
+          <div v-if="noEpisodes" class="empty-state no-episodes" data-testid="detail-no-episodes">
+            <p class="no-episodes-head">No episodes yet</p>
+            <p>
+              smotret-anime lists this title but no episodes for it yet. Announced titles get their
+              episodes here once they air.
+            </p>
+          </div>
           <EpisodeList
+            v-else
             :player-mode="playerMode"
             :translation-type="translationType"
             :poster-url="posterSrc"
@@ -1002,7 +1015,7 @@ const ratings = computed(() =>
             :exclude="localEpisodeInts"
           />
 
-          <SkipDetectionPanel :filtered-episodes="filteredEpisodes" />
+          <SkipDetectionPanel v-if="!noEpisodes" :filtered-episodes="filteredEpisodes" />
         </div>
 
         <aside class="detail-side">
@@ -1553,6 +1566,17 @@ const ratings = computed(() =>
 .attached-form.unplugged .detail-poster img {
   opacity: 0.45;
   filter: grayscale(0.8);
+}
+
+/* No episodes yet (#781): a small note, not a page-sized empty state. */
+.empty-state.no-episodes {
+  padding: 28px 20px 32px;
+}
+
+.no-episodes .no-episodes-head {
+  color: var(--text);
+  font-weight: 600;
+  margin-bottom: 6px;
 }
 
 /* The fallback page (#781): the hero's h1 look, on an h2 (no title painted). */

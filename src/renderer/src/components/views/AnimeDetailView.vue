@@ -57,7 +57,7 @@ const loadError = ref<string | null>(null);
 
 function loadErrorText(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
-  return message.replace(/^Error invoking remote method '[^']*': /, '');
+  return message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 }
 
 // The fallback page's hero (#781): the card the title was opened from, else its

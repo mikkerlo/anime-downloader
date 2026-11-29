@@ -521,6 +521,22 @@ describe('the cache-hit refresh is rate-capped (#769)', () => {
     expect(r.refresh).toHaveBeenCalledTimes(3)
   })
 
+  it('the cold fetch counts: the first cache hit after a cold load waits out the window', async () => {
+    const r = await rig()
+    const refresh = vi.spyOn(r.sync, 'refreshRates')
+    const coldAt = r.clock.value
+    await expect(r.rates.getRates('anilist')).resolves.toHaveLength(1)
+    r.clock.value += 5_000
+    await expect(r.rates.getRates('anilist')).resolves.toHaveLength(1)
+
+    expect(refresh).not.toHaveBeenCalled()
+    expect(r.lists()).toHaveLength(1)
+    r.clock.value = coldAt + 60_001
+    await expect(r.rates.getRates('anilist')).resolves.toHaveLength(1)
+    await Promise.allSettled(refresh.mock.results.map((x) => x.value))
+    expect(refresh.mock.calls).toEqual([[BACKGROUND]])
+  })
+
   it('offline, a cache hit neither counts as in flight nor stamps: back online, one refreshes', async () => {
     const r = await capped()
     r.offline.value = true

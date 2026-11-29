@@ -236,11 +236,16 @@ export const useTrackersStore = defineStore('trackers', () => {
     if (changed) reconcilePicks.value = { ...reconcilePicks.value, [id]: picks }
   }
 
+  // The `start` calls in flight per tracker: only then can a read event be a
+  // re-read in progress. Its reply can overtake the read's last broadcasts.
+  const reconcileStarting = new Map<TrackerId, number>()
+
   async function openReconcileSheet(id: TrackerId): Promise<void> {
     // `start` answers with the current state: an older get's answer is dropped.
     resetReconcileRefresh(id)
     reconcileOpenFor.value = id
     reconcileErrors.value = without(reconcileErrors.value, id)
+    reconcileStarting.set(id, (reconcileStarting.get(id) ?? 0) + 1)
     try {
       setReconcileState(id, await window.api.trackerReconcileStart(id))
     } catch (err) {
@@ -248,6 +253,8 @@ export const useTrackersStore = defineStore('trackers', () => {
         ...reconcileErrors.value,
         [id]: err instanceof Error ? err.message : String(err)
       }
+    } finally {
+      reconcileStarting.set(id, (reconcileStarting.get(id) ?? 1) - 1)
     }
   }
   openReconcile.value = (id) => void openReconcileSheet(id)
@@ -744,12 +751,13 @@ export const useTrackersStore = defineStore('trackers', () => {
   // The review's read and apply progress (#708): the read phase's counts are
   // kept for the sheet's bar, and `start` answers with its rows once the read
   // ends. A re-read of a loaded review shows as reading from its first event
-  // (#773). An apply event refreshes the open sheet's rows.
+  // while its `start` is in flight; a read event that lands after `start`
+  // answered is stale (#773). An apply event refreshes the open sheet's rows.
   void window.api.onTrackerReconcileProgress((e) => {
     if (e.phase === 'read') {
       reconcileReadProgress.value = { ...reconcileReadProgress.value, [e.trackerId]: e }
       const state = reconcileStates.value[e.trackerId]
-      if (state && state.phase !== 'reading') {
+      if (state && state.phase !== 'reading' && (reconcileStarting.get(e.trackerId) ?? 0) > 0) {
         reconcileStates.value = {
           ...reconcileStates.value,
           [e.trackerId]: { ...state, phase: 'reading' }

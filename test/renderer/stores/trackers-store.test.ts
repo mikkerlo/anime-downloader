@@ -1319,12 +1319,26 @@ describe('useTrackersStore — the reconcile refresh (#773)', () => {
     expect(store.reconcileReadProgress.anilist).toEqual(read(5))
   })
 
-  it('a read event puts a loaded review with a read error back to reading, with no get (#773 review)', async () => {
+  it('"Try again": a read event puts a loaded review with a read error back to reading, with no get (#773 review)', async () => {
     const store = await opened(review({ readError: 'fetch failed' }))
     expect(store.reconcileStates.anilist?.phase).toBe('ready')
+    const reread = deferred<TrackerReconcileState>()
+    reconcileStart.mockReturnValueOnce(reread.promise)
+    const retry = store.openReconcileSheet('anilist')
     emit.reconcileProgress(read(0))
     await flush()
     expect(store.reconcileStates.anilist?.phase).toBe('reading')
+    reread.resolve(review())
+    await retry
+    expect(store.reconcileStates.anilist).toEqual(review())
+    expect(reconcileGet).not.toHaveBeenCalled()
+  })
+
+  it('a read event that lands after start answered leaves the review ready (the reply can overtake the broadcast)', async () => {
+    const store = await opened()
+    emit.reconcileProgress(read(1))
+    await flush()
+    expect(store.reconcileStates.anilist?.phase).toBe('ready')
     expect(reconcileGet).not.toHaveBeenCalled()
   })
 

@@ -161,8 +161,10 @@ describe('the sheet', () => {
     await rowEl(w, 'mal:2').find('[data-choice="primary"]').setValue(true)
     expect(applyButton(w).text()).toBe('Apply (2 writes)')
     // Retry re-read the list: title 1 is now only on Shikimori, and AniList's side is gone.
+    // The re-read's rows arrive with start's answer (#773: a read event asks for none).
     state = stateOf({ rows: [row(1, 'only-primary'), ...ROWS.slice(1)] })
-    progress!({ trackerId: 'anilist', phase: 'read', done: 1, total: 1, etaMs: null })
+    progress!({ trackerId: 'anilist', phase: 'read', done: 0, total: 1, etaMs: null })
+    await useTrackersStore().openReconcileSheet('anilist')
     await flushPromises()
     expect(applyButton(w).text()).toBe('Apply (1 write)')
     await applyButton(w).trigger('click')

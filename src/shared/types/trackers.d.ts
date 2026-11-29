@@ -449,7 +449,8 @@ interface TrackerReconcileRow {
 // will not be sent (a dropped item, a failed remove: each row carries its
 // error); `etaMs` is null for a target with no limiter rate (Shikimori, MAL).
 // `error` is why its pages are paused (rate limited, session expired,
-// offline), else null.
+// offline), else null. `settled` (#774): no page is running and nothing it
+// queued is unsettled, the condition its `final` progress event is sent on.
 interface TrackerReconcileTarget {
   trackerId: TrackerId
   sent: number
@@ -457,6 +458,7 @@ interface TrackerReconcileTarget {
   total: number
   etaMs: number | null
   error: string | null
+  settled: boolean
 }
 
 // `tracker:reconcile-start` / `-get` / `-apply`. `phase` is `reading` while
@@ -474,7 +476,9 @@ interface TrackerReconcileState {
 
 // `tracker:reconcile-progress`. `read`: the list read and the id-map lookups.
 // `apply`: one target's winners (`target`), with `etaMs` null where that
-// target has no limiter rate.
+// target has no limiter rate. Apply events only (#774): `failed` is the
+// target's not-sent count, `queued` its winners in the live queue not settled
+// yet, and `final` marks the last event of a run, once nothing is in flight.
 interface TrackerReconcileProgressEvent {
   trackerId: TrackerId
   phase: 'read' | 'apply'
@@ -482,4 +486,7 @@ interface TrackerReconcileProgressEvent {
   total: number
   etaMs: number | null
   target?: TrackerId
+  failed?: number
+  queued?: number
+  final?: true
 }

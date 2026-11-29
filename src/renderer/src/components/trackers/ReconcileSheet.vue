@@ -2,17 +2,28 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { TRACKER_LABELS } from '@shared/trackers/labels';
-import { useTrackersStore, type TrackerReconcilePick } from '../../stores/trackers';
+import {
+  reconcileSentText,
+  useTrackersStore,
+  type TrackerReconcilePick
+} from '../../stores/trackers';
 import { LAYER } from '../overlay-layers';
 
 // The reconcile review (#708): the reviewed tracker's list against the
 // primary's, by category, with a choice per row and in bulk. Main holds the
 // review; the picks live in the trackers store for the session, so Close keeps
 // them. "End review" drops the review; winners already queued stay queued.
+// While a target is still sending, Close, Esc and "Finish in background" all
+// leave it sending, shown in the sidebar (#774).
 const props = defineProps<{ trackerId: TrackerId }>();
 const store = useTrackersStore();
-const { reconcileStates, reconcileErrors, reconcileReadProgress, reconcilePicks } =
-  storeToRefs(store);
+const {
+  reconcileStates,
+  reconcileErrors,
+  reconcileReadProgress,
+  reconcilePicks,
+  reconcileTargets
+} = storeToRefs(store);
 
 const state = computed(() => reconcileStates.value[props.trackerId] ?? null);
 const otherLabel = computed(() => TRACKER_LABELS[props.trackerId]);
@@ -166,13 +177,10 @@ async function apply(): Promise<void> {
 
 // ---- Progress ----------------------------------------------------------------
 const targets = computed(() => (state.value?.targets ?? []).filter((t) => t.total > 0));
-
-function sentText(t: TrackerReconcileTarget): string {
-  const failed = t.failed ?? 0;
-  const base = `${t.sent} of ${t.total} sent${failed > 0 ? ` · ${failed} not sent` : ''}`;
-  if (t.etaMs === null || t.sent + failed >= t.total) return base;
-  return `${base} · about ${Math.max(1, Math.round(t.etaMs / 60_000))} min left`;
-}
+// Main's `final` says a target is done, never its counts.
+const sending = computed(() =>
+  Object.values(reconcileTargets.value[props.trackerId] ?? {}).some((t) => !t.final)
+);
 
 // ---- Values ------------------------------------------------------------------
 const STATUS_LABEL: Record<string, string> = {
@@ -401,12 +409,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
             <div class="fill" :style="{ width: `${(100 * t.sent) / Math.max(1, t.total)}%` }"></div>
           </div>
           <p class="sl-muted" data-testid="reconcile-sent">
-            {{ TRACKER_LABELS[t.trackerId] }}: {{ sentText(t) }}
+            {{ TRACKER_LABELS[t.trackerId] }}: {{ reconcileSentText(t) }}
           </p>
           <p v-if="t.error" class="sl-warn" data-testid="reconcile-target-error">
             {{ TRACKER_LABELS[t.trackerId] }}: {{ t.error }}
           </p>
         </div>
+        <p v-if="sending" class="sl-muted" data-testid="reconcile-keep-open">
+          You can keep using the app. Keep it open until this finishes: if you quit, titles not sent
+          yet come back the next time you review differences.
+        </p>
 
         <p class="sl-muted" data-testid="reconcile-skip-note">
           Skipped titles show up again next time you review. Titles that can’t be matched are never
@@ -420,6 +432,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
         <button class="sl-btn" data-action="close" @click="close">Close</button>
         <button class="sl-btn" data-action="end" :disabled="busy" @click="endReview">
           End review
+        </button>
+        <button v-if="sending" class="sl-btn" data-action="background" @click="close">
+          Finish in background
         </button>
         <button
           class="sl-btn primary"

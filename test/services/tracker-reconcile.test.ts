@@ -642,7 +642,8 @@ describe('paging', () => {
         failed: 0,
         total: 60,
         etaMs: null,
-        error: 'Offline: sends once you reconnect'
+        error: 'Offline: sends once you reconnect',
+        settled: false
       }
     ])
     r.offline.value = false
@@ -1046,7 +1047,8 @@ describe('resumable', () => {
         failed: 0,
         total: 1,
         etaMs: null,
-        error: 'Offline: sends once you reconnect'
+        error: 'Offline: sends once you reconnect',
+        settled: false
       }
     ])
   })
@@ -1229,6 +1231,228 @@ describe('a page yields between its decisions (#773)', () => {
     expect(atLogout).toBeLessThan(25)
     expect(r.queueOf('anilist')).toHaveLength(atLogout)
     expect(r.reconcile.get('anilist')).toBeNull()
+  })
+})
+
+describe('finishing in the background: failed, queued, final and settled (#774)', () => {
+  const applyEvents = (r: Rig, from = 0) =>
+    r
+      .progress()
+      .slice(from)
+      .filter((e) => e.phase === 'apply')
+  const finals = (r: Rig, from = 0) => applyEvents(r, from).filter((e) => e.final === true)
+
+  /** Titles 1 and 2 differ; both "Shikimori wins", queued to AniList while offline. */
+  async function twoToAniList(r: Rig): Promise<void> {
+    r.shikiHas([1, rv()], [2, rv()])
+    r.has('anilist', [1, rv({ episodes: 3 })], [2, rv({ episodes: 3 })])
+    await r.reconcile.start('anilist')
+    r.offline.value = true
+    r.reconcile.apply(
+      'anilist',
+      [1, 2].map((m) => decide(r, 'anilist', m, 'primary'))
+    )
+    await vi.advanceTimersByTimeAsync(100)
+  }
+
+  /** `n` titles only on Shikimori, each "Add to MyAnimeList". */
+  async function addsToMal(r: Rig, n: number): Promise<ReconcileDecision[]> {
+    const titles = Array.from({ length: n }, (_, i) => 100 + i)
+    r.shikiHas(...titles.map((m): [number, RateValues] => [m, rv({ episodes: 1 + (m % 11) })]))
+    await r.reconcile.start('mal')
+    return titles.map((m) => decide(r, 'mal', m, 'add-to-other'))
+  }
+
+  it('a dropped winner: the apply events carry failed: 1, and done leaves it out', async () => {
+    const r = make()
+    await twoToAniList(r)
+    r.alFake.fail('item', { member: 'upsertEntry', times: 1 })
+    r.offline.value = false
+    await settle()
+    const events = applyEvents(r)
+    expect(events.some((e) => e.failed === 1 && e.done === 1)).toBe(true)
+    expect(events.at(-1)).toMatchObject({ final: true, done: 1, failed: 1, total: 2 })
+  })
+
+  it('queued is 25 on the event after a page is queued, and 0 on the event after it settles', async () => {
+    const r = make({ mal: true })
+    const decisions = await addsToMal(r, 25)
+    r.offline.value = true
+    r.reconcile.apply('mal', decisions)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(r.queueOf('mal')).toHaveLength(25)
+    expect(applyEvents(r).at(-1)).toMatchObject({ done: 0, queued: 25, failed: 0 })
+    const parked = r.progress().length
+    r.offline.value = false
+    await settle()
+    const after = applyEvents(r, parked).filter((e) => e.final !== true)
+    expect(after.at(-1)).toMatchObject({ done: 25, queued: 0 })
+  })
+
+  it('one final event per run, the run’s last; none while a page is outstanding (offline)', async () => {
+    const r = make({ mal: true })
+    const decisions = await addsToMal(r, 60)
+    r.offline.value = true
+    r.reconcile.apply('mal', decisions)
+    await settle()
+    expect(r.queueOf('mal')).toHaveLength(25)
+    expect(finals(r)).toEqual([])
+    expect(r.reconcile.get('mal')!.targets[0].settled).toBe(false)
+    r.offline.value = false
+    await settle()
+    await settle()
+    expect(r.malFake.upserts).toHaveLength(60)
+    expect(finals(r)).toHaveLength(1)
+    expect(applyEvents(r).at(-1)).toMatchObject({ final: true, done: 60, total: 60, queued: 0 })
+    expect(r.progress().at(-1)!.final).toBe(true)
+  })
+
+  it('a decision held while the run’s last step ran is kicked from .finally, and its own final comes after its page', async () => {
+    const r = make({ mal: true })
+    const [first, second] = await addsToMal(r, 2)
+    // The adds' re-read is the run's last step: a decision held during it waits for `.finally`.
+    let held = false
+    r.broadcast.mockImplementation((channel: string) => {
+      if (channel === 'mal:refreshed' && !held) {
+        held = true
+        r.reconcile.apply('mal', [second])
+      }
+    })
+    r.reconcile.apply('mal', [first])
+    await settle()
+    expect(held).toBe(true)
+    expect(r.malFake.upserts.map((u) => u.ref.malId)).toEqual([100, 101])
+    expect(finals(r)).toHaveLength(1)
+    expect(finals(r)[0]).toMatchObject({ done: 2, total: 2 })
+    expect(applyEvents(r).at(-1)!.final).toBe(true)
+  })
+
+  it('End review with a runner parked on its page: no apply event at all after the cancel', async () => {
+    const r = make()
+    await twoToAniList(r)
+    expect(r.queueOf('anilist')).toHaveLength(2)
+    const at = r.progress().length
+    r.reconcile.cancel('anilist')
+    r.offline.value = false
+    await settle()
+    // The queued winners still send: End review keeps them.
+    expect(r.alFake.rows.get(1)!.values.episodes).toBe(5)
+    expect(applyEvents(r, at)).toEqual([])
+  })
+
+  it('a primary change with a runner parked: no apply event once it ended the review', async () => {
+    const r = make({ mal: true })
+    const decisions = await addsToMal(r, 3)
+    r.offline.value = true
+    r.reconcile.apply('mal', decisions)
+    await vi.advanceTimersByTimeAsync(100)
+    r.store.set('trackerPrimary', 'anilist')
+    const at = r.progress().length
+    expect(r.reconcile.get('mal')).toBeNull()
+    r.offline.value = false
+    await settle()
+    expect(applyEvents(r, at)).toEqual([])
+  })
+
+  it('a primary change with a runner parked: its page settling reports nothing, with no get between', async () => {
+    const r = make({ mal: true })
+    const decisions = await addsToMal(r, 3)
+    r.offline.value = true
+    r.reconcile.apply('mal', decisions)
+    await vi.advanceTimersByTimeAsync(100)
+    r.store.set('trackerPrimary', 'anilist')
+    const at = r.progress().length
+    r.offline.value = false
+    await settle()
+    expect(r.malFake.upserts).toHaveLength(3)
+    expect(applyEvents(r, at)).toEqual([])
+  })
+
+  it('settled: false in the state apply returns, true in a later start once the final was sent', async () => {
+    const r = make({ mal: true })
+    const decisions = await addsToMal(r, 2)
+    const returned = r.reconcile.apply('mal', decisions)
+    expect(returned.targets).toEqual([
+      expect.objectContaining({ trackerId: 'mal', settled: false })
+    ])
+    await settle()
+    expect(finals(r)).toHaveLength(1)
+    const resumed = await r.reconcile.start('mal')
+    expect(resumed.targets).toEqual([
+      expect.objectContaining({ trackerId: 'mal', sent: 2, total: 2, settled: true })
+    ])
+  })
+
+  it('a run that rejects with nothing queued still sends final; the page’s titles are the gap in total − sent − failed', async () => {
+    const r = make({ mal: true })
+    const decisions = await addsToMal(r, 3)
+    const projection = r.fan.projection.bind(r.fan)
+    vi.spyOn(r.fan, 'projection').mockImplementation((id, malId) => {
+      if (malId === 100) throw new Error('projection failed')
+      return projection(id, malId)
+    })
+    r.reconcile.apply('mal', decisions)
+    await settle()
+    expect(r.malFake.upserts).toEqual([])
+    expect(finals(r)).toHaveLength(1)
+    const t = r.reconcile.get('mal')!.targets[0]
+    expect(t).toMatchObject({ sent: 0, failed: 0, total: 3, settled: true })
+    expect(t.total - t.sent - t.failed).toBe(3)
+  })
+
+  it('a run that rejects after one winner was queued: one final once that winner settles, and settled is false until then', async () => {
+    const r = make({ mal: true })
+    const decisions = await addsToMal(r, 3)
+    const projection = r.fan.projection.bind(r.fan)
+    vi.spyOn(r.fan, 'projection').mockImplementation((id, malId) => {
+      if (malId === 101) throw new Error('projection failed')
+      return projection(id, malId)
+    })
+    r.offline.value = true
+    r.reconcile.apply('mal', decisions)
+    await settle()
+    expect(r.queueOf('mal').map((q) => q.malId)).toEqual([100])
+    expect(finals(r)).toEqual([])
+    expect(r.reconcile.get('mal')!.targets[0].settled).toBe(false)
+    r.offline.value = false
+    await settle()
+    expect(r.malFake.upserts.map((u) => u.ref.malId)).toEqual([100])
+    expect(finals(r)).toHaveLength(1)
+    expect(applyEvents(r).at(-1)).toMatchObject({ final: true, done: 1, queued: 0, total: 3 })
+    const t = r.reconcile.get('mal')!.targets[0]
+    expect(t).toMatchObject({ sent: 1, failed: 0, settled: true })
+    expect(t.total - t.sent - t.failed).toBe(2)
+  })
+
+  it('final comes after landed(): a drop whose re-read finds the winner’s value ends at failed: 0', async () => {
+    const r = make()
+    // The write failed as far as the drain knows, but the server holds the winner (a 5xx that landed).
+    r.anilist.onItemSettled((e) => {
+      if (e.outcome === 'dropped') r.alFake.set(e.malId, { episodes: 5 })
+    })
+    await twoToAniList(r)
+    r.alFake.fail('item', { member: 'upsertEntry', times: 1 })
+    r.offline.value = false
+    await settle()
+    const events = applyEvents(r)
+    const final = events.findIndex((e) => e.final === true)
+    expect(events.slice(0, final).some((e) => e.failed === 1)).toBe(true)
+    expect(events[final]).toMatchObject({ failed: 0, done: 2, total: 2 })
+    expect(finals(r)).toHaveLength(1)
+  })
+
+  it('final comes after the adds’ re-read: its ratesRefreshed broadcast is first', async () => {
+    const r = make({ mal: true })
+    const decisions = await addsToMal(r, 2)
+    r.reconcile.apply('mal', decisions)
+    await settle()
+    const calls = r.broadcast.mock.calls
+    const refreshed = calls.map(([c]) => c).lastIndexOf('mal:refreshed')
+    const final = calls.findIndex(
+      ([c, e]) => c === PROGRESS && (e as TrackerReconcileProgressEvent).final === true
+    )
+    expect(refreshed).toBeGreaterThanOrEqual(0)
+    expect(final).toBeGreaterThan(refreshed)
   })
 })
 

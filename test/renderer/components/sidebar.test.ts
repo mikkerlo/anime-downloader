@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Sidebar from '../../../src/renderer/src/components/shared/Sidebar.vue'
 import { useLibraryStore } from '../../../src/renderer/src/stores/library'
+import { useTrackersStore } from '../../../src/renderer/src/stores/trackers'
 import { useShikimoriStore } from '../../../src/renderer/src/stores/shikimori'
 import { useSettingsStore } from '../../../src/renderer/src/stores/settings'
 import { VIEW_SOURCES } from '../../../src/renderer/src/components/shared/view-sources'
@@ -58,6 +59,10 @@ interface Rig {
   emitSyncStatus: (trackerId: TrackerId, s: TrackerSyncStatus) => void
   emitQueue: (trackerId: TrackerId, length: number) => void
   emitAccounts: (next: TrackerAccountsState) => void
+  emitReconcile: (e: TrackerReconcileProgressEvent) => void
+  /** `tracker:reconcile-*` (#774): `start` answers `reviewState`. */
+  reconcileCancel: ReturnType<typeof vi.fn>
+  reviewState: TrackerReconcileState
 }
 
 let rig: Rig
@@ -70,6 +75,8 @@ function stubApi(
   const syncHandlers: Handler<TrackerSyncStatusEvent>[] = []
   const queueHandlers: Handler<TrackerOfflineQueueChangedEvent>[] = []
   const accountHandlers: Handler<TrackerAccountsState>[] = []
+  const reconcileHandlers: Handler<TrackerReconcileProgressEvent>[] = []
+  const reconcileCancel = vi.fn(async () => undefined)
   const sub =
     <T>(list: Handler<T>[]) =>
     (cb: Handler<T>) => {
@@ -94,7 +101,12 @@ function stubApi(
       trackerGetRates: async (id: TrackerId) => ({ trackerId: id, entries: [], queuedAfter: {} }),
       onTrackerSyncStatus: sub(syncHandlers),
       onTrackerOfflineQueueChanged: sub(queueHandlers),
-      onTrackerAccountsChanged: sub(accountHandlers)
+      onTrackerAccountsChanged: sub(accountHandlers),
+      onTrackerReconcileProgress: sub(reconcileHandlers),
+      trackerReconcileStart: async () => rig.reviewState,
+      trackerReconcileApply: async () => rig.reviewState,
+      trackerReconcileGet: async () => rig.reviewState,
+      trackerReconcileCancel: reconcileCancel
     } as Record<string, unknown>,
     {
       get: (target, prop) => target[prop as string] ?? (() => () => {})
@@ -104,7 +116,18 @@ function stubApi(
     emitSyncStatus: (trackerId, s) => syncHandlers.forEach((h) => h({ trackerId, status: s })),
     emitQueue: (trackerId, length) =>
       queueHandlers.forEach((h) => h({ trackerId, length, queuedAfter: {} })),
-    emitAccounts: (next) => accountHandlers.forEach((h) => h(next))
+    emitAccounts: (next) => accountHandlers.forEach((h) => h(next)),
+    emitReconcile: (e) => reconcileHandlers.forEach((h) => h(e)),
+    reconcileCancel,
+    reviewState: {
+      trackerId: 'anilist',
+      primary: 'shikimori',
+      phase: 'ready',
+      readError: null,
+      canRemove: true,
+      rows: [],
+      targets: []
+    }
   }
 }
 
@@ -520,6 +543,152 @@ describe('Sidebar', () => {
       expect(popover(w).exists()).toBe(false)
       expect(w.find('.user-meta .u-sync').element.tagName).toBe('DIV')
     })
+  })
+
+  describe('a reconcile review sending in the background (#774)', () => {
+    const target = (over: Partial<TrackerReconcileTarget>): TrackerReconcileTarget => ({
+      trackerId: 'anilist',
+      sent: 0,
+      failed: 0,
+      total: 10,
+      etaMs: null,
+      error: null,
+      settled: false,
+      ...over
+    })
+    const applied = (
+      over: Partial<TrackerReconcileProgressEvent>
+    ): TrackerReconcileProgressEvent => ({
+      trackerId: 'anilist',
+      phase: 'apply',
+      done: 0,
+      total: 10,
+      etaMs: null,
+      target: 'anilist',
+      failed: 0,
+      queued: 0,
+      ...over
+    })
+
+    /** Shikimori primary + AniList, the AniList review opened on `targets` and closed. */
+    async function inBackground(
+      targets: TrackerReconcileTarget[],
+      statuses: Partial<Record<TrackerId, TrackerSyncStatus>> = {}
+    ): Promise<VueWrapper> {
+      stubApi(
+        accountsState({ shikimori: SHIKI_USER, anilist: ANILIST_USER }, 'shikimori'),
+        statuses
+      )
+      rig.reviewState = { ...rig.reviewState, targets }
+      const w = await mountSidebar()
+      const store = useTrackersStore()
+      await store.openReconcileSheet('anilist')
+      store.closeReconcile()
+      await flushPromises()
+      return w
+    }
+    const chip = (w: VueWrapper) => w.find('.user-meta .u-sync')
+
+    it('one review row with one Open and one Stop, and a line per unfinished target with its ETA', async () => {
+      const w = await inBackground([
+        target({ sent: 120, total: 400, etaMs: 1_500_000 }),
+        target({ trackerId: 'shikimori', sent: 3, total: 10 }),
+        target({ trackerId: 'mal', sent: 5, total: 5, settled: true })
+      ])
+      await chip(w).trigger('click')
+      const rows = popover(w).findAll('[data-testid="sync-review"]')
+      expect(rows).toHaveLength(1)
+      expect(rows[0].find('.sync-review-title').text()).toBe(
+        'Reviewing AniList vs Shikimori (primary)'
+      )
+      expect(rows[0].findAll('[data-action="review-open"]')).toHaveLength(1)
+      expect(rows[0].findAll('[data-action="review-stop"]')).toHaveLength(1)
+      expect(rows[0].findAll('[data-testid="sync-review-target"]').map((x) => x.text())).toEqual([
+        'AniList: 120 of 400 sent · about 25 min left',
+        'Shikimori: 3 of 10 sent'
+      ])
+    })
+
+    it('Open goes to Settings › Trackers for that tracker and opens its sheet', async () => {
+      const w = await inBackground([target({ sent: 1 })])
+      await chip(w).trigger('click')
+      await popover(w).find('[data-action="review-open"]').trigger('click')
+      await flushPromises()
+      const library = useLibraryStore()
+      expect(library.currentView).toBe('settings')
+      expect(library.pendingSettingsTab).toBe('trackers')
+      expect(library.pendingSettingsTrackerId).toBe('anilist')
+      expect(useTrackersStore().reconcileOpenFor).toBe('anilist')
+    })
+
+    it('Stop asks first, then ends the review in main and the row goes', async () => {
+      const w = await inBackground([target({ sent: 1 })])
+      await chip(w).trigger('click')
+      await popover(w).find('[data-action="review-stop"]').trigger('click')
+      expect(rig.reconcileCancel).not.toHaveBeenCalled()
+      expect(popover(w).find('[data-testid="sync-review-confirm"]').text()).toContain(
+        'Stop sending? Up to 25 titles already queued still send.'
+      )
+      await popover(w).find('[data-action="review-stop-confirm"]').trigger('click')
+      await flushPromises()
+      expect(rig.reconcileCancel).toHaveBeenCalledWith('anilist')
+      expect(popover(w).find('[data-testid="sync-review"]').exists()).toBe(false)
+    })
+
+    it('the chip: the queue plus what is left to queue, the queued page counted once: Syncing… 300 left', async () => {
+      const w = await inBackground([target({ sent: 100, total: 400 })])
+      rig.emitQueue('anilist', 25)
+      rig.emitReconcile(applied({ done: 100, total: 400, queued: 25 }))
+      await flushPromises()
+      expect(chip(w).text()).toBe('Syncing… 300 left')
+    })
+
+    it('an empty queue between pages reads Syncing… N left, never Synced', async () => {
+      const w = await inBackground([target({ sent: 4 })])
+      expect(chip(w).text()).toBe('Syncing… 6 left')
+      expect(chip(w).classes()).toContain('offline')
+      await chip(w).trigger('click')
+      expect(
+        popover(w)
+          .findAll('.sync-row .u-sync')
+          .map((r) => r.text())
+      ).toEqual(['Synced', 'Synced'])
+    })
+
+    it('Session expired and Needs setup keep their labels while a review remains', async () => {
+      const expired = await inBackground([target({ sent: 4 })], {
+        anilist: status({ sessionExpired: true })
+      })
+      expect(chip(expired).text()).toBe('Session expired')
+      expired.unmount()
+      wrapper = null
+      setActivePinia(createPinia())
+      const setup = await inBackground([target({ sent: 4 })], {
+        shikimori: status({ needsSetup: true })
+      })
+      expect(chip(setup).text()).toBe('Needs setup')
+    })
+
+    it('a final event ends the lift: the chip reads as it did before the review', async () => {
+      const w = await inBackground([target({ sent: 4 })])
+      rig.emitReconcile(applied({ done: 10, final: true }))
+      await flushPromises()
+      expect(chip(w).text()).toBe('Synced')
+      await chip(w).trigger('click')
+      expect(popover(w).find('[data-testid="sync-review"]').exists()).toBe(false)
+    })
+  })
+
+  it.each([
+    [status(), 'Synced'],
+    [status({ queueLength: 3 }), '3 pending'],
+    [status({ state: 'syncing', queueLength: 3 }), 'Syncing…'],
+    [status({ sessionExpired: true }), 'Session expired'],
+    [status({ needsSetup: true }), 'Needs setup']
+  ])('Shikimori only, no review: the chip reads as before #774 (%#)', async (s, label) => {
+    stubApi(accountsState({ shikimori: SHIKI_USER }, 'shikimori'), { shikimori: s })
+    const w = await mountSidebar()
+    expect(w.find('.user-meta .u-sync').text()).toBe(label)
   })
 
   it('shows the update banner even when logged out (it is not gated on login)', async () => {

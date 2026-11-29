@@ -65,6 +65,12 @@ export interface AnilistStub extends StubServer {
   mutations(): AnilistStubCall[]
   /** The list entry for a MAL id, as stored. */
   entry(malId: number): AnilistStubEntry | undefined
+  /**
+   * Mutations are recorded but not applied or answered until `releaseMutations`
+   * (#774): a write in flight. Release well inside the app's 15 s connect timeout.
+   */
+  holdMutations(): void
+  releaseMutations(): void
 }
 
 const MUTATIONS = new Set(['SaveMediaListEntry', 'DeleteMediaListEntry'])
@@ -108,6 +114,7 @@ export async function startAnilistStub(opts: {
   let remaining = RATE_LIMIT
   let windowStart = Date.now()
   const calls: AnilistStubCall[] = []
+  let held: (() => void)[] | null = null
   const nowSeconds = (): number => Math.floor(Date.now() / 1000)
   const rateOf = (e: AnilistStubEntry) => ({
     id: e.id,
@@ -273,8 +280,12 @@ export async function startAnilistStub(opts: {
           headers
         )
       }
-      const [code, reply] = answer(operation, variables)
-      sendJson(res, code, reply, headers)
+      const reply = (): void => {
+        const [code, body] = answer(operation, variables)
+        sendJson(res, code, body, headers)
+      }
+      if (held && MUTATIONS.has(operation)) held.push(reply)
+      else reply()
     })
   })
 
@@ -292,6 +303,14 @@ export async function startAnilistStub(opts: {
     entry: (malId) => {
       const e = [...entries.values()].find((x) => x.idMal === malId)
       return e ? { ...e } : undefined
+    },
+    holdMutations: () => {
+      held ??= []
+    },
+    releaseMutations: () => {
+      const replies = held ?? []
+      held = null
+      for (const reply of replies) reply()
     }
   }
 }

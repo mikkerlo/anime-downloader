@@ -12,6 +12,7 @@ import { usePlayerStore } from '../../stores/player';
 import { useShikimoriStore } from '../../stores/shikimori';
 import { AIRING_UNAVAILABLE_HINT, useTrackersStore } from '../../stores/trackers';
 import { useDownloadsStore } from '../../stores/downloads';
+import { useRecentlyViewedStore } from '../../stores/recently-viewed';
 import { TRACKER_LABELS } from '@shared/trackers/labels';
 import { useAnimeDetailPrefs } from '../../composables/use-anime-detail-prefs';
 import { useChronology } from '../../composables/use-chronology';
@@ -42,6 +43,7 @@ const shikimoriStore = useShikimoriStore();
 const trackersStore = useTrackersStore();
 const { anyAccount, accountsLoaded } = storeToRefs(trackersStore);
 const downloadsStore = useDownloadsStore();
+const recentlyViewed = useRecentlyViewedStore();
 // The primary's sessionExpired + offline queue length are consumed by
 // TrackerPanel directly from the trackers store; the composable handles the
 // syncState/lastSyncError projections.
@@ -276,6 +278,7 @@ onMounted(async () => {
   ) {
     attachedOnly.value = true;
     loading.value = false;
+    recordViewOnce(attachedAnime.value, driveTitles.value[0]?.meta?.malId ?? null);
     return;
   }
 
@@ -341,6 +344,7 @@ async function loadDetail(): Promise<boolean> {
       cacheStale.value = cached.stale;
       loading.value = false;
       renderedFromCache = true;
+      recordViewOnce(strippedAnime(), cached.data.myAnimeListId ?? null);
       // Single file scan per open (#196) — the background getAnime refresh below
       // does NOT re-run it.
       await loadPageEpisodes();
@@ -366,6 +370,8 @@ async function loadDetail(): Promise<boolean> {
       if (disposed || gen !== loadGeneration) return false;
       anime.value = res.data;
       dataSource.value = res.source;
+      // Also the back-online load of a page that painted nothing offline.
+      recordViewOnce(strippedAnime(), res.data?.myAnimeListId ?? null);
       // No setAnimeCache here: the get-anime handler already persisted the
       // fresh detail on an 'api' response, so a renderer echo would only
       // rewrite the store file a second time.
@@ -444,6 +450,14 @@ function strippedAnime(): AnimeSearchResult | null {
     year: anime.value.year,
     season: anime.value.season
   };
+}
+
+// Recently viewed (#771): the first paint of a fresh open records what it
+// painted. `takePendingRecord` is true only once per `openAnime`, so a later
+// paint (the background refresh) and a remount (back, a view switch) are no-ops.
+function recordViewOnce(snapshot: AnimeSearchResult | null, malId: number | null): void {
+  if (!snapshot) return;
+  if (libraryStore.takePendingRecord(props.animeId)) void recentlyViewed.record(snapshot, malId);
 }
 
 async function toggleStar(): Promise<void> {

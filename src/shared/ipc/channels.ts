@@ -100,6 +100,12 @@ export const CHANNELS = {
   // Home
   HOME_GET_CONTINUE_WATCHING: 'home:get-continue-watching',
 
+  // Recently viewed (#771)
+  RECENTLY_VIEWED_LIST: 'recently-viewed:list',
+  RECENTLY_VIEWED_RECORD: 'recently-viewed:record',
+  RECENTLY_VIEWED_REMOVE: 'recently-viewed:remove',
+  RECENTLY_VIEWED_CLEAR: 'recently-viewed:clear',
+
   // Offline
   OFFLINE_GET_STATE: 'offline:get-state',
   OFFLINE_RETRY: 'offline:retry',

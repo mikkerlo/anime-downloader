@@ -73,6 +73,10 @@ Renderer composables that own broadcast subscriptions (e.g. `useTrackerRate`, `u
 | `get-quality-mismatch-count` | invoke | Get number of collected mismatches |
 | `dump-quality-mismatches` | invoke | Write mismatches to JSON file in download dir |
 | `home:get-continue-watching` | invoke | Build merged Resume + Next-up list (capped at 24) for the Home view from local stores and the primary tracker's cached list (`AppDeps.primaryEntries()`, #698; see [Data flow](./data-flow.md#home--continue-watching)); no network |
+| `recently-viewed:list` | invoke | `()` → `RecentlyViewedEntry[]`: the `recentlyViewed` key, normalized (#771). In the `recently-viewed.ipc.ts` router; none of its four channels touches another key or the network |
+| `recently-viewed:record` | invoke | `(anime: AnimeSearchResult, malId: number \| null)` → the list. Throws unless `anime.id` is a positive integer; otherwise re-picks the snapshot, stamps `viewedAt` from main's clock, moves the title to the top (one row per id) and caps the list at 50. Sent once per fresh open, at the detail page's first paint |
+| `recently-viewed:remove` | invoke | `(animeId)` → the list without that title. Home's × |
+| `recently-viewed:clear` | invoke | `()` → `[]`. Home's Clear, after its inline confirm |
 | `offline:get-state` | invoke | The `OfflineService` state `{ mode: 'online' \| 'offline-auto' \| 'offline-manual', since, lastProbeAt }` (#567), for the `useOfflineStore` seed |
 | `offline:set-manual` | invoke | Work offline on/off (`boolean`). Persists `workOffline` and returns the new state; turning it off runs the online kick-off |
 | `offline:retry` | invoke | Probe both API hosts now, joining a probe in flight, and return the resulting state — the auto-mode pill's "check again" instead of waiting out the 15 s → 2 min backoff. A no-op in manual mode |

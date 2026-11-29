@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia';
 import { TRACKER_LABELS } from '@shared/trackers/labels';
 import { useLibraryStore } from '../../stores/library';
 import { useTrackersStore } from '../../stores/trackers';
+import { useRecentlyViewedStore } from '../../stores/recently-viewed';
 import AnimeCard from '../shared/AnimeCard.vue';
 import { getPosterSrc, POSTER_SCHEME } from '../../utils';
 
@@ -74,23 +75,53 @@ const recentlyAdded = computed<AnimeSearchResult[]>(() =>
     .map((e) => e.smotretAnime as AnimeSearchResult)
 );
 
+// "Recently viewed" (#771): the title pages opened on this PC, newest first,
+// from the store (Home stays mounted, so a record made elsewhere shows here).
+// The first 12 show, as "Recently added"; "Show all" expands the same grid.
+const RECENTLY_VIEWED_SHOWN = 12;
+const recentlyViewed = useRecentlyViewedStore();
+const { entries: viewedEntries } = storeToRefs(recentlyViewed);
+const viewedShowAll = ref(false);
+const viewedConfirmClear = ref(false);
+const viewedCards = computed<AnimeSearchResult[]>(() =>
+  (viewedShowAll.value
+    ? viewedEntries.value
+    : viewedEntries.value.slice(0, RECENTLY_VIEWED_SHOWN)
+  ).map((e) => e.anime)
+);
+const viewedClearText = computed(() => {
+  const n = viewedEntries.value.length;
+  return `Clear ${n} ${n === 1 ? 'title' : 'titles'}?`;
+});
+
+async function confirmClearViewed(): Promise<void> {
+  viewedConfirmClear.value = false;
+  viewedShowAll.value = false;
+  await recentlyViewed.clear();
+}
+
 const starredIds = reactive(new Set<number>());
 const priorityIds = reactive(new Set<number>());
 
+// One id list for both grids, so a refresh of one can't clear the other's
+// stars. It recomputes whenever either grid does, which re-reads the stars.
+const starCardIds = computed<number[]>(() => [
+  ...new Set([...recentlyAdded.value, ...viewedCards.value].map((a) => a.id))
+]);
+
 async function refreshStars(): Promise<void> {
-  const cards = recentlyAdded.value;
+  const ids = starCardIds.value;
   try {
-    const [inLibrary, priority] = await Promise.all([
-      Promise.all(cards.map((a) => window.api.libraryHas(a.id))),
+    // One round trip for every card, with `library-has`'s starred bit.
+    const [status, priority] = await Promise.all([
+      ids.length > 0 ? window.api.libraryGetStatus(ids) : Promise.resolve(null),
       window.api.libraryGetPriority()
     ]);
-    // Bail if the list changed while we were awaiting, so two interleaved
+    // Bail if the cards changed while we were awaiting, so two interleaved
     // refreshes can't clear the set and apply stale results.
-    if (cards !== recentlyAdded.value) return;
+    if (ids !== starCardIds.value) return;
     starredIds.clear();
-    cards.forEach((a, i) => {
-      if (inLibrary[i]) starredIds.add(a.id);
-    });
+    for (const id of ids) if (status?.[id]?.starred) starredIds.add(id);
     priorityIds.clear();
     for (const id of priority) priorityIds.add(Number(id));
   } catch (err) {
@@ -119,7 +150,7 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
   if (priorityIds.has(anime.id)) starredIds.add(anime.id);
 }
 
-watch(recentlyAdded, () => void refreshStars(), { immediate: true });
+watch(starCardIds, () => void refreshStars(), { immediate: true });
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -233,6 +264,7 @@ watch(
 );
 
 onMounted(async () => {
+  void recentlyViewed.load();
   try {
     const saved = (await window.api.getSetting(DISMISSED_KEY)) as string[] | null;
     if (Array.isArray(saved)) dismissed.value = new Set(saved);
@@ -339,6 +371,70 @@ onUnmounted(() => {
             </button>
           </div>
         </div>
+
+        <section v-if="viewedEntries.length > 0" data-testid="recently-viewed">
+          <div class="section-head spaced">
+            <h3>Recently viewed</h3>
+            <span class="muted">On this PC</span>
+            <span class="rv-spacer"></span>
+            <template v-if="viewedConfirmClear">
+              <span class="rv-confirm-text">{{ viewedClearText }}</span>
+              <button
+                class="rv-text-btn danger"
+                data-testid="rv-clear-confirm"
+                @click="confirmClearViewed"
+              >
+                Clear
+              </button>
+              <button
+                class="rv-text-btn"
+                data-testid="rv-clear-cancel"
+                @click="viewedConfirmClear = false"
+              >
+                Cancel
+              </button>
+            </template>
+            <button
+              v-else
+              class="rv-text-btn"
+              data-testid="rv-clear"
+              @click="viewedConfirmClear = true"
+            >
+              Clear
+            </button>
+          </div>
+          <div class="poster-grid rv-grid">
+            <div v-for="a in viewedCards" :key="a.id" class="rv-card-wrap" data-testid="rv-card">
+              <AnimeCard
+                :anime="a"
+                :starred="starredIds.has(a.id)"
+                :prioritized="priorityIds.has(a.id)"
+                @toggle-star="toggleStar"
+                @toggle-priority="togglePriority"
+                @click="libraryStore.openAnime(a.id)"
+              />
+              <button
+                class="cw-dismiss rv-remove"
+                data-testid="rv-remove"
+                title="Remove from Recently viewed"
+                :aria-label="`Remove ${a.title} from Recently viewed`"
+                @click.stop="recentlyViewed.remove(a.id)"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <button
+            v-if="viewedEntries.length > RECENTLY_VIEWED_SHOWN"
+            class="rv-text-btn rv-show-all"
+            data-testid="rv-show-all"
+            @click="viewedShowAll = !viewedShowAll"
+          >
+            {{ viewedShowAll ? 'Show fewer' : `Show all (${viewedEntries.length})` }}
+          </button>
+        </section>
 
         <template v-if="recentlyAdded.length > 0">
           <div class="section-head spaced">
@@ -505,6 +601,55 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--st-red) 16%, var(--surface-2));
   border-color: var(--st-red);
   color: var(--st-red);
+}
+
+/* Recently viewed (#771): the × sits top-left, clear of the card's star. */
+.rv-card-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.rv-remove {
+  right: auto;
+  left: 8px;
+  z-index: 2;
+}
+
+.rv-card-wrap:hover .rv-remove,
+.rv-remove:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.rv-spacer {
+  flex: 1;
+}
+
+.rv-confirm-text {
+  font-size: 0.82rem;
+  color: var(--text-2);
+}
+
+.rv-text-btn {
+  padding: 2px 4px;
+  background: none;
+  border: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.rv-text-btn:hover {
+  color: var(--text);
+}
+
+.rv-text-btn.danger {
+  color: var(--st-red);
+}
+
+.rv-show-all {
+  margin-top: 12px;
 }
 
 .cw-card {

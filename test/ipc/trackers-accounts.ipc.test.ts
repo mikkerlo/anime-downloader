@@ -307,6 +307,30 @@ async function seedSignedIn(
   r.spies.encrypt.mockClear()
 }
 
+/**
+ * A non-empty Recently viewed list (#771). It is per profile, not per account,
+ * so a logout or switch keeps it; at its `[]` default the `othersOf` snapshot
+ * could not tell a kept list from a cleared one.
+ */
+const RECENTLY_VIEWED = [
+  {
+    animeId: 7,
+    malId: 70,
+    anime: {
+      id: 7,
+      title: 'Seen',
+      titles: {},
+      posterUrlSmall: '',
+      numberOfEpisodes: 1,
+      type: 'tv',
+      typeTitle: 'TV',
+      year: 2024,
+      season: ''
+    },
+    viewedAt: 5
+  }
+]
+
 const parkedOf = (r: Rig, id: TrackerId) =>
   (r.store.get(TRACKER_KEYS[id].parkedQueues) as Record<
     string,
@@ -326,7 +350,7 @@ afterEach(() => {
 
 describe.each(IDS)('#588 park and restore, per tracker: %s', (id) => {
   it('A → B parks A’s live queue (a mirror copy included) under A and resets the user-scoped state; the other trackers’ keys are untouched', async () => {
-    const r = rig()
+    const r = rig({ seed: { recentlyViewed: RECENTLY_VIEWED } })
     await seedSignedIn(r, id, A, A_QUEUE)
     signsInAs(r, id, 'b', B)
     const others = r.snapshot(r.othersOf(id))
@@ -344,6 +368,7 @@ describe.each(IDS)('#588 park and restore, per tracker: %s', (id) => {
     expect(r.store.get(k.animeDetails)).toEqual({})
     expect(r.store.get(k.sessionExpired)).toBe(false)
     expect(r.snapshot(r.othersOf(id))).toBe(others)
+    expect(r.store.get('recentlyViewed')).toEqual(RECENTLY_VIEWED)
     expect(r.refresh).toHaveBeenCalledWith(id)
     expect(r.steps[id].startTimer).toHaveBeenCalledTimes(1)
     expect(r.steps[id].drain).toHaveBeenCalledTimes(1)
@@ -396,7 +421,7 @@ describe.each(IDS)('#588 park and restore, per tracker: %s', (id) => {
 
   it('logout with keep parks, with discard parks nothing; both clear the account', async () => {
     for (const pending of ['keep', 'discard'] as const) {
-      const r = rig()
+      const r = rig({ seed: { recentlyViewed: RECENTLY_VIEWED } })
       await seedSignedIn(r, id, A, A_QUEUE)
       r.store.set(TRACKER_KEYS[id].sessionExpired, true)
       const others = r.snapshot(r.othersOf(id))
@@ -413,6 +438,7 @@ describe.each(IDS)('#588 park and restore, per tracker: %s', (id) => {
       expect(r.store.get(k.userRates)).toEqual([])
       expect(r.store.get(k.sessionExpired)).toBe(false)
       expect(r.snapshot(r.othersOf(id))).toBe(others)
+      expect(r.store.get('recentlyViewed')).toEqual(RECENTLY_VIEWED)
       expect(r.steps[id].stopTimer).toHaveBeenCalledTimes(1)
       expect(r.steps[id].status).toHaveBeenCalledTimes(1)
       expect(r.lifecycle.generation(id)).toBe(1)

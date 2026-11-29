@@ -83,12 +83,12 @@ const recentlyViewed = useRecentlyViewedStore();
 const { entries: viewedEntries } = storeToRefs(recentlyViewed);
 const viewedShowAll = ref(false);
 const viewedConfirmClear = ref(false);
-const viewedCards = computed<AnimeSearchResult[]>(() =>
-  (viewedShowAll.value
-    ? viewedEntries.value
-    : viewedEntries.value.slice(0, RECENTLY_VIEWED_SHOWN)
-  ).map((e) => e.anime)
+// The rail renders the entries, so each card's pill can look up its `malId`
+// too (#783): that reaches a title only in the primary's queue.
+const viewedShown = computed<RecentlyViewedEntry[]>(() =>
+  viewedShowAll.value ? viewedEntries.value : viewedEntries.value.slice(0, RECENTLY_VIEWED_SHOWN)
 );
+const viewedCards = computed<AnimeSearchResult[]>(() => viewedShown.value.map((e) => e.anime));
 const viewedClearText = computed(() => {
   const n = viewedEntries.value.length;
   return `Clear ${n} ${n === 1 ? 'title' : 'titles'}?`;
@@ -404,21 +404,27 @@ onUnmounted(() => {
             </button>
           </div>
           <div class="poster-grid rv-grid">
-            <div v-for="a in viewedCards" :key="a.id" class="rv-card-wrap" data-testid="rv-card">
+            <div
+              v-for="v in viewedShown"
+              :key="v.anime.id"
+              class="rv-card-wrap"
+              data-testid="rv-card"
+            >
               <AnimeCard
-                :anime="a"
-                :starred="starredIds.has(a.id)"
-                :prioritized="priorityIds.has(a.id)"
+                :anime="v.anime"
+                :starred="starredIds.has(v.anime.id)"
+                :prioritized="priorityIds.has(v.anime.id)"
+                :list-rate="trackersStore.cardRateFor(v.anime.id, v.malId)"
                 @toggle-star="toggleStar"
                 @toggle-priority="togglePriority"
-                @click="libraryStore.openAnime(a.id, undefined, a)"
+                @click="libraryStore.openAnime(v.anime.id, undefined, v.anime)"
               />
               <button
                 class="cw-dismiss rv-remove"
                 data-testid="rv-remove"
                 title="Remove from Recently viewed"
-                :aria-label="`Remove ${a.title} from Recently viewed`"
-                @click.stop="recentlyViewed.remove(a.id)"
+                :aria-label="`Remove ${v.anime.title} from Recently viewed`"
+                @click.stop="recentlyViewed.remove(v.anime.id)"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -448,6 +454,7 @@ onUnmounted(() => {
               :anime="a"
               :starred="starredIds.has(a.id)"
               :prioritized="priorityIds.has(a.id)"
+              :list-rate="trackersStore.cardRateFor(a.id)"
               @toggle-star="toggleStar"
               @toggle-priority="togglePriority"
               @click="libraryStore.openAnime(a.id, undefined, a)"

@@ -24,6 +24,7 @@ export interface TrackersApi {
   emitAccounts(state: TrackerAccountsState): void
   emitQueueChanged(e: TrackerOfflineQueueChangedEvent): void
   emitRatesRefreshed(e: TrackerRatesRefreshedEvent): void
+  emitRateUpdated(e: TrackerRateUpdatedEvent): void
 }
 
 const IDS: TrackerId[] = ['shikimori', 'anilist', 'mal']
@@ -107,6 +108,7 @@ export function trackersApi(
   const accounts = new Set<(s: TrackerAccountsState) => void>()
   const queue = new Set<(e: TrackerOfflineQueueChangedEvent) => void>()
   const refreshed = new Set<(e: TrackerRatesRefreshedEvent) => void>()
+  const rateUpdated = new Set<(e: TrackerRateUpdatedEvent) => void>()
   const subscribe =
     <T>(set: Set<(v: T) => void>) =>
     (cb: (v: T) => void): (() => void) => {
@@ -121,7 +123,7 @@ export function trackersApi(
       trackerGetRate: vi.fn(async () => null),
       onTrackerAccountsChanged: subscribe(accounts),
       onTrackerOfflineQueueChanged: subscribe(queue),
-      onTrackerRateUpdated: () => () => {},
+      onTrackerRateUpdated: subscribe(rateUpdated),
       onTrackerRatesRefreshed: subscribe(refreshed),
       onTrackerSyncStatus: () => () => {},
       // The store's Friends subscription (#712).
@@ -139,6 +141,9 @@ export function trackersApi(
     },
     emitRatesRefreshed: (e) => {
       for (const cb of [...refreshed]) cb(e)
+    },
+    emitRateUpdated: (e) => {
+      for (const cb of [...rateUpdated]) cb(e)
     }
   }
 }

@@ -5,10 +5,13 @@ import AnimeCard from '../shared/AnimeCard.vue';
 import OfflineNotice from '../shared/OfflineNotice.vue';
 import { useLibraryStore } from '../../stores/library';
 import { useOfflineStore } from '../../stores/offline';
+import { useTrackersStore } from '../../stores/trackers';
 import { POSTER_SCHEME } from '../../utils';
 import { ipcErrorText } from '../../lib/ipc-error';
 
 const libraryStore = useLibraryStore();
+// The cards' list-status pill (#783): the primary's live status, by smotret id.
+const trackersStore = useTrackersStore();
 const { isOffline } = storeToRefs(useOfflineStore());
 // A search submitted offline runs once on the next online edge (#568).
 let pendingOfflineQuery = false;
@@ -398,6 +401,7 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
               :starred="starredIds.has(anime.id)"
               :prioritized="priorityIds.has(anime.id)"
               :on-drive="posterOnDrive(anime)"
+              :list-rate="trackersStore.cardRateFor(anime.id)"
               @toggle-star="toggleStar(plain(anime))"
               @toggle-priority="togglePriority(plain(anime))"
               @click="libraryStore.openAnime(anime.id, undefined, plain(anime))"
@@ -484,6 +488,7 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
             :anime="anime"
             :starred="starredIds.has(anime.id)"
             :prioritized="priorityIds.has(anime.id)"
+            :list-rate="trackersStore.cardRateFor(anime.id)"
             @toggle-star="toggleStar"
             @toggle-priority="togglePriority"
             @click="libraryStore.openAnime(anime.id, undefined, anime)"

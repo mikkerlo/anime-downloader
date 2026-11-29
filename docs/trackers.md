@@ -422,7 +422,10 @@ row behind) or null (mark-watched).
   never fans out, never prompts, and is skipped when nothing differs. A
   non-primary mark-watched has no caller and returns null. The fan-out's
   `projection(trackerId, malId)` exposes the view every builder diffs
-  against, for #705's `differs` and its copy.
+  against, for #705's `differs` and its copy. `projectionReader(trackerId)`
+  answers the same for many titles from one read of the cache and one of the
+  queue, through the same overlay helper (`overlayQueued`); the reconcile
+  snapshot uses it (#773).
 - **`'mirror'` and `'reconcile'` changes** use the same builder with
   `via: 'mirror'` / `via: 'reconcile'`, restricted to `fields` when given; a
   `'mirror'` change keeps a carried `origin` (#716) and never writes
@@ -559,6 +562,16 @@ the current primary. The diff engine is pure,
   `scoreFormat` and a score at that scale's step are no difference, in both
   directions. Rewatch counts are compared as-is: the adapters already deliver
   them in the app's count-at-start semantics, so the diff applies no shift.
+  A snapshot (`start`, `get`, `apply`, and the re-read's `landed`) reads each
+  side once (#773): a read scope built per call holds each side's
+  `TrackerFanOut.projectionReader` (one store read of its cache and one of its
+  live queue, indexed by MAL id, the first cached row per title as
+  `cachedRate` takes it, the same overlay as `projection`), the MAL ids both
+  sides project, and the rows the titles and posters come from (the primary's
+  first row for a title, else the reviewed tracker's). The scope never
+  outlives its synchronous call. Each store read clones the whole value, so
+  the per-title reads this replaces made a snapshot quadratic in the list
+  size. The enqueue-time recompute still reads one title fresh per decision.
 - **Writing winners.** Each goes through `applyChange(malId, change, { target,
   cause: 'reconcile' })`: "primary wins" and "add to ‹other›" target the
   reviewed tracker, "‹other› wins" and "add to ‹primary›" the primary. The
@@ -588,7 +601,18 @@ the current primary. The diff engine is pure,
   exposes a rate gets an ETA: AniList's remaining items × 2 requests ÷ its
   current limit. Shikimori and MAL targets report `etaMs: null`. A winner
   AniList rewrites gets a corrective write (#765), so a finished rewatch
-  costs 3 requests and the ETA undercounts it.
+  costs 3 requests and the ETA undercounts it. The renderer asks for a
+  snapshot on an `apply` event only while that tracker's sheet is open, with
+  one `tracker:reconcile-get` in flight at a time and the next started no
+  sooner than `RECONCILE_REFRESH_MIN_MS` (1 s) after the last, so the events
+  in between get one trailing get (#773). A `read` event asks for none: it
+  moves the read bar and puts a loaded review back to reading, and `start`
+  answers with the rows once the read ends. A page queues its decisions with
+  a macrotask between each, since each one persists the queue; after each
+  gap the review is checked again (`current`, then `stillValid`), so a logout
+  in the gap ends it before another entry is queued. Until each is queued, a
+  page's decisions stay in `inPage`, and a snapshot taken in a gap shows
+  their rows as decided.
 - **Failure isolation.** A target's paused drain (rate limit, session expired,
   "Needs setup", offline) pauses only that target's pages; the review state
   names the reason per target, and the other target's winners still drain.
@@ -1392,10 +1416,13 @@ channels for them too. Home and Library read `primaryRates` and load through
   sheet's picks, skips included, kept for the session so Close resumes),
   `reconcileReadProgress`, and `openReconcileSheet`, `applyReconcile`,
   `cancelReconcile` and `reviewAfterConnect`. One eager
-  `tracker:reconcile-progress` subscriber keeps the read counts and refetches
-  a held review's rows. `TrackerAccountCard`'s sign-in calls
-  `reviewAfterConnect` with the auth result; `tracker:accounts-changed` never
-  opens the sheet.
+  `tracker:reconcile-progress` subscriber keeps the read counts and
+  refetches the open sheet's rows on an apply event, throttled (#773): one
+  get in flight per tracker, at most one a second, and one trailing get.
+  Open, apply, Close and End review bump a per-tracker sequence and clear
+  the pending trailing get, so an answer that lands after them is dropped.
+  `TrackerAccountCard`'s sign-in calls `reviewAfterConnect` with the auth
+  result; `tracker:accounts-changed` never opens the sheet.
 - **`accountsLoaded`** (#704) goes true in the same step that applies the
   first accounts payload (the init read, or a broadcast that beat it), or when
   that read fails, and never goes back. The detail page gates its rate panel

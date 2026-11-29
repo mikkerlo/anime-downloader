@@ -134,6 +134,12 @@ export interface TrackerFanOut {
    * with no row, cached or queued. #705's `differs` and its copy read it.
    */
   projection(trackerId: TrackerId, malId: number): RateValues | null
+  /**
+   * `projection` for many titles from one read of the tracker's cache and one
+   * of its live queue (#773): the reconcile snapshot's. Its answers are a
+   * snapshot of the store as read, so it lives for one synchronous call only.
+   */
+  projectionReader(trackerId: TrackerId): (malId: number) => RateValues | null
   /** Every tracker's sync instance, in `shikimori`, `anilist`, `mal` order. */
   syncServices(): TrackerSyncService<unknown, unknown>[]
   /**
@@ -147,6 +153,28 @@ export interface TrackerFanOut {
 const ORDER: readonly TrackerId[] = ['shikimori', 'anilist', 'mal']
 
 type Values = Record<SyncRateField, number | string>
+
+type Projected = { rateId: number | null; values: RateValues }
+
+/**
+ * The tracker's own view of a title (§ 3): its cached row with each of the
+ * title's live queued entries laid over it in queue order, each entry's
+ * `intendedFields` only. Null when it has no row, cached or queued. A title
+ * that is only queued starts from the first entry's `before`.
+ */
+function overlayQueued(
+  cached: { remoteId: number | null; values: RateValues } | null,
+  queued: readonly QueuedTrackerUpdate[]
+): Projected | null {
+  if (!cached && queued.length === 0) return null
+  const values = { ...(cached ? cached.values : rateValues(queued[0].before)) } as Values
+  for (const q of queued) {
+    for (const f of intendedFields(q))
+      values[f] = f === 'rewatches' ? (q.after[f] ?? 0) : q.after[f]
+  }
+  const rateId = cached?.remoteId ?? queued.find((q) => q.rateId !== null)?.rateId ?? null
+  return { rateId, values: values as unknown as RateValues }
+}
 
 export function createTrackerFanOut(deps: TrackerFanOutDeps): TrackerFanOut {
   const { store } = deps
@@ -182,26 +210,34 @@ export function createTrackerFanOut(deps: TrackerFanOutDeps): TrackerFanOut {
     return (store.get(t.keys.updateQueue) as QueuedTrackerUpdate[] | undefined) ?? []
   }
 
-  /**
-   * The tracker's own view of a title (§ 3): its cached row with each live
-   * queued entry laid over it in queue order, each entry's `intendedFields`
-   * only. Null when it has no row, cached or queued. A title that is only
-   * queued starts from the first entry's `before`.
-   */
-  function projection(
-    t: TrackerSyncService<unknown, unknown>,
-    malId: number
-  ): { rateId: number | null; values: RateValues } | null {
-    const cached = t.cachedRate(malId)
-    const queued = liveQueue(t).filter((q) => q.malId === malId)
-    if (!cached && queued.length === 0) return null
-    const values = { ...(cached ? cached.values : rateValues(queued[0].before)) } as Values
-    for (const q of queued) {
-      for (const f of intendedFields(q))
-        values[f] = f === 'rewatches' ? (q.after[f] ?? 0) : q.after[f]
+  function projection(t: TrackerSyncService<unknown, unknown>, malId: number): Projected | null {
+    return overlayQueued(
+      t.cachedRate(malId),
+      liveQueue(t).filter((q) => q.malId === malId)
+    )
+  }
+
+  // The first cached row per MAL id, as `cachedRate` takes it, decoded through
+  // the codec; the queue grouped by title, in queue order.
+  function projectionReader(
+    t: TrackerSyncService<unknown, unknown>
+  ): (malId: number) => RateValues | null {
+    const rows = new Map<number, unknown>()
+    for (const row of (store.get(t.keys.userRates) as unknown[] | undefined) ?? []) {
+      const malId = t.rateCache.malIdOf(row)
+      if (typeof malId === 'number' && !rows.has(malId)) rows.set(malId, row)
     }
-    const rateId = cached?.remoteId ?? queued.find((q) => q.rateId !== null)?.rateId ?? null
-    return { rateId, values: values as unknown as RateValues }
+    const queued = new Map<number, QueuedTrackerUpdate[]>()
+    for (const q of liveQueue(t)) {
+      const list = queued.get(q.malId)
+      if (list) list.push(q)
+      else queued.set(q.malId, [q])
+    }
+    return (malId) => {
+      const row = rows.get(malId)
+      const cached = row === undefined ? null : t.rateCache.read(row)
+      return overlayQueued(cached, queued.get(malId) ?? [])?.values ?? null
+    }
   }
 
   // Over the whole queue, as the conflict resolution does
@@ -400,6 +436,7 @@ export function createTrackerFanOut(deps: TrackerFanOutDeps): TrackerFanOut {
     discardQueue,
     mirrorQueueCount: (id) => liveQueue(byId(id)).filter((q) => q.via === 'mirror').length,
     projection: (id, malId) => projection(byId(id), malId)?.values ?? null,
+    projectionReader: (id) => projectionReader(byId(id)),
     syncServices: () => trackers.map((t) => t.sync),
     mirrorTargets(owner, malId) {
       const p = primary()

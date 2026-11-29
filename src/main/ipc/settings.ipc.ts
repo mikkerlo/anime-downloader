@@ -53,7 +53,13 @@ const TRACKER_AUTH_CHANNELS = `${CHANNELS.TRACKER_BEGIN_AUTH} and ${CHANNELS.TRA
  * one. Spread from `ROOT_KEYS` so a fourth root key cannot be added to the
  * pickers' list and miss this one.
  */
-const DENIED_KEYS = [...ROOT_KEYS, 'storageMode', ...TRACKER_SET_DENIED] as const
+const DENIED_KEYS = [
+  ...ROOT_KEYS,
+  'storageMode',
+  ...TRACKER_SET_DENIED,
+  // Capped and deduped by its own channel (#771); a bare write would skip both.
+  'recentlyViewed'
+] as const
 
 /**
  * The channel that owns each refused write, named in the error so the mistake
@@ -88,7 +94,8 @@ const OWNING_CHANNEL: Readonly<Record<(typeof DENIED_KEYS)[number], string>> = {
   myanimelistClientSecret: CHANNELS.TRACKER_SET_CLIENT_CONFIG,
   trackerPrimary: CHANNELS.TRACKER_SET_PRIMARY,
   trackerMirror: CHANNELS.TRACKER_SET_MIRROR,
-  trackerFeatureSource: CHANNELS.TRACKER_SET_FEATURE_SOURCE
+  trackerFeatureSource: CHANNELS.TRACKER_SET_FEATURE_SOURCE,
+  recentlyViewed: CHANNELS.RECENTLY_VIEWED_RECORD
 }
 
 /**
@@ -134,7 +141,7 @@ export function register({ store, coldStorageService }: AppDeps): void {
     // and staying invisible is how the `autoSave('downloadDir')` echo survived
     // until #449. Throwing rejects the `invoke`, which surfaces as an
     // unhandled rejection at the `void` call sites and throws into the `await`
-    // ones. Only these four keys and the tracker keys — and the dot paths that
+    // ones. Only these four keys, the tracker keys and `recentlyViewed` — and the dot paths that
     // land *on* them, see `REFUSED` — ever throw, so no unrelated setting
     // changes behaviour. `get-setting` still reads the four (the Storage tab
     // reads `storageMode` through it); it refuses only the vault's blobs.

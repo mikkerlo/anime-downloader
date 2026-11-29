@@ -77,6 +77,15 @@ interface Api {
 
   homeGetContinueWatching: () => Promise<ContinueWatchingEntry[]>
 
+  // Recently viewed (#771): each call returns the normalized list.
+  recentlyViewedList: () => Promise<RecentlyViewedEntry[]>
+  recentlyViewedRecord: (
+    anime: AnimeSearchResult,
+    malId: number | null
+  ) => Promise<RecentlyViewedEntry[]>
+  recentlyViewedRemove: (animeId: number) => Promise<RecentlyViewedEntry[]>
+  recentlyViewedClear: () => Promise<RecentlyViewedEntry[]>
+
   // Watch progress
   watchProgressSave: (
     animeId: number,

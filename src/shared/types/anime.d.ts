@@ -117,3 +117,15 @@ interface ContinueWatchingEntry {
   updatedAt: number
   malId?: number
 }
+
+/** One opened title page in the local Recently viewed list (#771), newest first. */
+interface RecentlyViewedEntry {
+  /** The smotret id, the dedupe key. */
+  animeId: number
+  /** `AnimeDetail.myAnimeListId`, or a drive snapshot's `meta.malId`; null when neither has one. */
+  malId: number | null
+  /** The trimmed snapshot the page painted from, as `library` stores it. */
+  anime: AnimeSearchResult
+  /** Stamped by main, in ms. */
+  viewedAt: number
+}

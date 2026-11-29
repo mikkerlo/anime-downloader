@@ -89,7 +89,8 @@ export const PERSISTED_STORE_KEYS = [
   'myanimelistRecommendations',
   'trackerPrimary',
   'trackerMirror',
-  'trackerFeatureSource'
+  'trackerFeatureSource',
+  'recentlyViewed'
 ] as const
 
 export type PersistedStoreKey = (typeof PERSISTED_STORE_KEYS)[number]

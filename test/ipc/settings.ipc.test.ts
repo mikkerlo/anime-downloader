@@ -326,6 +326,28 @@ describe('settings IPC — set-setting root-key denylist (#450)', () => {
     })
   })
 
+  // The Recently viewed list (#771) is capped and deduped by its own channel;
+  // a bare write would skip both. It stays readable.
+  describe('recentlyViewed (#771)', () => {
+    const LIST = [{ animeId: 1, malId: null, anime: { id: 1 }, viewedAt: 1 }]
+
+    beforeEach(() => {
+      store.set('recentlyViewed', LIST)
+    })
+
+    it('set-setting refuses it, and a dot path under it, naming recently-viewed:record', async () => {
+      await expect(setSetting('recentlyViewed', [])).rejects.toThrow(
+        "set-setting refuses 'recentlyViewed' — use recently-viewed:record"
+      )
+      await expect(setSetting('recentlyViewed.0', {})).rejects.toThrow(/recently-viewed:record/)
+      expect(store.get('recentlyViewed')).toEqual(LIST)
+    })
+
+    it('get-setting still reads it', async () => {
+      expect(await getSetting('recentlyViewed')).toEqual(LIST)
+    })
+  })
+
   it('keeps `storageMode` out of ROOT_KEYS, so the denylist adds it by hand', () => {
     // The denylist is `[...ROOT_KEYS, 'storageMode']`, so a root key cannot
     // reach the pickers' guard and miss `set-setting`. `storageMode` sits

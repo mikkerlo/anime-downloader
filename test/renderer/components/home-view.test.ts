@@ -3,6 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import HomeView from '../../../src/renderer/src/components/views/HomeView.vue'
+import { useLibraryStore } from '../../../src/renderer/src/stores/library'
+import { useRecentlyViewedStore } from '../../../src/renderer/src/stores/recently-viewed'
 import {
   accountsState,
   trackerEntry,
@@ -426,5 +428,181 @@ describe('HomeView — cached posters (#570)', () => {
     await wrapper.find('.cw-poster img').trigger('error')
     expect(wrapper.find('.cw-poster img').exists()).toBe(false)
     expect(wrapper.find('.cw-poster-fallback').exists()).toBe(true)
+  })
+})
+
+// #771: the "Recently viewed" rail, from `useRecentlyViewedStore`.
+describe('HomeView — Recently viewed (#771)', () => {
+  const viewed = (id: number, viewedAt = 1000 - id): RecentlyViewedEntry => ({
+    animeId: id,
+    malId: null,
+    anime: smotret(id),
+    viewedAt
+  })
+
+  function stubViewed(
+    list: RecentlyViewedEntry[],
+    trackers: TrackersApi = trackersApi()
+  ): Record<string, ReturnType<typeof vi.fn>> {
+    const api = stubApi([], [], trackers)
+    let stored = list
+    api.getCachedPosterIds = vi.fn(async () => [])
+    api.recentlyViewedList = vi.fn(async () => stored)
+    api.recentlyViewedRemove = vi.fn(async (id: number) => {
+      stored = stored.filter((e) => e.animeId !== id)
+      return stored
+    })
+    api.recentlyViewedClear = vi.fn(async () => {
+      stored = []
+      return stored
+    })
+    api.libraryGetStatus = vi.fn(async (ids: number[]) =>
+      Object.fromEntries(ids.map((id) => [id, { starred: false, downloaded: false }]))
+    )
+    return api
+  }
+
+  const rail = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.find('[data-testid="recently-viewed"]')
+  const railTitles = (wrapper: ReturnType<typeof mount>): string[] =>
+    rail(wrapper)
+      .findAll('.acard-title')
+      .map((t) => t.text())
+
+  it('renders the entries in order under "Recently viewed · On this PC"', async () => {
+    stubViewed([viewed(3), viewed(1), viewed(2)])
+    const wrapper = mount(HomeView)
+    await flushPromises()
+
+    expect(rail(wrapper).find('.section-head h3').text()).toBe('Recently viewed')
+    expect(rail(wrapper).find('.section-head .muted').text()).toBe('On this PC')
+    expect(railTitles(wrapper)).toEqual(['Show 3', 'Show 1', 'Show 2'])
+  })
+
+  it('is hidden when the list is empty, and shows under "All caught up" otherwise', async () => {
+    stubViewed([])
+    const empty = mount(HomeView)
+    await flushPromises()
+    expect(rail(empty).exists()).toBe(false)
+    expect(empty.find('.empty-state').exists()).toBe(true)
+
+    setActivePinia(createPinia())
+    stubViewed([viewed(1)])
+    const one = mount(HomeView)
+    await flushPromises()
+    expect(one.find('.empty-state').exists()).toBe(true)
+    expect(rail(one).exists()).toBe(true)
+  })
+
+  it('sits above "Recently added to your list"', async () => {
+    stubViewed([viewed(1)], shikimoriPrimary(SHIKI_RATES))
+    const wrapper = mount(HomeView)
+    await flushPromises()
+    expect(wrapper.findAll('.section-head h3').map((h) => h.text())).toEqual([
+      'Recently viewed',
+      'Recently added to your list'
+    ])
+  })
+
+  it('shows 12 cards, and "Show all (N)" shows all of them', async () => {
+    stubViewed(Array.from({ length: 20 }, (_, i) => viewed(i + 1)))
+    const wrapper = mount(HomeView)
+    await flushPromises()
+
+    expect(rail(wrapper).findAll('.acard')).toHaveLength(12)
+    const toggle = wrapper.find('[data-testid="rv-show-all"]')
+    expect(toggle.text()).toBe('Show all (20)')
+    await toggle.trigger('click')
+    expect(rail(wrapper).findAll('.acard')).toHaveLength(20)
+    expect(railTitles(wrapper).at(-1)).toBe('Show 20')
+  })
+
+  it('has no "Show all" with 12 or fewer', async () => {
+    stubViewed(Array.from({ length: 12 }, (_, i) => viewed(i + 1)))
+    const wrapper = mount(HomeView)
+    await flushPromises()
+    expect(rail(wrapper).findAll('.acard')).toHaveLength(12)
+    expect(wrapper.find('[data-testid="rv-show-all"]').exists()).toBe(false)
+  })
+
+  it('× removes that title and its card disappears', async () => {
+    const api = stubViewed([viewed(1), viewed(2), viewed(3)])
+    const wrapper = mount(HomeView)
+    await flushPromises()
+
+    await rail(wrapper).findAll('[data-testid="rv-remove"]')[1].trigger('click')
+    await flushPromises()
+    expect(api.recentlyViewedRemove).toHaveBeenCalledWith(2)
+    expect(railTitles(wrapper)).toEqual(['Show 1', 'Show 3'])
+  })
+
+  it('Clear asks inline; Cancel keeps the list, Clear empties it and hides the rail', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    const api = stubViewed([viewed(1), viewed(2)])
+    const wrapper = mount(HomeView)
+    await flushPromises()
+
+    await wrapper.find('[data-testid="rv-clear"]').trigger('click')
+    expect(rail(wrapper).text()).toContain('Clear 2 titles?')
+    await wrapper.find('[data-testid="rv-clear-cancel"]').trigger('click')
+    expect(wrapper.find('[data-testid="rv-clear-confirm"]').exists()).toBe(false)
+    expect(api.recentlyViewedClear).not.toHaveBeenCalled()
+    expect(railTitles(wrapper)).toEqual(['Show 1', 'Show 2'])
+
+    await wrapper.find('[data-testid="rv-clear"]').trigger('click')
+    await wrapper.find('[data-testid="rv-clear-confirm"]').trigger('click')
+    await flushPromises()
+    expect(api.recentlyViewedClear).toHaveBeenCalledTimes(1)
+    expect(rail(wrapper).exists()).toBe(false)
+    expect(confirm).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  it('a card click opens the title on Home', async () => {
+    stubViewed([viewed(1), viewed(2)])
+    const wrapper = mount(HomeView)
+    await flushPromises()
+
+    await rail(wrapper).findAll('.acard')[1].trigger('click')
+    const library = useLibraryStore()
+    expect(library.animeByView.home).toBe(2)
+    expect(library.pendingRecordId).toBe(2)
+  })
+
+  it('a record made from another view shows on the mounted Home', async () => {
+    const api = stubViewed([viewed(1)])
+    api.recentlyViewedRecord = vi.fn(async () => [viewed(5, 2000), viewed(1)])
+    const wrapper = mount(HomeView)
+    await flushPromises()
+
+    await useRecentlyViewedStore().record(smotret(5), null)
+    await flushPromises()
+    expect(railTitles(wrapper)).toEqual(['Show 5', 'Show 1'])
+  })
+
+  it('stars cover both grids, and a change to one keeps the other’s stars', async () => {
+    const api = stubViewed([viewed(1), viewed(2)], shikimoriPrimary(SHIKI_RATES))
+    api.libraryGetStatus = vi.fn(async (ids: number[]) =>
+      Object.fromEntries(
+        ids.map((id) => [id, { starred: id === 2 || id === 11, downloaded: false }])
+      )
+    )
+    const wrapper = mount(HomeView)
+    await flushPromises()
+
+    const starred = (): string[] =>
+      wrapper
+        .findAll('.acard')
+        .filter((c) => c.find('.star-btn.active').exists())
+        .map((c) => c.find('.acard-title').text())
+    // Show 2 in the rail; Show 11 in "Recently added".
+    expect(starred()).toEqual(['Show 2', 'Show 11'])
+    // One round trip for both grids' ids.
+    expect(api.libraryGetStatus).toHaveBeenLastCalledWith([11, 10, 1, 2])
+
+    await rail(wrapper).findAll('[data-testid="rv-remove"]')[0].trigger('click')
+    await flushPromises()
+    expect(starred()).toEqual(['Show 2', 'Show 11'])
+    expect(api.libraryGetStatus).toHaveBeenLastCalledWith([11, 10, 2])
   })
 })

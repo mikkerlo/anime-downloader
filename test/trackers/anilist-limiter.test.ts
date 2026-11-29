@@ -185,6 +185,17 @@ describe('priority classes', () => {
     expect(r.names()).toEqual(['first', 'drain', 'page', 'details'])
   })
 
+  it('background (the cache-hit list refresh, #769) runs after interactive and reconcile, before prefetch', async () => {
+    const r = rig()
+    void r.req('first')
+    void r.req('bg', 'background')
+    void r.req('details', 'prefetch')
+    void r.req('page', 'reconcile')
+    void r.req('drain', 'interactive')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(r.names()).toEqual(['first', 'drain', 'page', 'bg', 'details'])
+  })
+
   it('FIFO within a class', async () => {
     const r = rig()
     for (const n of ['p1', 'p2', 'p3']) void r.req(n, 'reconcile')

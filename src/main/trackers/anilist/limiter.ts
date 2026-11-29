@@ -3,8 +3,9 @@
 // call goes through one module-level queue, whichever sync instance,
 // capability or prefetch makes it. `docs/trackers.md` § AniList has the rules.
 //
-// - Three priority classes: `interactive` (user reads and writes, the drain,
-//   `Viewer`, the list refresh) > `reconcile` (T10's paging) > `prefetch`
+// - Four priority classes: `interactive` (user reads and writes, the drain,
+//   `Viewer`, the cold and event-driven list reads) > `reconcile` (T10's
+//   paging) > `background` (the cache-hit list refresh, #769) > `prefetch`
 //   (details, id-map warmup). A queued lower-class request never runs while a
 //   higher-class one waits; within a class, FIFO. An id-map lookup takes its
 //   caller's class.
@@ -19,11 +20,12 @@
 //   request carrying it is rejected unsent, and so is any later one.
 // - A queued request whose signal aborts leaves the queue.
 
-export type AniListPriority = 'interactive' | 'reconcile' | 'prefetch'
+export type AniListPriority = 'interactive' | 'reconcile' | 'background' | 'prefetch'
 
 export const ANILIST_PRIORITIES: readonly AniListPriority[] = [
   'interactive',
   'reconcile',
+  'background',
   'prefetch'
 ]
 
@@ -101,7 +103,12 @@ function intHeader(headers: LimiterResponse['headers'], name: string): number | 
 
 export function createAniListLimiter(deps: AniListLimiterDeps): AniListLimiter {
   const now = deps.now ?? Date.now
-  const queues: Record<AniListPriority, Task[]> = { interactive: [], reconcile: [], prefetch: [] }
+  const queues: Record<AniListPriority, Task[]> = {
+    interactive: [],
+    reconcile: [],
+    background: [],
+    prefetch: []
+  }
   const dead = new Set<string>()
   let rateLimit = DEFAULT_RATE_LIMIT
   let pausedUntil = 0

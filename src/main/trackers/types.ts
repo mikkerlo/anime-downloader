@@ -78,12 +78,19 @@ export type TrackerRateEntryPayload = Omit<TrackerRateEntry<unknown>, 'native'>
 /**
  * A request's class at a host limiter that has classes (AniList's, #703 § 3):
  * `'reconcile'` for #708's review (its list read, its drain items and its
- * removes), below the user's own requests. A provider without classes ignores it.
+ * removes), below the user's own requests; `'background'` for `getRates`'
+ * cache-hit list refresh (#769), below `reconcile`. A provider without classes
+ * ignores it.
  */
-export type TrackerRequestClass = 'interactive' | 'reconcile'
+export type TrackerRequestClass = 'interactive' | 'reconcile' | 'background'
 
 /** The per-call options a data member takes after its arguments (#708). */
 export interface TrackerCallOptions {
+  /**
+   * The request's class, `interactive` when unset. `'background'` is for the
+   * cache-hit list read only (`listEntries`): never send a read, write or
+   * remove of one entry at it.
+   */
   priority?: TrackerRequestClass
 }
 

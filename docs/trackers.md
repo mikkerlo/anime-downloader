@@ -284,14 +284,16 @@ one tracker: `createTrackerSyncService(provider, keys, deps)`.
   default). The class is in the key for MAL and Shikimori too, on purpose:
   their limiters ignore it, but one key shape for all three is simpler, so a
   reconcile read and an interactive read of the same list stay two reads there
-  as well. Only the session, the listed entries and the rows `onUnkeyed`
-  reported are shared; the owner check, `fromEntries`, `keepQueued`, the cache
-  write and `refreshRates`' hook and broadcast stay per caller. Each caller's
-  `onUnkeyed` is called once the read resolves, with what the provider
-  reported (`[]` included), and not at all when the provider never called it.
-  The entry is dropped in `finally` (the `buildOnce` shape), so a settled read,
-  resolved or rejected, is never reused: every joiner of a failed read gets its
-  rejection, and the next read starts fresh.
+  as well. `get-rates`' cache-hit refresh runs at `background` (#769), so it
+  never joins an `interactive` read of the same list either. Only the session,
+  the listed entries and the rows `onUnkeyed` reported are shared; the owner
+  check, `fromEntries`, `keepQueued`, the cache write and `refreshRates`' hook
+  and broadcast stay per caller. Each caller's `onUnkeyed` is called once the
+  read resolves, with what the provider reported (`[]` included), and not at
+  all when the provider never called it. The entry is dropped in `finally` (the
+  `buildOnce` shape), so a settled read, resolved or rejected, is never reused:
+  every joiner of a failed read gets its rejection, and the next read starts
+  fresh.
 - **`changedFields`.** An update passes the fields where what it sends differs
   from the server's entry; a create passes every field the item means to
   change. Shikimori's adapter still sends all four, as in 6.x; AniList's will
@@ -683,6 +685,28 @@ is a shared function in `src/main/services/trackers/rates.ts`
   `Not logged in to <Tracker>`. `get-sync-status` returns a default idle status
   whose `queueLength` and `sessionExpired` come from the tracker's store keys,
   and `get-offline-queue-length` reads the same queue key, so the two agree.
+- **`get-rates`' cache-hit refresh has a cooldown (#769).** A cache hit answers
+  from the cache and starts a background refresh only when no list read of that
+  tracker and session from `rates.ts` is in flight and the last one settled at
+  least `BACKGROUND_REFRESH_COOLDOWN_MS` (60 s, AniList's budget window) ago. A
+  skipped refresh is dropped, not deferred: the next cache hit after the window
+  refreshes. The reads that count are `rates.ts`' own unfiltered ones: the cold
+  fetch (a filtered read doesn't write the cache), `refreshInBackground` and the
+  gated cache-hit refresh. Each is counted in flight under the session key read
+  at its start, `generation|userId` (`deps.generation`, which `index.ts` wires to
+  `lifecycle.generation(id)`, and the stored user id), and stamped when it
+  settles, resolved, null or rejected: the window runs from the settle, and a
+  failing refresh isn't retried at the poll rate either. The state is a map keyed
+  by tracker and session, so an old session's read settles into its own window
+  and never touches the new one's: a re-login or a switch starts a fresh window.
+  While offline nothing is counted or stamped, since no refresh starts. The
+  event-driven kicks (`refreshInBackground`: the presence kick, the login or
+  switch kick, Shikimori's new-rate write) are never gated, but they count, so a
+  cache hit right after one skips. The cache-hit refresh runs at `background`,
+  below the user's writes on AniList's limiter; the kicks and the cold fetch stay
+  `interactive`. In-app writes patch the cache themselves, so the window only
+  delays changes made outside the app. Other list readers (reconcile, the
+  calendars, Prepare for offline, MAL primary) neither stamp nor are gated.
 - **Parked queues never go through an instance.** `get-parked-queues` and
   `discard-parked-queue` read and edit the tracker's parked-queue key, signed in
   or not: logout is what fills it. The generic summary keeps the bucket key as a
@@ -1737,7 +1761,8 @@ The primary branch is `services/trackers/anilist-primary.ts`.
   request is in flight at a time, spaced at least `60 s / limit` apart, with
   the limit seeded at 30 a minute and re-seeded from `X-RateLimit-Limit`.
 - **Priority classes**: `interactive` (user reads and writes, the drain,
-  `Viewer`, the list refresh) > `reconcile` (T10's paging) > `prefetch`
+  `Viewer`, the cold and event-driven list reads) > `reconcile` (T10's paging) >
+  `background` (`get-rates`' cache-hit list refresh, #769) > `prefetch`
   (details, id-map warmup). A lower-class request never runs while a higher
   one waits; within a class, FIFO. An id-map lookup takes its caller's class.
 - **The window.** `X-RateLimit-Remaining: 0` holds the whole queue until

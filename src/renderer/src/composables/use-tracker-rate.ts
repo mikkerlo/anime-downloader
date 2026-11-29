@@ -14,6 +14,10 @@
 //   once with no primary or no MAL id, so Continue never readies on the local
 //   target first.
 // - A primary switch drops the form's edits and reloads from the new primary.
+// - A `null` `rateStatus` means no status is known: before a read, after a
+//   failed one, or off the list (#770). `notOnList` is only a read's positive
+//   "no row" answer (`values: null`), never a failure, and `save()` writes
+//   nothing while the status is `null`.
 //
 // The friends' rates (#712) are every connected friends source's, through
 // `tracker:get-friends-rates`, once the accounts are known. Still
@@ -60,7 +64,10 @@ export function useTrackerRate(deps: {
   rateStale: ComputedRef<boolean>
   /** The primary's own media id where it isn't the MAL id (AniList, #703). */
   mediaId: Ref<number | undefined>
-  rateStatus: Ref<ShikiUserRateStatus>
+  /** `null` until a status is known or picked (#770). */
+  rateStatus: Ref<ShikiUserRateStatus | null>
+  /** The primary answered it has no row for the title; false while unknown (#770). */
+  notOnList: ComputedRef<boolean>
   rateEpisodes: Ref<number>
   rateScore: Ref<number>
   rateRewatches: Ref<number>
@@ -88,7 +95,9 @@ export function useTrackerRate(deps: {
   const rate = ref<TrackerRateResult | null>(null)
   const rateStale = computed(() => rate.value?.stale === true)
   const mediaId = ref<number | undefined>(undefined)
-  const rateStatus = ref<ShikiUserRateStatus>('planned')
+  const rateStatus = ref<ShikiUserRateStatus | null>(null)
+  // Strictly `values === null`: no result (a failed read) is not "no row".
+  const notOnList = computed(() => rate.value?.values === null)
   const rateEpisodes = ref(0)
   const rateScore = ref(0)
   const rateRewatches = ref(0)
@@ -160,7 +169,7 @@ export function useTrackerRate(deps: {
   function resetForm(): void {
     rate.value = null
     mediaId.value = undefined
-    rateStatus.value = 'planned'
+    rateStatus.value = null
     rateEpisodes.value = 0
     rateScore.value = 0
     rateRewatches.value = 0
@@ -275,13 +284,14 @@ export function useTrackerRate(deps: {
 
   async function save(): Promise<void> {
     const malId = malIdOf()
-    if (!malId) return
+    const status = rateStatus.value
+    if (!malId || status === null) return
     saving.value = true
     saveError.value = ''
     try {
       const values = await window.api.trackerUpdateRate(malId, {
         episodes: rateEpisodes.value,
-        status: rateStatus.value,
+        status,
         score: rateScore.value,
         rewatches: rateRewatches.value
       })
@@ -302,14 +312,15 @@ export function useTrackerRate(deps: {
   // Auto-status nudge when the user adjusts the episode counter. Matches the
   // original component behavior: at numberOfEpisodes → 'completed';
   // any positive value → 'rewatching' if previously 'completed', else
-  // 'watching' if previously 'planned'.
+  // 'watching' if previously 'planned' or no status (#770). It only selects a
+  // status; nothing is written until Save.
   watch(rateEpisodes, (eps) => {
     if (deps.anime.value?.numberOfEpisodes && eps >= deps.anime.value.numberOfEpisodes) {
       rateStatus.value = 'completed'
     } else if (eps > 0) {
       if (rateStatus.value === 'completed') {
         rateStatus.value = 'rewatching'
-      } else if (rateStatus.value === 'planned') {
+      } else if (rateStatus.value === 'planned' || rateStatus.value === null) {
         rateStatus.value = 'watching'
       }
     }
@@ -422,6 +433,7 @@ export function useTrackerRate(deps: {
     rateStale,
     mediaId,
     rateStatus,
+    notOnList,
     rateEpisodes,
     rateScore,
     rateRewatches,

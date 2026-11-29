@@ -611,6 +611,19 @@ the current primary. The diff engine is pure,
   in the gap ends it before another entry is queued. Until each is queued, a
   page's decisions stay in `inPage`, and a snapshot taken in a gap shows
   their rows as decided.
+- **When a target is done (#774).** Every `apply` event also carries the
+  target's `failed` and `queued` (its winners in the live queue, not settled
+  yet). A target is settled once no page is running and nothing it queued is
+  unsettled; a page in flight, `inPage` decisions included, is not settled.
+  Each run ends with one event marked `final: true`, sent when it settles:
+  from `kick`'s `.finally` when nothing re-kicks it, which is after the
+  drop's re-read and `landed()` and after the adds' re-read, or from the
+  settle of the last entry a rejected run left queued. The counts don't
+  change after it until a new Apply. An offline target sends none: it is
+  still waiting on its page. Each `TrackerReconcileTarget` in a state carries
+  the same `settled`, so a reopened review tells the renderer which targets
+  are done. No `apply` event is sent for a review main no longer holds, or
+  one a primary change or an account change has ended.
 - **Failure isolation.** A target's paused drain (rate limit, session expired,
   "Needs setup", offline) pauses only that target's pages; the review state
   names the reason per target, and the other target's winners still drain.
@@ -637,7 +650,10 @@ the current primary. The diff engine is pure,
   per reviewed tracker; a primary change, or a logout or switch on either
   side, ends it. Across a restart the queues carry what was applied, and a
   re-run recomputes the rest. Skips are never sent, so skipped rows come back
-  on every re-run; the sheet says so.
+  on every re-run; the sheet says so. A quit while winners are sending keeps
+  only what was queued: the queued page drains after the restart, and the
+  held decisions not queued yet come back undecided on the next review
+  (#774). The sheet's keep-open line says so.
 - **When it is offered.** On a sign-in's successful auth result with 2 or more
   trackers connected once that account is in (the store reads the accounts
   afresh for the count, and a reconnect of the same account opens nothing),
@@ -1408,6 +1424,24 @@ channels for them too. Home and Library read `primaryRates` and load through
   get in flight per tracker, at most one a second, and one trailing get.
   Open, apply, Close and End review bump a per-tracker sequence and clear
   the pending trailing get, so an answer that lands after them is dropped.
+- **A review in the background (#774)**: `reconcileTargets` holds each
+  review's targets from the `apply` events whether or not the sheet is open
+  (`sent`, `failed`, `queued`, `total`, `etaMs`, `final`), with no get. A
+  `start` or `apply` reply seeds a target from its `settled`, and events win
+  after that: a reply never takes back a `final`, since a `final` event can
+  overtake the reply. An event for a review the store has let go of is
+  ignored. `reconcileBackground` lists the reviews whose sheet is closed
+  while a target isn't `final`. When the last target of such a review goes
+  `final`, the store makes its one `tracker:reconcile-get` and sets
+  `reconcileFinished`: sent is Σ `sent`; not sent is Σ (`failed` +
+  `max(0, total − sent − failed)`), the second term being what a rejected
+  run left out; to choose again is the rows `returned` with no `error`. It
+  never latches on the counts. A completion get that fails is retried twice,
+  a second apart, then given up on with a warning; an answer that lands
+  after the state it was asked for was cleared is dropped. Opening the
+  sheet, End review, the reviewed tracker's drop, a primary change, a logout
+  or switch on the primary, and a `null` completion get each clear this
+  state.
   `TrackerAccountCard`'s sign-in calls `reviewAfterConnect` with the auth
   result; `tracker:accounts-changed` never opens the sheet.
 - **`accountsLoaded`** (#704) goes true in the same step that applies the
@@ -1460,9 +1494,18 @@ matches shows only the queued icon.
 **The sidebar, the player and Watch Together** (#699). The sidebar's footer
 chip shows when `anyAccount`, with the primary account's nickname and avatar,
 and reads `aggregateSyncState`. With one tracker it is the chip it always was;
-with two or more it opens a per-tracker popover (`TRACKER_LABELS` names). The
-player calls `tracker:mark-episode-watched` and reads no tracker state: main
-decides who to mark, and with nothing connected the call resolves `null`. The
+with two or more it opens a per-tracker popover (`TRACKER_LABELS` names).
+While a reconcile review has a target that isn't `final` (#774), `synced` and
+`pending` read as `syncing`, labelled "Syncing… N left": N is the summed queue
+lengths plus each such target's `max(0, total − sent − failed − queued)`, so
+a queued winner counts once. `session-expired` and `needs-setup` keep their
+state and label, and with no review every label is as before. The popover
+adds one row per background review, "Reviewing ‹tracker› vs ‹primary›
+(primary)", with Open, Stop (End review, after an inline confirm) and a line
+per unfinished target. A review that finishes there leaves a summary toast
+(`ReconcileToast.vue`) in the bottom slot. The player calls
+`tracker:mark-episode-watched` and reads no tracker state: main decides who to
+mark, and with nothing connected the call resolves `null`. The
 Watch Together nickname is the primary's, seeded only into an empty username:
 the Settings tab reads the store, while the view and `useSyncplayClient` read
 `tracker:list-accounts` once at connect. The cleanup prompt stays in each

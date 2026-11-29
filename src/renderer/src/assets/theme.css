@@ -392,6 +392,36 @@ body {
 .sync-row-link:hover {
   text-decoration: underline;
 }
+/* A reconcile review sending in the background (#774), under the tracker rows. */
+.sync-review {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 0.72rem;
+}
+.sync-review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.sync-review-title {
+  font-weight: 600;
+  color: var(--text);
+  margin-right: auto;
+}
+.sync-review-confirm,
+.sync-review-target {
+  color: var(--text-2);
+  font-size: 0.68rem;
+}
+.sync-review-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
 /* Offline pill (#567) — sits above the user chip, so it shows signed out too. */
 .offline-pill {
   display: flex;

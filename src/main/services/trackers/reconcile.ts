@@ -266,15 +266,34 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     return Math.round(((remaining * REQUESTS_PER_ITEM) / limit) * 60_000)
   }
 
-  function emitApply(h: Held, r: Runner): void {
+  // Nothing for a review main no longer holds (#774): End review and a primary
+  // change wake a parked runner, which would report on a closed review. A
+  // review a primary or account change ended, but that nothing has dropped
+  // yet, reports nothing either.
+  function emitApply(h: Held, r: Runner, final = false): void {
+    if (!current(h) || !stillValid(h)) return
     deps.broadcast(deps.progressChannel, {
       trackerId: h.other,
       phase: 'apply',
       done: r.sent,
       total: r.total,
       etaMs: etaOf(r),
-      target: r.target
+      target: r.target,
+      failed: r.failed,
+      queued: r.outstanding.size,
+      ...(final ? { final: true as const } : {})
     } satisfies TrackerReconcileProgressEvent)
+  }
+
+  /**
+   * No page running and nothing queued unsettled: the target's counts stay as
+   * they are until a new Apply. A running page includes its `inPage` decisions.
+   */
+  const settled = (r: Runner): boolean => r.running === null && r.outstanding.size === 0
+
+  /** The target's one `final` event, once it has settled (#774). */
+  function finish(h: Held, r: Runner): void {
+    if (settled(r)) emitApply(h, r, true)
   }
 
   // ---- The read phase -------------------------------------------------------
@@ -505,7 +524,8 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
         failed: r.failed,
         total: r.total,
         etaMs: etaOf(r),
-        error: targetError(r.target, r)
+        error: targetError(r.target, r),
+        settled: settled(r)
       }))
     }
   }
@@ -576,7 +596,10 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
         // Decisions held while the last page settled: their runner had already looked.
         if (current(h) && [...h.decisions.values()].some((d) => targetOf(h, d) === r.target)) {
           kick(h, r)
+          return
         }
+        // After the drop's re-read and `landed()`, and the adds' re-read.
+        finish(h, r)
       })
     r.running = run
   }
@@ -791,7 +814,12 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       r.failed += dropped
       r.sent += before - r.outstanding.size - dropped
       if (before !== r.outstanding.size) emitApply(h, r)
-      if (r.outstanding.size === 0) r.wake?.()
+      if (r.outstanding.size === 0) {
+        r.wake?.()
+        // A page whose run rejected after queuing some of it: no runner is
+        // left to report its end.
+        finish(h, r)
+      }
     }
   }
 

@@ -26,10 +26,12 @@ import DuplicatePrompt from './components/shared-library/DuplicatePrompt.vue';
 import SyncToast from './components/sync/SyncToast.vue';
 import ConflictReviewSheet from './components/sync/ConflictReviewSheet.vue';
 import SyncHistory from './components/sync/SyncHistory.vue';
+import ReconcileToast from './components/trackers/ReconcileToast.vue';
 import PrepareOfflinePanel from './components/settings/PrepareOfflinePanel.vue';
 import { usePrepareOfflineStore } from './stores/prepare-offline';
 import { foundText, useSharedLibrariesStore } from './stores/shared-libraries';
 import { useSyncStore } from './stores/sync';
+import { useTrackersStore } from './stores/trackers';
 import { formatBytes } from './utils';
 
 const libraryStore = useLibraryStore();
@@ -43,6 +45,8 @@ const { found: foundLibraries, openingFound } = storeToRefs(sharedLibraries);
 const syncStore = useSyncStore();
 const { reviewOpen, history: syncHistory } = storeToRefs(syncStore);
 const { panelOpen: prepareOfflinePanelOpen } = storeToRefs(usePrepareOfflineStore());
+// A reconcile review that finished in the background (#774): the bottom slot's third toast.
+const { anyReconcileFinished } = storeToRefs(useTrackersStore());
 
 function showFoundLibrary(): void {
   openingFound.value = null;
@@ -268,6 +272,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
+    <ReconcileToast :blocked="!!cleanupToast || foundLibraries.length > 0" />
     <OpenLibraryDialog
       v-if="openingFound"
       :found="openingFound"
@@ -276,7 +281,7 @@ onBeforeUnmount(() => {
     />
     <!-- A copy to this PC asks about an episode this PC already has (#579), over any view. -->
     <DuplicatePrompt />
-    <SyncToast :raised="!!cleanupToast || foundLibraries.length > 0" />
+    <SyncToast :raised="!!cleanupToast || foundLibraries.length > 0 || anyReconcileFinished" />
     <ConflictReviewSheet v-if="reviewOpen" />
     <SyncHistory v-if="syncHistory" />
     <!-- Prepare for offline (#592): opened from Settings or a missing-ffmpeg banner. -->

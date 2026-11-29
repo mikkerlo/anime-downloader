@@ -3,7 +3,13 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { TRACKER_LABELS } from '@shared/trackers/labels';
 import { useLibraryStore, type LibraryView } from '../../stores/library';
-import { labelOf, useTrackersStore, type TrackerSyncBreakdownRow } from '../../stores/trackers';
+import {
+  labelOf,
+  reconcileSentText,
+  useTrackersStore,
+  type ReconcileTargetProgress,
+  type TrackerSyncBreakdownRow
+} from '../../stores/trackers';
 import { useDownloadsStore } from '../../stores/downloads';
 import { useOfflineStore } from '../../stores/offline';
 import SidebarUpdateBanner from './SidebarUpdateBanner.vue';
@@ -14,7 +20,16 @@ const trackersStore = useTrackersStore();
 const downloadsStore = useDownloadsStore();
 const offlineStore = useOfflineStore();
 const { currentView } = storeToRefs(libraryStore);
-const { accounts, primary, connected, anyAccount, aggregateSyncState } = storeToRefs(trackersStore);
+const {
+  accounts,
+  primary,
+  connected,
+  anyAccount,
+  aggregateSyncState,
+  reconcileBackground,
+  reconcileTargets,
+  reconcileStates
+} = storeToRefs(trackersStore);
 const { groups } = storeToRefs(downloadsStore);
 const { isOffline, isManual, retrying } = storeToRefs(offlineStore);
 
@@ -205,6 +220,42 @@ function openTrackerSettings(trackerId: TrackerId): void {
   libraryStore.navigateToSettingsTab('trackers', trackerId);
 }
 
+// ---- Reviews sending in the background (#774) -------------------------------
+// One row per review, then one line per target still sending. A review needs
+// two connected trackers, so the popover is always there for it.
+const backgroundReviews = computed(() =>
+  reconcileBackground.value.map((id) => {
+    const against = reconcileStates.value[id]?.primary ?? primary.value;
+    const targets = Object.entries(reconcileTargets.value[id] ?? {}) as [
+      TrackerId,
+      ReconcileTargetProgress
+    ][];
+    return {
+      id,
+      title: `Reviewing ${TRACKER_LABELS[id]}${against ? ` vs ${TRACKER_LABELS[against]} (primary)` : ''}`,
+      lines: targets
+        .filter(([, t]) => !t.final)
+        .map(([target, t]) => ({
+          trackerId: target,
+          text: `${TRACKER_LABELS[target]}: ${reconcileSentText(t)}`
+        }))
+    };
+  })
+);
+const stopping = ref<TrackerId | null>(null);
+
+// Settings › Trackers, as the tracker rows' links go, with the review's sheet open.
+function openReview(id: TrackerId): void {
+  closePopover();
+  libraryStore.navigateToSettingsTab('trackers', id);
+  void trackersStore.openReconcileSheet(id);
+}
+
+async function stopReview(id: TrackerId): Promise<void> {
+  stopping.value = null;
+  await trackersStore.cancelReconcile(id).catch(() => {});
+}
+
 watch(multiTracker, (multi) => {
   if (!multi) closePopover();
 });
@@ -323,6 +374,64 @@ onBeforeUnmount(unlisten);
             >
               Settings
             </button>
+          </div>
+          <div
+            v-for="review in backgroundReviews"
+            :key="review.id"
+            class="sync-review"
+            :data-tracker="review.id"
+            data-testid="sync-review"
+          >
+            <div class="sync-review-head">
+              <span class="sync-review-title">{{ review.title }}</span>
+              <button
+                type="button"
+                class="sync-row-link"
+                data-action="review-open"
+                @click="openReview(review.id)"
+              >
+                Open
+              </button>
+              <button
+                type="button"
+                class="sync-row-link"
+                data-action="review-stop"
+                @click="stopping = review.id"
+              >
+                Stop
+              </button>
+            </div>
+            <div
+              v-if="stopping === review.id"
+              class="sync-review-confirm"
+              data-testid="sync-review-confirm"
+            >
+              <span>Stop sending? Up to 25 titles already queued still send.</span>
+              <button
+                type="button"
+                class="sync-row-link"
+                data-action="review-stop-confirm"
+                @click="stopReview(review.id)"
+              >
+                Stop sending
+              </button>
+              <button
+                type="button"
+                class="sync-row-link"
+                data-action="review-stop-cancel"
+                @click="stopping = null"
+              >
+                Keep sending
+              </button>
+            </div>
+            <div
+              v-for="line in review.lines"
+              :key="line.trackerId"
+              class="sync-review-target"
+              data-testid="sync-review-target"
+            >
+              {{ line.text }}
+            </div>
           </div>
         </div>
         <div class="user-chip">

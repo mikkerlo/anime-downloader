@@ -112,6 +112,11 @@ interface Held {
   lookupErrors: Map<number, string>
   /** Held decisions, in the order they were made; a page takes the first. */
   decisions: Map<number, ReconcileDecision>
+  /**
+   * A page's decisions not queued yet: the page yields between them (#773),
+   * and a snapshot in the gap still shows them as decided.
+   */
+  inPage: Map<number, ReconcileDecision>
   returned: Set<number>
   /**
    * Adds already queued. The drain's create has no cached row to patch, so the
@@ -362,6 +367,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       unkeyed: [],
       lookupErrors: new Map(),
       decisions: new Map(),
+      inPage: new Map(),
       returned: new Set(),
       added: new Set(),
       rowErrors: new Map(),
@@ -441,7 +447,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     const rows: TrackerReconcileRow[] = diff(h, scope)
       .filter((d) => !settledAdd(h, d))
       .map((d) => {
-        const decision = h.decisions.get(d.malId)?.choice
+        const decision = (h.decisions.get(d.malId) ?? h.inPage.get(d.malId))?.choice
         const error = d.category === 'pending-lookup' ? d.error : h.rowErrors.get(d.malId)?.error
         return {
           key: `mal:${d.malId}`,
@@ -582,7 +588,10 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       if (page.length >= pageSize) break
       if (targetOf(h, d) === r.target) page.push(d)
     }
-    for (const d of page) h.decisions.delete(d.malId)
+    for (const d of page) {
+      h.decisions.delete(d.malId)
+      h.inPage.set(d.malId, d)
+    }
     return page
   }
 
@@ -594,19 +603,32 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       }
       const page = nextPage(h, r)
       if (page.length === 0) break
-      for (const [i, d] of page.entries()) {
-        if (i > 0) {
-          // A macrotask between decisions: each persists the queue, and IPC
-          // is served in between (#773). A logout in the gap ends the review.
-          await new Promise((resolve) => setTimeout(resolve, 0))
+      // Each decision leaves `inPage` once queued, and every one still there
+      // leaves it when the page ends, an early return included.
+      const leave = (d: ReconcileDecision): void => {
+        if (h.inPage.get(d.malId) === d) h.inPage.delete(d.malId)
+      }
+      try {
+        for (const [i, d] of page.entries()) {
+          if (i > 0) {
+            // A macrotask between decisions: each persists the queue, and IPC
+            // is served in between (#773). A logout in the gap ends the review.
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            if (!current(h)) return
+            if (!stillValid(h)) {
+              drop(h.other)
+              return
+            }
+          }
           if (!current(h)) return
-          if (!stillValid(h)) {
-            drop(h.other)
-            return
+          try {
+            await queueDecision(h, r, d)
+          } finally {
+            leave(d)
           }
         }
-        if (!current(h)) return
-        await queueDecision(h, r, d)
+      } finally {
+        for (const d of page) leave(d)
       }
       emitApply(h, r)
       if (r.outstanding.size > 0) {

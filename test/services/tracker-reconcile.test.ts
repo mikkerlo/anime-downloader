@@ -1196,6 +1196,26 @@ describe('a page yields between its decisions (#773)', () => {
     expect(r.queueOf('anilist')).toHaveLength(25)
   })
 
+  it('a get during the yield shows every row of the page not yet queued with its decision (#779 review)', async () => {
+    const { r, decisions } = await ready()
+    let seen: { queued: number; rows: number; undecided: number[] } | null = null
+    setTimeout(() => {
+      const state = r.reconcile.get('anilist')!
+      seen = {
+        queued: r.queueOf('anilist').length,
+        rows: state.rows.length,
+        undecided: state.rows.filter((x) => x.decision !== 'primary').map((x) => x.malId!)
+      }
+    }, 0)
+    r.reconcile.apply('anilist', decisions)
+    await settle()
+    expect(seen!.queued).toBeGreaterThanOrEqual(1)
+    expect(seen!.queued).toBeLessThan(25)
+    // A queued winner no longer differs; every other row of the page is still held.
+    expect(seen!.rows).toBe(25 - seen!.queued)
+    expect(seen!.undecided).toEqual([])
+  })
+
   it('a logout of the target during the yield ends the page: nothing is queued after it (#773 review)', async () => {
     const { r, decisions } = await ready()
     let atLogout = -1

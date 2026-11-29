@@ -608,7 +608,9 @@ the current primary. The diff engine is pure,
   answers with the rows once the read ends. A page queues its decisions with
   a macrotask between each, since each one persists the queue; after each
   gap the review is checked again (`current`, then `stillValid`), so a logout
-  in the gap ends it before another entry is queued.
+  in the gap ends it before another entry is queued. Until each is queued, a
+  page's decisions stay in `inPage`, and a snapshot taken in a gap shows
+  their rows as decided.
 - **Failure isolation.** A target's paused drain (rate limit, session expired,
   "Needs setup", offline) pauses only that target's pages; the review state
   names the reason per target, and the other target's winners still drain.

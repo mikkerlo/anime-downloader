@@ -451,7 +451,8 @@ describe('AnimeDetailView — the details source (#706)', () => {
     status: 'ongoing',
     episodes: 12,
     episodesAired: 6,
-    kind: 'tv'
+    kind: 'tv',
+    communityScore: null
   }
 
   function mountWith(opts: {
@@ -505,9 +506,12 @@ describe('AnimeDetailView — the details source (#706)', () => {
     wrapper.unmount()
   })
 
-  it('with Shikimori it is still shikimori:get-anime-details, and tracker:get-details is never called', async () => {
+  // Since #772 a connected AniList's details are read for the ratings row,
+  // but its text never replaces the Shikimori source's.
+  it('with Shikimori it is still shikimori:get-anime-details; AniList is read only for its rating', async () => {
     const { api, wrapper } = mountWith({
       accounts: trackerAccounts({ shikimori: 'active', anilist: 'active' }),
+      trackerGetDetails: vi.fn().mockResolvedValue(ANILIST),
       extra: {
         shikimoriGetUser: vi.fn().mockResolvedValue({ id: 1, nickname: 'n', avatar: '' }),
         shikimoriGetRate: vi.fn().mockResolvedValue(null),
@@ -521,7 +525,7 @@ describe('AnimeDetailView — the details source (#706)', () => {
     })
     await flushPromises()
     expect(api.shikimoriGetAnimeDetails).toHaveBeenCalledWith(MAL_ID)
-    expect(api.trackerGetDetails).not.toHaveBeenCalled()
+    expect(api.trackerGetDetails.mock.calls).toEqual([[MAL_ID, 'anilist']])
     expect(synopsis(wrapper)).toBe('Русское описание')
     expect(genres(wrapper)).toEqual(['Экшен'])
     wrapper.unmount()

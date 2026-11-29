@@ -128,6 +128,11 @@ export interface AniListDetails {
   episodes: number | null
   episodesAired: number
   kind: string | null
+  /**
+   * AniList's community score, 0–100; null when unscored (#772). An entry
+   * written before #772 has no key, which `detailsStale` and the walk refetch.
+   */
+  averageScore: number | null
   at: number
 }
 
@@ -270,7 +275,9 @@ export function trackerDetailsOf(d: Omit<AniListDetails, 'at' | 'anilistId'>): T
     status: (d.status && STATUS_WORDS[d.status]) || null,
     episodes: d.episodes ?? null,
     episodesAired: d.episodesAired ?? null,
-    kind: d.kind ? d.kind.toLowerCase() : null
+    kind: d.kind ? d.kind.toLowerCase() : null,
+    communityScore:
+      typeof d.averageScore === 'number' && d.averageScore > 0 ? d.averageScore / 10 : null
   }
 }
 
@@ -905,6 +912,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     episodes?: number | null
     format?: string | null
     nextAiringEpisode?: { episode?: number | null } | null
+    averageScore?: number | null
   }): Omit<AniListDetails, 'at'> => ({
     anilistId: m.id,
     description: m.description ?? null,
@@ -912,17 +920,22 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     status: m.status ?? null,
     episodes: m.episodes ?? null,
     episodesAired: episodesAiredOf(m as AniListMedia),
-    kind: m.format ?? null
+    kind: m.format ?? null,
+    averageScore: m.averageScore ?? null
   })
 
   type DetailsMedia = Parameters<typeof detailsOf>[0] & { idMal: number | null }
 
+  // `answered`: the ids of each chunk whose `Page.media` came back an array, so
+  // an id there but not in `details` is a title AniList no longer returns. A
+  // chunk answered `media: null` adds none (#772).
   async function fetchDetails(
     malIds: readonly number[],
     priority: AniListPriority,
     signal?: AbortSignal
-  ): Promise<Map<number, Omit<AniListDetails, 'at'>>> {
+  ): Promise<{ details: Map<number, Omit<AniListDetails, 'at'>>; answered: Set<number> }> {
     const out = new Map<number, Omit<AniListDetails, 'at'>>()
+    const answered = new Set<number>()
     const onList = listMediaIds()
     for (let i = 0; i < malIds.length; i += Q.PAGE_SIZE) {
       const chunk = malIds.slice(i, i + Q.PAGE_SIZE)
@@ -931,6 +944,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
         { ids: chunk },
         { priority, signal }
       )
+      if (Array.isArray(data?.Page?.media)) for (const id of chunk) answered.add(id)
       const byMal = new Map<number, DetailsMedia[]>()
       for (const m of data?.Page?.media ?? []) {
         if (typeof m?.idMal !== 'number') continue
@@ -944,7 +958,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
         out.set(malId, detailsOf(media.find((m) => m.id === id)!))
       }
     }
-    return out
+    return { details: out, answered }
   }
 
   async function getDetails(
@@ -955,7 +969,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
       const { at: _at, anilistId: _id, ...details } = cached
       return details
     }
-    const fetched = (await fetchDetails([malId], 'interactive')).get(malId)
+    const fetched = (await fetchDetails([malId], 'interactive')).details.get(malId)
     if (!fetched) return null
     const { anilistId: _id, ...details } = fetched
     // Stored for a list title only (ToU clauses 2 and 3).
@@ -969,6 +983,15 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
   function cachedDetails(malId: number): TrackerDetails | null {
     const cached = detailsStore()[String(malId)]
     return cached ? trackerDetailsOf(cached) : null
+  }
+
+  // An entry written before #772 has no `averageScore` key: the one-time
+  // backfill's trigger. No age window: the walk's own rule is AniList's refresh.
+  const preScore = (d: AniListDetails): boolean => !Object.hasOwn(d, 'averageScore')
+
+  function detailsStale(malId: number): boolean {
+    const cached = detailsStore()[String(malId)]
+    return !!cached && preScore(cached)
   }
 
   // The prefetch in flight, which a `tracker:get-details` miss joins (#706).
@@ -1006,16 +1029,28 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
         )
       ].filter((malId) => {
         const d = details[String(malId)]
-        return !d || t - d.at >= DETAILS_STALE_MS
+        return !d || t - d.at >= DETAILS_STALE_MS || preScore(d)
       })
       for (let i = 0; i < malIds.length; i += Q.PAGE_SIZE) {
         if (controller.signal.aborted) return
         const chunk = malIds.slice(i, i + Q.PAGE_SIZE)
-        const fetched = await fetchDetails(chunk, 'prefetch', controller.signal)
+        const { details: fetched, answered } = await fetchDetails(
+          chunk,
+          'prefetch',
+          controller.signal
+        )
         if (controller.signal.aborted) return
         const at = now()
         const next = { ...detailsStore() }
         for (const [malId, d] of fetched) next[String(malId)] = { ...d, at }
+        // A title AniList no longer returns: stamped as unscored so
+        // `detailsStale` stops kicking a walk for it; `at` stays its own.
+        for (const malId of chunk) {
+          const old = next[String(malId)]
+          if (old && preScore(old) && answered.has(malId) && !fetched.has(malId)) {
+            next[String(malId)] = { ...old, averageScore: null }
+          }
+        }
         store.set(DETAILS_KEY, next)
         for (const [malId, d] of fetched) deps.onDetailsWritten?.(malId, trackerDetailsOf(d))
       }
@@ -1304,6 +1339,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     getAiringInfo,
     getDetails,
     cachedDetails,
+    detailsStale,
     getCalendar,
     getRelated,
     getRelatedBatch,

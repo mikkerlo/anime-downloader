@@ -78,6 +78,9 @@ describe('SmotretApi — fixture replay', () => {
       expect(result.data.genres[0].title).toBe('Sci-Fi')
       expect(result.data.myAnimeListId).toBe(9253)
       expect(result.data.posterUrl).toContain('large')
+      // The two scores the ratings row reads (#772) come through as is; the
+      // shared `AnimeDetail` declares them, main's copy of the type doesn't.
+      expect(result.data).toMatchObject({ myAnimeListScore: 9.07, worldArtScore: 9.1723 })
     })
 
     // The upstream API started returning episodeInt as a JSON number instead

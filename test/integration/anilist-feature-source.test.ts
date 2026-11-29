@@ -66,9 +66,17 @@ const listRows = (...malIds: number[]) =>
   }))
 
 async function rig(
-  opts: { seed?: Record<string, unknown>; media?: Record<number, number[]> } = {}
+  opts: {
+    seed?: Record<string, unknown>
+    media?: Record<number, number[]>
+    averageScore?: Record<number, number | null>
+  } = {}
 ) {
-  world = createAniListWorld({ entries: [ENTRY], media: opts.media })
+  world = createAniListWorld({
+    entries: [ENTRY],
+    media: opts.media,
+    averageScore: opts.averageScore
+  })
   const broadcastToAll = vi.fn()
   const runTick = vi.fn(async () => ({}))
   const prefetchFailed = vi.fn()
@@ -239,6 +247,78 @@ describe('a tracker:get-details miss never restarts a running prefetch', () => {
   })
 })
 
+// An upgraded profile that stays online (#772): its `anilistAnimeDetails` were
+// written before `averageScore` was asked for, and nothing goes offline or runs
+// Prepare. Opening a cached list title is what starts the one-time backfill.
+describe('a pre-#772 details entry kicks the one backfill walk from tracker:get-details', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const cachedEntry = (mal: number, over: Record<string, unknown> = {}) => ({
+    anilistId: 100 + mal,
+    description: `Old #${mal}`,
+    genres: ['Drama'],
+    status: 'RELEASING',
+    episodes: 12,
+    episodesAired: 4,
+    kind: 'TV',
+    at: Date.now(),
+    ...over
+  })
+  const settle = () => new Promise((res) => setTimeout(res, 20))
+
+  it('a hit lacking the averageScore key answers the cache and kicks exactly one walk', async () => {
+    const r = await rig({
+      seed: {
+        anilistUserRates: listRows(1, 3),
+        anilistAnimeDetails: { '1': cachedEntry(1), '3': cachedEntry(3) }
+      },
+      media: { 3: [103] },
+      averageScore: { 101: 82, 103: 75 }
+    })
+    const first = await r.getDetails(1, 'anilist')
+    expect(first).toMatchObject({ description: 'Old #1', communityScore: null })
+    await vi.waitFor(() => expect(r.detailsEvents()).toHaveLength(2))
+    // ceil(2 / 50) = 1 request: the whole list in one walk.
+    expect(r.world.server.of('Details').map((c) => c.variables.ids)).toEqual([[1, 3]])
+    expect(r.detailsEvents()).toEqual(
+      expect.arrayContaining([
+        {
+          trackerId: 'anilist',
+          malId: 1,
+          details: expect.objectContaining({ communityScore: 8.2 })
+        },
+        {
+          trackerId: 'anilist',
+          malId: 3,
+          details: expect.objectContaining({ communityScore: 7.5 })
+        }
+      ])
+    )
+    // A second read after the backfill kicks none.
+    expect((await r.getDetails(3, 'anilist'))?.communityScore).toBe(7.5)
+    await settle()
+    expect(r.world.server.of('Details')).toHaveLength(1)
+    expect(r.prefetchFailed).not.toHaveBeenCalled()
+  })
+
+  it('an entry holding averageScore: null kicks no walk, even 8 days old by at', async () => {
+    const r = await rig({
+      seed: {
+        anilistUserRates: listRows(1),
+        anilistAnimeDetails: {
+          '1': cachedEntry(1, { averageScore: null, at: Date.now() - 8 * DAY })
+        }
+      },
+      averageScore: { 101: 82 }
+    })
+    expect(await r.getDetails(1, 'anilist')).toMatchObject({
+      description: 'Old #1',
+      communityScore: null
+    })
+    await settle()
+    expect(r.world.server.of('Details')).toHaveLength(0)
+  })
+})
+
 describe('the details emit (tracker:details-updated)', () => {
   it('a tracker:get-details miss is null and kicks the list prefetch, whose writes arrive normalized', async () => {
     const r = await rig({ seed: { anilistUserRates: listRows(1, 3) }, media: { 3: [103] } })
@@ -252,7 +332,8 @@ describe('the details emit (tracker:details-updated)', () => {
       status: 'ongoing',
       episodes: 12,
       episodesAired: 4,
-      kind: 'tv'
+      kind: 'tv',
+      communityScore: null
     }
     expect(r.detailsEvents()).toEqual(
       expect.arrayContaining([
@@ -331,6 +412,7 @@ describe("an AniList details entry in tracker:get-details' shape", () => {
     episodes: 26,
     episodesAired: 26,
     kind: 'TV',
+    averageScore: null,
     ...over
   })
 
@@ -350,8 +432,15 @@ describe("an AniList details entry in tracker:get-details' shape", () => {
       status: 'released',
       episodes: null,
       episodesAired: 26,
-      kind: 'tv_short'
+      kind: 'tv_short',
+      communityScore: null
     })
+  })
+
+  it('maps averageScore 0–100 onto communityScore 0–10; null or 0 is unscored (#772)', () => {
+    expect(trackerDetailsOf(entry({ averageScore: 82 })).communityScore).toBe(8.2)
+    expect(trackerDetailsOf(entry({ averageScore: null })).communityScore).toBeNull()
+    expect(trackerDetailsOf(entry({ averageScore: 0 })).communityScore).toBeNull()
   })
 
   it('a description is plain text: line breaks kept, markup and entities gone', () => {

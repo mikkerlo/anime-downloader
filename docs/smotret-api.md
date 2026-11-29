@@ -15,6 +15,8 @@ The `/api` base comes from `smotretApiBase()` (`src/main/lib/api-bases.ts`); an 
 
 **Posters.** `fetchPoster` returns the bytes only for an ok response whose `Content-Type` is `image/*` **and** whose bytes start with a JPEG, PNG, GIF or WebP signature (`isImageBytes`, `src/main/lib/image-signature.ts`); anything else is `null`, so `cachePosterImage` writes no file. At startup `animeCacheService.purgeNonImagePosters()` (after `cleanupStale()`) deletes any `poster-cache/<id>.jpg` that is not an image and clears that entry's `posterCached`, so the next detail load fetches it again.
 
+**Scores (#772).** `/series/{id}` also carries `myAnimeListScore` (smotret's mirror of MyAnimeList's score) and `worldArtScore` (World Art's), both 0–10 with `-1` for unknown. `getAnime` requests no `fields=`, so both arrive in the `AnimeDetail` the app already stores in `animeCache` and reads offline; the detail hero's ratings row shows them (the MAL figure only when MyAnimeList's own details cache has none for the title).
+
 The embed API returns `stream[]` with direct CDN URLs (used for downloads) and `download[]` with site redirect URLs (not used, causes 403).
 
 `SmotretApi.getEpisodesBatch(ids)` uses the bulk `/translations?episodeId[]=…` endpoint (chunked at 30 ids/request, `limit=5000`) to load an entire episode-list page in one round-trip instead of one `/episodes/{id}` call per episode — this is the cold-load fast path for the anime detail view (#155). Each translation carries a nested `episode` object, so the flat list is grouped back into `EpisodeDetail[]`. Episodes with no translations are absent from the response.

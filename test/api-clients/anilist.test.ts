@@ -1085,6 +1085,119 @@ describe('the details prefetch and getDetails', () => {
     expect(s.calls).toHaveLength(1)
   })
 
+  // #772: the community score, and the one-time backfill of entries written
+  // before it was asked for.
+  const listRows = (...malIds: number[]) =>
+    malIds.map((mal) => ({
+      entry: { id: mal, mediaId: 100 + mal, media: { id: 100 + mal, idMal: mal } },
+      smotretAnime: null
+    }))
+  const HOUR = 60 * 60 * 1000
+  const preScore = (mal: number, at: number) => ({
+    anilistId: 100 + mal,
+    description: `Old #${mal}`,
+    genres: [],
+    status: 'RELEASING',
+    episodes: null,
+    episodesAired: 0,
+    kind: 'TV',
+    at
+  })
+
+  it('the Details document selects averageScore, and the stored entry keeps it', async () => {
+    const s = serve(() => ({ body: anilistFixture('details') }))
+    const { provider, store } = await createTestAniList({
+      seed: { anilistUserRates: listRows(1, 3) }
+    })
+    await provider.prefetchDetails()
+    expect(s.calls[0].query).toMatch(/\baverageScore\b/)
+    const details = store.get('anilistAnimeDetails') as Record<string, { averageScore: unknown }>
+    expect(details['1'].averageScore).toBe(82)
+    expect(details['3'].averageScore).toBe(88)
+  })
+
+  it('backfill: an entry fresh by at but lacking the averageScore key is refetched by one walk', async () => {
+    const s = serve(() => ({ body: anilistFixture('details') }))
+    const at = Date.now() - HOUR
+    const { provider, store } = await createTestAniList({
+      seed: {
+        anilistUserRates: listRows(1, 3),
+        anilistAnimeDetails: { '1': preScore(1, at), '3': preScore(3, at) }
+      }
+    })
+    await provider.prefetchDetails()
+    expect(s.of('Details').map((c) => c.variables.ids)).toEqual([[1, 3]])
+    const details = store.get('anilistAnimeDetails') as Record<
+      string,
+      { averageScore: unknown; description: string; at: number }
+    >
+    expect(details['1']).toMatchObject({ averageScore: 82 })
+    expect(details['1'].at).toBeGreaterThan(at)
+  })
+
+  it('guard: an entry holding averageScore: null and fresh by at is not refetched', async () => {
+    const s = serve(() => ({ body: anilistFixture('details') }))
+    const { provider } = await createTestAniList({
+      seed: {
+        anilistUserRates: listRows(1),
+        anilistAnimeDetails: { '1': { ...preScore(1, Date.now() - HOUR), averageScore: null } }
+      }
+    })
+    await provider.prefetchDetails()
+    expect(s.calls).toHaveLength(0)
+  })
+
+  it('vanished media: a selected entry lacking the key that the answer leaves out is stamped null, at untouched', async () => {
+    const s = serve(() => ({ body: anilistFixture('details') }))
+    const at = Date.now() - HOUR
+    const { provider, store } = await createTestAniList({
+      seed: {
+        anilistUserRates: listRows(1, 3, 5),
+        anilistAnimeDetails: { '5': preScore(5, at) }
+      }
+    })
+    await provider.prefetchDetails()
+    expect(s.of('Details').map((c) => c.variables.ids)).toEqual([[1, 3, 5]])
+    const details = store.get('anilistAnimeDetails') as Record<string, Record<string, unknown>>
+    expect(details['5']).toEqual({ ...preScore(5, at), averageScore: null })
+    // The next walk skips it: nothing else is due.
+    await provider.prefetchDetails()
+    expect(s.calls).toHaveLength(1)
+  })
+
+  it('a walk aborted while its chunk is in flight stamps nothing', async () => {
+    let release!: () => void
+    const held = new Promise<void>((res) => (release = res))
+    const s = serve(() => held.then(() => ({ body: anilistFixture('details') })))
+    const at = Date.now() - HOUR
+    const { provider, store } = await createTestAniList({
+      seed: {
+        anilistUserRates: listRows(5),
+        anilistAnimeDetails: { '5': preScore(5, at) }
+      }
+    })
+    const run = provider.prefetchDetails().catch(() => {})
+    await vi.waitFor(() => expect(s.calls).toHaveLength(1))
+    provider.abortPrefetch()
+    release()
+    await run
+    expect(store.get('anilistAnimeDetails')).toEqual({ '5': preScore(5, at) })
+  })
+
+  it('a chunk answered Page: { media: null } stamps nothing', async () => {
+    const s = serve(() => ({ body: { data: { Page: { media: null } } } }))
+    const at = Date.now() - HOUR
+    const { provider, store } = await createTestAniList({
+      seed: {
+        anilistUserRates: listRows(5),
+        anilistAnimeDetails: { '5': preScore(5, at) }
+      }
+    })
+    await provider.prefetchDetails()
+    expect(s.calls).toHaveLength(1)
+    expect(store.get('anilistAnimeDetails')).toEqual({ '5': preScore(5, at) })
+  })
+
   it('returns early while offline', async () => {
     const s = serve(() => ({ body: anilistFixture('details') }))
     const { provider } = await createTestAniList({

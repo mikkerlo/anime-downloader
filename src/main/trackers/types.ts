@@ -272,9 +272,10 @@ export interface TrackerProvider<TSession, TNative, TRate = unknown> {
    */
   cachedDetails?(malId: number): TrackerDetails | null
   /**
-   * Whether that cache entry is past its window and should be fetched again
-   * (#744). False on a miss, which `tracker:get-details` already fetches.
-   * Absent, nothing is stale (AniList's prefetch walk refetches on its own).
+   * Whether that cache entry should be fetched again (#744): MyAnimeList's
+   * past its window, AniList's lacking the `averageScore` key (#772). False
+   * on a miss, which `tracker:get-details` already fetches. Absent, nothing
+   * is stale.
    */
   detailsStale?(malId: number): boolean
 }

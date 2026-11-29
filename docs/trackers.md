@@ -1410,6 +1410,12 @@ channels for them too. Home and Library read `primaryRates` and load through
   read the tracker's cache with its last queued `after` laid over it, as
   `projectRate` does in main. A title only in the queue reaches `rateFor` but
   isn't a row of `ratesFor` / `primaryRates`, since it has no `anime` block.
+  `cardRateFor(smotretId, malId?)` (#783), the grids' card pill, reads one
+  index built from the same overlay: by MAL id first (the queued `after`, then
+  the row), then by `smotretAnime.id`. So a queued-only title is reached by
+  MAL id only, with a `null` total, and a grid with no MAL id (Search,
+  Library, "Recently added") shows it once the drain's row lands. Two rows on
+  one smotret id: the later `updatedAt` wins. Null with no primary.
 - **Loads.** `refreshRates(trackerId)` asks for the whole list (no `status`),
   applies the snapshot itself (a cold cache answers without broadcasting) and
   reuses a pending load. Main dedupes concurrent list reads too (§ The sync

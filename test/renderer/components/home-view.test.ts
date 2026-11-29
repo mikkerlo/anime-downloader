@@ -606,3 +606,65 @@ describe('HomeView — Recently viewed (#771)', () => {
     expect(api.libraryGetStatus).toHaveBeenLastCalledWith([11, 10, 2])
   })
 })
+
+// #783: the primary's status on both rails' cards.
+describe('HomeView — the card list-status pill (#783)', () => {
+  const pillIn = (scope: ReturnType<ReturnType<typeof mount>['find']>, title: string) =>
+    scope
+      .findAll('.acard')
+      .find((c) => c.find('.acard-title').text() === title)!
+      .find('[data-testid="card-list-status"]')
+
+  function stubViewedWith(list: RecentlyViewedEntry[], trackers: TrackersApi): void {
+    const api = stubApi([], [], trackers)
+    api.getCachedPosterIds = vi.fn(async () => [])
+    api.recentlyViewedList = vi.fn(async () => list)
+    api.libraryGetStatus = vi.fn(async () => ({}))
+  }
+
+  it('a Recently viewed card whose malId is only in the primary’s queue shows the queued status', async () => {
+    const trackers = shikimoriPrimary(SHIKI_RATES)
+    stubViewedWith(
+      [
+        { animeId: 40, malId: 4000, anime: smotret(40), viewedAt: 2 },
+        { animeId: 41, malId: null, anime: smotret(41), viewedAt: 1 }
+      ],
+      trackers
+    )
+    const wrapper = mount(HomeView)
+    await flushPromises()
+    const rail = wrapper.find('[data-testid="recently-viewed"]')
+    expect(pillIn(rail, 'Show 40').exists()).toBe(false)
+
+    trackers.emitQueueChanged({
+      trackerId: 'shikimori',
+      length: 1,
+      queuedAfter: { 4000: { status: 'watching', episodes: 2, score: 0, rewatches: 0 } }
+    })
+    await flushPromises()
+    // Queued-only: no tracker total, so the card's own 12 episodes stand in.
+    expect(pillIn(rail, 'Show 40').text()).toBe('Watching 2/12')
+    expect(pillIn(rail, 'Show 41').exists()).toBe(false)
+  })
+
+  it('a Recently viewed card with no malId still finds its listed title by smotret id', async () => {
+    stubViewedWith(
+      [{ animeId: 10, malId: null, anime: smotret(10), viewedAt: 1 }],
+      shikimoriPrimary(SHIKI_RATES)
+    )
+    const wrapper = mount(HomeView)
+    await flushPromises()
+    expect(pillIn(wrapper.find('[data-testid="recently-viewed"]'), 'Show 10').text()).toBe(
+      'Planned'
+    )
+  })
+
+  it('a "Recently added" card reads its status: Planned, Watching', async () => {
+    stubApi([], [], shikimoriPrimary(SHIKI_RATES))
+    const wrapper = mount(HomeView)
+    await flushPromises()
+    const grid = wrapper.find('.poster-grid')
+    expect(pillIn(grid, 'Show 10').text()).toBe('Planned')
+    expect(pillIn(grid, 'Show 11').text()).toBe('Watching')
+  })
+})

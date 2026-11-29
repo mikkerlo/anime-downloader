@@ -348,6 +348,44 @@ describe('TrackerListView: a Shikimori primary, as ShikimoriView was', () => {
   })
 })
 
+// #783: the grids' status pill stays off the list page, which has its own
+// badges and can show a non-primary tracker's list.
+describe('TrackerListView: no card status pill', () => {
+  const smotret = (id: number): AnimeSearchResult => ({
+    id,
+    title: `Smotret ${id}`,
+    titles: {},
+    posterUrlSmall: 'p.jpg',
+    numberOfEpisodes: 12,
+    type: 'tv',
+    typeTitle: 'TV',
+    year: 2020,
+    season: 'spring'
+  })
+
+  it('a primary list whose rows all resolve to smotret cards renders no card-list-status', async () => {
+    stubApi({
+      accounts: accountsState({ shikimori: SHIKI_USER }, 'shikimori'),
+      rates: {
+        shikimori: [
+          {
+            ...entry('shikimori', 10, { values: { status: 'planned' } }),
+            smotretAnime: smotret(1)
+          },
+          { ...entry('shikimori', 11, { values: { episodes: 5 } }), smotretAnime: smotret(2) }
+        ]
+      },
+      profile: PROFILE
+    })
+    const w = await mountView()
+    await filterSelect(w).setValue('')
+    await flushPromises()
+
+    expect(w.findAll('.results-grid .acard')).toHaveLength(2)
+    expect(w.find('[data-testid="card-list-status"]').exists()).toBe(false)
+  })
+})
+
 describe('TrackerListView: another tracker', () => {
   it('AniList-only: the AniList list, not the connect state, and no Shikimori dashboard', async () => {
     const api = stubApi({

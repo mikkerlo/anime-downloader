@@ -296,6 +296,215 @@ describe('useTrackersStore — queued overlay', () => {
   })
 })
 
+// #783: the grids' card pills read this index.
+describe('useTrackersStore — cardRateFor', () => {
+  function listed(
+    trackerId: TrackerId,
+    malId: number,
+    smotretId: number,
+    status: ShikiUserRateStatus,
+    opts: { episodes?: number; updatedAt?: number | null; total?: number | null } = {}
+  ): TrackerRateEntry {
+    const e = entry(trackerId, malId, opts.episodes ?? 0)
+    return {
+      ...e,
+      values: values(opts.episodes ?? 0, status),
+      updatedAt: opts.updatedAt === undefined ? 1 : opts.updatedAt,
+      anime: { ...e.anime, episodes: opts.total === undefined ? 12 : opts.total },
+      smotretAnime: {
+        id: smotretId,
+        title: `Smotret ${smotretId}`,
+        titles: {},
+        posterUrlSmall: '',
+        numberOfEpisodes: 12,
+        type: 'tv',
+        typeTitle: 'TV',
+        year: 2020,
+        season: 'spring'
+      }
+    }
+  }
+
+  it('finds a listed title by smotret id, with the tracker and its episode total', async () => {
+    installApi({
+      accounts: accountsState([account('shikimori', 1)]),
+      rates: {
+        shikimori: snapshot('shikimori', [
+          listed('shikimori', 9001, 101, 'watching', { episodes: 5 }),
+          listed('shikimori', 9002, 102, 'planned', { total: null })
+        ])
+      }
+    })
+    const store = await makeStore()
+    expect(store.cardRateFor(101)).toEqual({
+      trackerId: 'shikimori',
+      status: 'watching',
+      episodes: 5,
+      total: 12
+    })
+    expect(store.cardRateFor(102)).toEqual({
+      trackerId: 'shikimori',
+      status: 'planned',
+      episodes: 0,
+      total: null
+    })
+    expect(store.cardRateFor(103)).toBeNull()
+    // The MAL id path reaches the same row.
+    expect(store.cardRateFor(999, 9001)).toBe(store.cardRateFor(101))
+  })
+
+  it('a queued after over a cached row wins, by either key', async () => {
+    installApi({
+      accounts: accountsState([account('shikimori', 1)]),
+      rates: {
+        shikimori: snapshot('shikimori', [listed('shikimori', 9001, 101, 'planned')], {
+          9001: values(12, 'completed')
+        })
+      }
+    })
+    const store = await makeStore()
+    expect(store.cardRateFor(101)?.status).toBe('completed')
+    expect(store.cardRateFor(101)?.episodes).toBe(12)
+    expect(store.cardRateFor(101, 9001)?.status).toBe('completed')
+
+    emit.queueChanged({
+      trackerId: 'shikimori',
+      length: 1,
+      queuedAfter: { 9001: values(3, 'watching') }
+    })
+    expect(store.cardRateFor(101)).toEqual({
+      trackerId: 'shikimori',
+      status: 'watching',
+      episodes: 3,
+      total: 12
+    })
+    // The MAL id path reads the overlaid row, keeping the tracker's total.
+    expect(store.cardRateFor(101, 9001)).toBe(store.cardRateFor(101))
+  })
+
+  it('a queued-only title is found by MAL id, not by smotret id, with no total', async () => {
+    installApi({
+      accounts: accountsState([account('shikimori', 1)]),
+      rates: { shikimori: snapshot('shikimori', [], { 9005: values(2, 'watching') }) }
+    })
+    const store = await makeStore()
+    expect(store.cardRateFor(105, 9005)).toEqual({
+      trackerId: 'shikimori',
+      status: 'watching',
+      episodes: 2,
+      total: null
+    })
+    expect(store.cardRateFor(105)).toBeNull()
+    expect(store.cardRateFor(105, null)).toBeNull()
+  })
+
+  it('a row only on a non-primary tracker gives null', async () => {
+    const both = [account('shikimori', 1), account('anilist', 2)]
+    installApi({
+      accounts: accountsState(both, 'shikimori'),
+      rates: {
+        anilist: snapshot('anilist', [listed('anilist', 9001, 101, 'watching')], {
+          9002: values(1)
+        })
+      }
+    })
+    const store = await makeStore()
+    expect(store.cardRateFor(101)).toBeNull()
+    expect(store.cardRateFor(101, 9001)).toBeNull()
+    expect(store.cardRateFor(102, 9002)).toBeNull()
+  })
+
+  it('no primary gives null', async () => {
+    installApi({
+      accounts: accountsState([account('shikimori', 1)], null),
+      rates: { shikimori: snapshot('shikimori', [listed('shikimori', 9001, 101, 'planned')]) }
+    })
+    const store = await makeStore()
+    expect(store.primary).toBeNull()
+    expect(store.cardRateFor(101)).toBeNull()
+    expect(store.cardRateFor(101, 9001)).toBeNull()
+  })
+
+  it('follows a primary switch to the new primary’s rows', async () => {
+    const both = [account('shikimori', 1), account('anilist', 2)]
+    installApi({
+      accounts: accountsState(both, 'shikimori'),
+      rates: {
+        shikimori: snapshot('shikimori', [
+          listed('shikimori', 9001, 101, 'planned'),
+          listed('shikimori', 9003, 103, 'completed')
+        ]),
+        anilist: snapshot('anilist', [listed('anilist', 9001, 101, 'watching', { episodes: 3 })])
+      }
+    })
+    const store = await makeStore()
+    expect(store.cardRateFor(101)?.status).toBe('planned')
+    expect(store.cardRateFor(103)?.status).toBe('completed')
+
+    emit.accountsChanged(accountsState(both, 'anilist'))
+
+    expect(store.cardRateFor(101)).toEqual({
+      trackerId: 'anilist',
+      status: 'watching',
+      episodes: 3,
+      total: 12
+    })
+    expect(store.cardRateFor(103)).toBeNull()
+  })
+
+  it('two rows on one smotret id: the later updatedAt wins in either order, and null loses', async () => {
+    installApi({
+      accounts: accountsState([account('shikimori', 1)]),
+      rates: {
+        shikimori: snapshot('shikimori', [
+          listed('shikimori', 9001, 101, 'completed', { updatedAt: 200 }),
+          listed('shikimori', 9002, 101, 'planned', { updatedAt: 100 }),
+          listed('shikimori', 9003, 102, 'dropped', { updatedAt: 100 }),
+          listed('shikimori', 9004, 102, 'watching', { updatedAt: 300 }),
+          listed('shikimori', 9005, 103, 'on_hold', { updatedAt: null }),
+          listed('shikimori', 9006, 103, 'planned', { updatedAt: 5 }),
+          listed('shikimori', 9007, 104, 'completed', { updatedAt: 50 }),
+          listed('shikimori', 9008, 104, 'dropped', { updatedAt: 50 })
+        ])
+      }
+    })
+    const store = await makeStore()
+    expect(store.cardRateFor(101)?.status).toBe('completed')
+    expect(store.cardRateFor(102)?.status).toBe('watching')
+    expect(store.cardRateFor(103)?.status).toBe('planned')
+    // Each MAL id still reads its own row.
+    expect(store.cardRateFor(101, 9002)?.status).toBe('planned')
+    // A tie keeps the first row in list order.
+    expect(store.cardRateFor(104)?.status).toBe('completed')
+  })
+
+  it('returns the stored object: repeated calls are identical until the index changes', async () => {
+    installApi({
+      accounts: accountsState([account('shikimori', 1)]),
+      rates: {
+        shikimori: snapshot('shikimori', [listed('shikimori', 9001, 101, 'planned')], {
+          9005: values(2)
+        })
+      }
+    })
+    const store = await makeStore()
+    const first = store.cardRateFor(101)
+    expect(first).not.toBeNull()
+    expect(store.cardRateFor(101)).toBe(first)
+    expect(store.cardRateFor(101, 9001)).toBe(first)
+    expect(store.cardRateFor(105, 9005)).toBe(store.cardRateFor(105, 9005))
+
+    emit.rateUpdated({
+      trackerId: 'shikimori',
+      entry: listed('shikimori', 9001, 101, 'watching', { episodes: 1 })
+    })
+    const next = store.cardRateFor(101)
+    expect(next).not.toBe(first)
+    expect(next?.status).toBe('watching')
+    expect(store.cardRateFor(101)).toBe(next)
+  })
+})
+
 describe('useTrackersStore — account predicates', () => {
   it('session expired: anyAccount stays true, anyActiveSession turns false', async () => {
     installApi({ accounts: accountsState([account('shikimori', 1, { hasCredentials: false })]) })

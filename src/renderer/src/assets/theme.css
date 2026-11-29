@@ -602,6 +602,39 @@ body {
   width: 11px;
   height: 11px;
 }
+/* The primary's list status (#783), always visible, in the poster's free
+   bottom-left corner; the dot carries the status colour. */
+.acard .list-status {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 3;
+  max-width: calc(100% - 16px);
+  font-size: 0.68rem;
+  font-weight: 700;
+  /* .poster-wrap zeroes line-height for the image; the label needs its own. */
+  line-height: 1.4;
+  padding: 2px 7px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--text-2);
+  backdrop-filter: blur(3px);
+  white-space: nowrap;
+}
+.acard .list-status .ls-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.acard .list-status .ls-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .acard .watch-bar {
   position: absolute;
   left: 0;

@@ -6,7 +6,7 @@
 // from the target's projection, the enqueue-time recompute (the data-loss
 // case), consolidation, discard and Forget, paging, the id-map lookups, the
 // priority class, failure isolation, "remove" and "resumable".
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 
 vi.mock('../../src/main/shikimori', async (orig) => ({
   ...(await orig<typeof import('../../src/main/shikimori')>()),
@@ -631,7 +631,9 @@ describe('paging', () => {
     })
     r.offline.value = true
     r.reconcile.apply('mal', decisions)
-    await vi.advanceTimersByTimeAsync(0)
+    // The page yields a macrotask between its decisions (#773); a 0 ms timer
+    // set inside a fake tick runs 1 ms on.
+    await vi.advanceTimersByTimeAsync(100)
     expect(r.queueOf('mal')).toHaveLength(25)
     expect(r.reconcile.get('mal')!.targets).toEqual([
       {
@@ -1055,6 +1057,158 @@ describe('resumable', () => {
     await r.reconcile.start('mal')
     r.store.set('trackerPrimary', 'anilist')
     expect(r.reconcile.get('mal')).toBeNull()
+  })
+})
+
+describe('a snapshot reads each cache once (#773)', () => {
+  // AniList holds a title only with a media id: the fake knows four, so these get their own.
+  const titlesOf = (n: number) => Array.from({ length: n }, (_, i) => 5_000 + i)
+  beforeAll(() => {
+    for (const m of titlesOf(60)) ANILIST_MEDIA_IDS[m] = 50_000 + m
+  })
+  afterAll(() => {
+    for (const m of titlesOf(60)) delete ANILIST_MEDIA_IDS[m]
+  })
+
+  const CACHE_KEYS = [
+    SHIKIMORI_KEYS.userRates,
+    ANILIST_KEYS.userRates,
+    SHIKIMORI_KEYS.updateQueue,
+    ANILIST_KEYS.updateQueue
+  ]
+
+  /** `n` titles on both sides, every one differing. */
+  function seeded(n: number): Rig {
+    current?.stopTimers()
+    const r = make()
+    const titles = titlesOf(n)
+    r.shikiHas(...titles.map((m): [number, RateValues] => [m, rv()]))
+    r.has('anilist', ...titles.map((m): [number, RateValues] => [m, rv({ episodes: 3 })]))
+    return r
+  }
+
+  /** The reads of each cache key while `run` runs (its synchronous part). */
+  async function readsDuring(r: Rig, run: () => unknown): Promise<Record<string, number>> {
+    const get = vi.spyOn(r.store, 'get')
+    get.mockClear()
+    await run()
+    const counts = Object.fromEntries(
+      CACHE_KEYS.map((k) => [k, get.mock.calls.filter((c) => c[0] === k).length])
+    )
+    get.mockRestore()
+    return counts
+  }
+
+  it('a row’s title is the primary’s first cached row for it, else the reviewed tracker’s', async () => {
+    const r = make()
+    const named = (malId: number, v: RateValues, name: string) => ({
+      ...shikiRow(malId, v),
+      shikiAnime: { id: malId, name }
+    })
+    r.store.set(SHIKIMORI_KEYS.userRates, [
+      named(1, rv(), 'Shiki first'),
+      named(1, rv({ episodes: 9 }), 'Shiki second')
+    ])
+    r.has('anilist', [1, rv({ episodes: 3 })], [2, rv()])
+    const state = await r.reconcile.start('anilist')
+    expect(state.rows.map((x) => [x.malId, x.category, x.title])).toEqual([
+      [1, 'differs', 'Shiki first'],
+      [2, 'only-other', '#2']
+    ])
+    expect(state.rows[0].primary).toEqual(rv())
+  })
+
+  const allPrimary = (r: Rig): ReconcileDecision[] =>
+    r.reconcile.get('anilist')!.rows.map((row) => decide(r, 'anilist', row.malId!, 'primary'))
+
+  it('one get reads each cache at most twice, the same at 6 titles and at 60', async () => {
+    const counts: Record<string, number>[] = []
+    for (const n of [6, 60]) {
+      const r = seeded(n)
+      await r.reconcile.start('anilist')
+      let rows = 0
+      counts.push(await readsDuring(r, () => (rows = r.reconcile.get('anilist')!.rows.length)))
+      expect(rows).toBe(n)
+    }
+    for (const k of CACHE_KEYS) expect(counts[1][k], k).toBeLessThanOrEqual(2)
+    expect(counts[1]).toEqual(counts[0])
+  })
+
+  it('start reads each cache the same number of times at 6 titles and at 60', async () => {
+    const counts: Record<string, number>[] = []
+    for (const n of [6, 60]) {
+      const r = seeded(n)
+      let rows = 0
+      counts.push(
+        await readsDuring(r, async () => (rows = (await r.reconcile.start('anilist')).rows.length))
+      )
+      expect(rows).toBe(n)
+    }
+    expect(counts[1]).toEqual(counts[0])
+  })
+
+  it('apply reads each cache the same number of times at 6 titles and at 60', async () => {
+    const counts: Record<string, number>[] = []
+    for (const n of [6, 60]) {
+      const r = seeded(n)
+      await r.reconcile.start('anilist')
+      const decisions = allPrimary(r)
+      r.offline.value = true
+      let total = 0
+      counts.push(
+        await readsDuring(r, () => {
+          total = r.reconcile.apply('anilist', decisions).targets[0].total
+        })
+      )
+      expect(total).toBe(n)
+    }
+    expect(counts[1]).toEqual(counts[0])
+  })
+})
+
+describe('a page yields between its decisions (#773)', () => {
+  const titles = Array.from({ length: 25 }, (_, i) => 6_000 + i)
+  beforeAll(() => {
+    for (const m of titles) ANILIST_MEDIA_IDS[m] = 60_000 + m
+  })
+  afterAll(() => {
+    for (const m of titles) delete ANILIST_MEDIA_IDS[m]
+  })
+
+  async function ready(): Promise<{ r: Rig; decisions: ReconcileDecision[] }> {
+    const r = make()
+    r.shikiHas(...titles.map((m): [number, RateValues] => [m, rv()]))
+    r.has('anilist', ...titles.map((m): [number, RateValues] => [m, rv({ episodes: 3 })]))
+    await r.reconcile.start('anilist')
+    const decisions = titles.map((m) => decide(r, 'anilist', m, 'primary'))
+    r.offline.value = true
+    return { r, decisions }
+  }
+
+  it('a timer set before apply runs after the first of 25 winners is queued and before the 25th', async () => {
+    const { r, decisions } = await ready()
+    let atTimer = -1
+    setTimeout(() => (atTimer = r.queueOf('anilist').length), 0)
+    r.reconcile.apply('anilist', decisions)
+    await settle()
+    expect(atTimer).toBeGreaterThanOrEqual(1)
+    expect(atTimer).toBeLessThan(25)
+    expect(r.queueOf('anilist')).toHaveLength(25)
+  })
+
+  it('a logout of the target during the yield ends the page: nothing is queued after it (#773 review)', async () => {
+    const { r, decisions } = await ready()
+    let atLogout = -1
+    setTimeout(() => {
+      atLogout = r.queueOf('anilist').length
+      r.store.set(ANILIST_KEYS.user, null)
+    }, 0)
+    r.reconcile.apply('anilist', decisions)
+    await settle()
+    expect(atLogout).toBeGreaterThanOrEqual(1)
+    expect(atLogout).toBeLessThan(25)
+    expect(r.queueOf('anilist')).toHaveLength(atLogout)
+    expect(r.reconcile.get('anilist')).toBeNull()
   })
 })
 

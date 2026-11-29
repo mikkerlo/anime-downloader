@@ -631,6 +631,56 @@ describe('the projection (§ 3)', () => {
   })
 })
 
+describe('projectionReader: one read per snapshot, the same answers (#773)', () => {
+  const entry = (
+    malId: number,
+    before: RateValues,
+    after: RateValues,
+    over: Partial<QueuedTrackerUpdate> = {}
+  ): QueuedTrackerUpdate => ({
+    malId,
+    rateId: malId * 1000,
+    before,
+    after,
+    queuedAt: T + malId,
+    ...over
+  })
+
+  it('answers projection(id, malId) for every title: two via entries on one title, a duplicate cached row, a queued-only title', () => {
+    const r = rig()
+    r.shikiCache([1, rv(4)], [2, rv(6, 8)], [2, rv(9, 9)])
+    r.alCache([1, rv(3)], [1, rv(11, 2)], [2, rv(6, 8)])
+    r.store.set(ANILIST_KEYS.updateQueue, [
+      entry(1, rv(3), rv(4), { fields: ['episodes'], via: 'mirror' }),
+      entry(1, rv(4), rv(4, 9), { fields: ['score'], via: 'copy', queuedAt: T + 50 }),
+      entry(3, NO_RATE_BEFORE, rv(2, 6, 'planned'), { rateId: null, via: 'reconcile' }),
+      entry(2, rv(6, 8), rv(7, 8))
+    ])
+    r.store.set('shikimoriUpdateQueue', [entry(2, rv(6, 8), rv(6, 10), { fields: ['score'] })])
+    for (const id of ['shikimori', 'anilist', 'mal'] as const) {
+      const reader = r.fan.projectionReader(id)
+      for (const malId of [1, 2, 3, 4]) {
+        expect([id, malId, reader(malId)]).toEqual([id, malId, r.fan.projection(id, malId)])
+      }
+    }
+    // The reads under test, pinned: the first cached row, then each entry in queue order.
+    expect(r.fan.projectionReader('anilist')(1)).toEqual(rv(4, 9))
+    expect(r.fan.projectionReader('anilist')(3)).toEqual(rv(2, 6, 'planned'))
+    expect(r.fan.projectionReader('shikimori')(2)).toEqual(rv(6, 10))
+  })
+
+  it('reads each key once per reader, however many titles it answers', () => {
+    const r = rig()
+    r.alCache(...Array.from({ length: 40 }, (_, i): [number, RateValues] => [i + 1, rv(i)]))
+    const get = vi.spyOn(r.store, 'get')
+    const reader = r.fan.projectionReader('anilist')
+    for (let m = 1; m <= 40; m++) reader(m)
+    const keys = get.mock.calls.map((c) => c[0])
+    expect(keys.filter((k) => k === ANILIST_KEYS.userRates)).toHaveLength(1)
+    expect(keys.filter((k) => k === ANILIST_KEYS.updateQueue)).toHaveLength(1)
+  })
+})
+
 describe('via items on the drain', () => {
   it('a leftover via entry on a tracker that became primary drains first, then the user entry; settles report their own via', async () => {
     const r = rig()

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { watch } from 'vue'
 import { useTrackersStore } from '../../../src/renderer/src/stores/trackers'
@@ -28,6 +28,7 @@ let listeners: {
   detailsUpdated: Listener<TrackerDetailsUpdatedEvent>[]
   friendsRefreshed: Listener<TrackerFriendsRefreshedEvent>[]
   recommendationsRefreshed: Listener<TrackerRecommendationsRefreshedEvent>[]
+  reconcileProgress: Listener<TrackerReconcileProgressEvent>[]
 }
 
 let api: {
@@ -128,7 +129,8 @@ function installApi(opts: {
     accountsChanged: [],
     detailsUpdated: [],
     friendsRefreshed: [],
-    recommendationsRefreshed: []
+    recommendationsRefreshed: [],
+    reconcileProgress: []
   }
   api = {
     trackerListAccounts: vi.fn(async () => opts.accounts ?? accountsState([])),
@@ -161,7 +163,7 @@ function installApi(opts: {
       onTrackerDetailsUpdated: sub(listeners.detailsUpdated),
       onTrackerFriendsRefreshed: sub(listeners.friendsRefreshed),
       onTrackerRecommendationsRefreshed: sub(listeners.recommendationsRefreshed),
-      onTrackerReconcileProgress: sub([])
+      onTrackerReconcileProgress: sub(listeners.reconcileProgress)
     }
   }
 }
@@ -176,7 +178,9 @@ const emit = {
   friendsRefreshed: (e: TrackerFriendsRefreshedEvent) =>
     listeners.friendsRefreshed.forEach((l) => l(e)),
   recommendationsRefreshed: (e: TrackerRecommendationsRefreshedEvent) =>
-    listeners.recommendationsRefreshed.forEach((l) => l(e))
+    listeners.recommendationsRefreshed.forEach((l) => l(e)),
+  reconcileProgress: (e: TrackerReconcileProgressEvent) =>
+    listeners.reconcileProgress.forEach((l) => l(e))
 }
 
 async function makeStore(): Promise<ReturnType<typeof useTrackersStore>> {
@@ -1182,5 +1186,202 @@ describe('useTrackersStore — For You (#711)', () => {
     await store.refreshRecommendations()
     emit.accountsChanged(accountsState([account('mal', 3)], 'mal'))
     expect(store.recommendations).toEqual([])
+  })
+})
+
+describe('useTrackersStore — the reconcile refresh (#773)', () => {
+  function review(over: Partial<TrackerReconcileState> = {}): TrackerReconcileState {
+    return {
+      trackerId: 'anilist',
+      primary: 'shikimori',
+      phase: 'ready',
+      readError: null,
+      canRemove: true,
+      rows: [],
+      targets: [],
+      ...over
+    }
+  }
+  const sent = (n: number): TrackerReconcileState =>
+    review({
+      targets: [{ trackerId: 'anilist', sent: n, failed: 0, total: 10, etaMs: null, error: null }]
+    })
+  const applied = (done: number): TrackerReconcileProgressEvent => ({
+    trackerId: 'anilist',
+    phase: 'apply',
+    done,
+    total: 10,
+    etaMs: null,
+    target: 'anilist'
+  })
+  const read = (done: number): TrackerReconcileProgressEvent => ({
+    trackerId: 'anilist',
+    phase: 'read',
+    done,
+    total: 5,
+    etaMs: null
+  })
+
+  let reconcileStart: ReturnType<typeof vi.fn>
+  let reconcileGet: ReturnType<typeof vi.fn>
+
+  /** A store with the AniList review open on `start`'s answer. */
+  async function opened(
+    start: TrackerReconcileState = review()
+  ): Promise<ReturnType<typeof useTrackersStore>> {
+    const store = await makeStore()
+    reconcileStart = vi.fn(async () => start)
+    let gets = 0
+    reconcileGet = vi.fn(async () => sent(++gets))
+    Object.assign((window as unknown as { api: Record<string, unknown> }).api, {
+      trackerReconcileStart: reconcileStart,
+      trackerReconcileGet: reconcileGet,
+      trackerReconcileCancel: vi.fn(async () => undefined)
+    })
+    await store.openReconcileSheet('anilist')
+    return store
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('a closed sheet asks main for nothing: 5 apply events after Close make no get', async () => {
+    const store = await opened()
+    store.closeReconcile()
+    for (let i = 1; i <= 5; i++) {
+      emit.reconcileProgress(applied(i))
+      await flush()
+    }
+    expect(reconcileGet).not.toHaveBeenCalled()
+  })
+
+  it('an open sheet: one get in flight, none sooner than a second after the last, and one trailing get after a burst', async () => {
+    const store = await opened()
+    vi.useFakeTimers()
+    let gets = 0
+    reconcileGet.mockImplementation(
+      () =>
+        new Promise<TrackerReconcileState>((resolve) => {
+          const n = ++gets
+          setTimeout(() => resolve(sent(n)), 300)
+        })
+    )
+    // 10 events 50 ms apart, the first at 0: the burst ends at 450 ms, the
+    // first get answers at 300 ms, and the trailing one starts at 1 000 ms.
+    for (let i = 1; i <= 10; i++) {
+      emit.reconcileProgress(applied(i))
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(499)
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(reconcileGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(reconcileGet).toHaveBeenCalledTimes(2)
+    expect(store.reconcileStates.anilist).toEqual(sent(2))
+  })
+
+  it('a get slower than the spacing: no second get until it answers, then one trailing get', async () => {
+    const store = await opened()
+    vi.useFakeTimers()
+    let gets = 0
+    reconcileGet.mockImplementation(
+      () =>
+        new Promise<TrackerReconcileState>((resolve) => {
+          const n = ++gets
+          setTimeout(() => resolve(sent(n)), 2_500)
+        })
+    )
+    for (let i = 1; i <= 10; i++) {
+      emit.reconcileProgress(applied(i))
+      await vi.advanceTimersByTimeAsync(200)
+    }
+    // 2 000 ms: the first get is still in flight.
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(499)
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(reconcileGet).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(reconcileGet).toHaveBeenCalledTimes(2)
+    expect(store.reconcileStates.anilist).toEqual(sent(2))
+  })
+
+  it('read events move the bar alone: 5 of them make no get', async () => {
+    const store = await opened()
+    for (let i = 1; i <= 5; i++) {
+      emit.reconcileProgress(read(i))
+      await flush()
+    }
+    expect(reconcileGet).not.toHaveBeenCalled()
+    expect(store.reconcileReadProgress.anilist).toEqual(read(5))
+  })
+
+  it('a read event puts a loaded review with a read error back to reading, with no get (#773 review)', async () => {
+    const store = await opened(review({ readError: 'fetch failed' }))
+    expect(store.reconcileStates.anilist?.phase).toBe('ready')
+    emit.reconcileProgress(read(0))
+    await flush()
+    expect(store.reconcileStates.anilist?.phase).toBe('reading')
+    expect(reconcileGet).not.toHaveBeenCalled()
+  })
+
+  it('Close with a get in flight drops its late answer', async () => {
+    const store = await opened()
+    const late = deferred<TrackerReconcileState>()
+    reconcileGet.mockReturnValueOnce(late.promise)
+    emit.reconcileProgress(applied(1))
+    await flush()
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    store.closeReconcile()
+    late.resolve(sent(1))
+    await flush()
+    expect(store.reconcileStates.anilist).toEqual(review())
+  })
+
+  it('a reopen with a get in flight keeps start’s answer over the older get’s', async () => {
+    const store = await opened()
+    const late = deferred<TrackerReconcileState>()
+    reconcileGet.mockReturnValueOnce(late.promise)
+    emit.reconcileProgress(applied(1))
+    await flush()
+    reconcileStart.mockResolvedValueOnce(sent(5))
+    await store.openReconcileSheet('anilist')
+    late.resolve(sent(1))
+    await flush()
+    expect(store.reconcileStates.anilist).toEqual(sent(5))
+  })
+
+  it('End review with a get in flight: the late answer doesn’t bring the review back, and no trailing get runs', async () => {
+    const store = await opened()
+    vi.useFakeTimers()
+    const late = deferred<TrackerReconcileState>()
+    reconcileGet.mockReturnValueOnce(late.promise)
+    emit.reconcileProgress(applied(1))
+    await vi.advanceTimersByTimeAsync(10)
+    emit.reconcileProgress(applied(2))
+    await vi.advanceTimersByTimeAsync(10)
+    await store.cancelReconcile('anilist')
+    late.resolve(sent(1))
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(store.reconcileStates.anilist).toBeUndefined()
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('a trailing get scheduled before Close never runs', async () => {
+    const store = await opened()
+    vi.useFakeTimers()
+    emit.reconcileProgress(applied(1))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    // Inside the second: this one waits for the trailing get.
+    emit.reconcileProgress(applied(2))
+    await vi.advanceTimersByTimeAsync(10)
+    store.closeReconcile()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    expect(store.reconcileStates.anilist).toEqual(sent(1))
   })
 })

@@ -907,3 +907,56 @@ describe('the enqueue (#692 § 3)', () => {
     expect(r.events.map(([c]) => c)).toEqual([r.ch.queue])
   })
 })
+
+describe('the list read is single-flight (#767)', () => {
+  function gatedRig<P extends TrackerId>(id: P, deps: Partial<TrackerSyncServiceDeps> = {}) {
+    const gate = deferred()
+    const r: Rig<P> = rig(id, {
+      deps,
+      provider: {
+        async listEntries(session, o) {
+          r.calls.push('listEntries')
+          await gate.promise
+          return r.fake.provider.listEntries(session as never, o)
+        }
+      }
+    })
+    r.fake.set(1, vals(3))
+    return { r, gate }
+  }
+  const count = (r: Rig<TrackerId>, member: Member) => r.calls.filter((c) => c === member).length
+
+  it.each(['shikimori', 'anilist', 'mal'] as const)(
+    '%s: three concurrent fetchAndCacheRates() share one auth() and one listEntries',
+    async (id) => {
+      const { r, gate } = gatedRig(id)
+      const runs = [1, 2, 3].map(() => r.svc.fetchAndCacheRates())
+      await vi.advanceTimersByTimeAsync(0)
+      gate.resolve()
+      const results = await Promise.all(runs)
+
+      expect(count(r, 'auth')).toBe(1)
+      expect(count(r, 'listEntries')).toBe(1)
+      expect(results[0]?.entries).toHaveLength(1)
+      for (const result of results) expect(result).toEqual(results[0])
+    }
+  )
+
+  it.each(['shikimori', 'anilist', 'mal'] as const)(
+    '%s: a generation bump between two calls starts a second read',
+    async (id) => {
+      let generation = 1
+      const { r, gate } = gatedRig(id, { generation: () => generation })
+      const first = r.svc.fetchAndCacheRates()
+      await vi.advanceTimersByTimeAsync(0)
+      generation++
+      const second = r.svc.fetchAndCacheRates()
+      await vi.advanceTimersByTimeAsync(0)
+      gate.resolve()
+      await Promise.all([first, second])
+
+      expect(count(r, 'auth')).toBe(2)
+      expect(count(r, 'listEntries')).toBe(2)
+    }
+  )
+})

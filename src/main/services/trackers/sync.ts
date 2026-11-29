@@ -29,8 +29,10 @@ import {
   type TrackerCallOptions,
   type TrackerEntry,
   type TrackerListOptions,
+  type TrackerRateEntry,
   type TrackerRateField,
-  type TrackerSyncProvider
+  type TrackerSyncProvider,
+  type TrackerUnkeyedEntry
 } from '../../trackers/types'
 
 const SYNC_TIMER_MS = 60_000
@@ -95,6 +97,14 @@ export interface TrackerRatesResult<TRow> {
   waitingMalIds: number[]
 }
 
+/** What joined list reads share (#767); everything after the read stays per caller. */
+interface SharedListRead<TSession, TNative> {
+  session: TSession
+  listed: TrackerRateEntry<TNative>[]
+  /** The rows `onUnkeyed` reported, or null when the provider never called it. */
+  unkeyed: TrackerUnkeyedEntry[] | null
+}
+
 export interface TrackerSyncServiceDeps extends TrackerDetailsDeps {
   store: StorageService
   broadcast: (channel: string, ...args: unknown[]) => void
@@ -104,6 +114,11 @@ export interface TrackerSyncServiceDeps extends TrackerDetailsDeps {
   ratesRefreshedChannel: string
   /** While offline (#567) the drain returns before touching the network. */
   isOffline?: () => boolean
+  /**
+   * `lifecycle.generation(trackerId)`, read at call time; a list read joins
+   * only one from the same generation (#767).
+   */
+  generation?: () => number
   /**
    * Called once per entry written into this instance's rate cache, after the
    * `store.set` and before the `rateUpdatedChannel` broadcast. Shikimori's
@@ -262,6 +277,7 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
   let lastSyncAt = 0
   let lastSyncError: string | null = null
   let needsSetupFlag = false
+  const listReads = new Map<string, Promise<SharedListRead<TSession, TNative>>>()
 
   function getQueueLength(): number {
     return (store.get(keys.updateQueue) as QueuedTrackerUpdate[]).length
@@ -732,16 +748,42 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
     if (ownerChanged) void syncQueue()
   }
 
+  // The session and the list read, shared by concurrent callers of one
+  // generation, account, status and request class (#767): the `buildOnce`
+  // shape (`trackers/recommendations.ts`). A settled read, resolved or
+  // rejected, is never reused.
+  function sharedList(opts: TrackerFetchOptions): Promise<SharedListRead<TSession, TNative>> {
+    const key = [
+      deps.generation?.() ?? '-',
+      currentUserId() ?? '-',
+      opts.status ?? '*',
+      opts.priority ?? 'interactive'
+    ].join('|')
+    const running = listReads.get(key)
+    if (running) return running
+    const read = (async (): Promise<SharedListRead<TSession, TNative>> => {
+      // `auth()` throws `Not logged in to <tracker>` when no user is stored.
+      const session = await provider.auth()
+      let unkeyed: TrackerUnkeyedEntry[] | null = null
+      const listed = await provider.listEntries(session, {
+        status: opts.status,
+        ...(opts.priority ? { priority: opts.priority } : {}),
+        onUnkeyed: (rows) => (unkeyed = rows)
+      })
+      return { session, listed, unkeyed }
+    })().finally(() => {
+      if (listReads.get(key) === read) listReads.delete(key)
+    })
+    listReads.set(key, read)
+    return read
+  }
+
   async function fetchAndCacheRates(
     opts: TrackerFetchOptions = {}
   ): Promise<TrackerRatesResult<TRow> | null> {
-    // `auth()` throws `Not logged in to <tracker>` when no user is stored.
-    const session = await provider.auth()
-    const listed = await provider.listEntries(session, {
-      status: opts.status,
-      ...(opts.priority ? { priority: opts.priority } : {}),
-      ...(opts.onUnkeyed ? { onUnkeyed: opts.onUnkeyed } : {})
-    })
+    const { session, listed, unkeyed } = await sharedList(opts)
+    // Only when the provider reported: AniList always does, even with `[]`.
+    if (unkeyed) opts.onUnkeyed?.(unkeyed)
     if (currentUserId() !== session.userId) return null
     let entries = codec.fromEntries(listed)
     let waitingMalIds: number[] = []

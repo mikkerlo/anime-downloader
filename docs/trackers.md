@@ -37,9 +37,9 @@ unknown>`. `TSession` is the provider's session, `TNative` its list row, and
   never re-reads its credentials or its user inside a data member. That is what
   keeps an in-flight item on the old account after an account switch (#588): if
   a member re-read the store, a switch mid-drain would send A's item with B's
-  token. The drain reads the owner once (`services/trackers/sync.ts:489`) and
-  takes its session once (`services/trackers/sync.ts:500`), and keeps both for
-  the run.
+  token. The drain reads the owner once (`services/trackers/sync.ts:505`) and
+  takes its session once (`services/trackers/sync.ts:514-516`), and keeps both
+  for the run.
 - **Capabilities** are optional members, and `TrackerCapabilities` says which a
   provider has: `getAiringInfo`, `getCalendar`, `getRelated`,
   `getRecommendations`, `getDetails`, `getFriends`, `getFriendsActivity`,
@@ -148,23 +148,23 @@ an API error as a network error.
 ### What each class implies
 
 The drain ([the sync service](#the-sync-service), #691) implements this table,
-reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:667-668`):
+reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:683-684`):
 
 | Class | The drain | The queue entry | Also |
 |---|---|---|---|
 | `network` | aborts | kept | |
-| `auth` | aborts | kept | on an `auth()` failure: stop the timer when the session is gone (Shikimori: `instanceof ShikiAuthError`, `services/trackers/sync.ts:521`); after an account switch, the failure belongs to the previous account and is ignored, and the drain re-kicks (`services/trackers/sync.ts:505-508`) |
+| `auth` | aborts | kept | on an `auth()` failure: stop the timer when the session is gone (Shikimori: `instanceof ShikiAuthError`, `services/trackers/sync.ts:537`); after an account switch, the failure belongs to the previous account and is ignored, and the drain re-kicks (`services/trackers/sync.ts:521-524`) |
 | `rate-limit` | aborts | kept | |
 | `server` | continues with the next item | kept; dropped once that item has seen 24 h of server errors | |
 | `item` | continues with the next item | dropped immediately | |
 | `config` | aborts | kept | sets the tracker's "Needs setup" state |
 
 - For Shikimori this is the 6.x drain, decision for decision. `network`, `auth`
-  (401/403) and `rate-limit` (429) abort (`services/trackers/sync.ts:672-687`).
+  (401/403) and `rate-limit` (429) abort (`services/trackers/sync.ts:688-703`).
   A 5xx keeps the item and moves on until `recordConsumedServerError`
-  (`services/trackers/sync.ts:349-373`) reports that item's 24 h window has
-  expired, and then drops it (`services/trackers/sync.ts:689-707`). Anything
-  else drops (`services/trackers/sync.ts:709-711`). Shikimori never produces
+  (`services/trackers/sync.ts:365-389`) reports that item's 24 h window has
+  expired, and then drops it (`services/trackers/sync.ts:705-723`). Anything
+  else drops (`services/trackers/sync.ts:725-727`). Shikimori never produces
   `config`.
 - `item` is the only class that drops on the first error; `server` drops only
   after the 24 h window.
@@ -173,19 +173,19 @@ reading `TRACKER_ERROR_POLICY` (`services/trackers/sync.ts:667-668`):
   `<Tracker> rate limit — will retry`, a kept `server` item writes `<Tracker>
   server error — will retry`, and `network` writes nothing.
 - **The `auth()` failure path** (the token step,
-  `services/trackers/sync.ts:501-523`). A failure there has no item, so whatever
+  `services/trackers/sync.ts:517-539`). A failure there has no item, so whatever
   its class it aborts the run and leaves the queue untouched. In order:
   1. The account-switch check runs first, for every class: if the owner changed
      since the drain started, the error is dropped silently, with no
      `lastSyncError` and no timer change, and the drain re-kicks
-     (`services/trackers/sync.ts:505-508`).
+     (`services/trackers/sync.ts:521-524`).
   2. Otherwise `lastSyncError` is set only for a failure that is not
-     `network`-class (`services/trackers/sync.ts:511-514`).
-  3. A `config`-class failure sets "Needs setup" (`services/trackers/sync.ts:516`),
+     `network`-class (`services/trackers/sync.ts:527-530`).
+  3. A `config`-class failure sets "Needs setup" (`services/trackers/sync.ts:532`),
      so MyAnimeList's `invalid_client` on refresh parks the queue instead of
      refreshing again on every tick.
   4. The timer stops only when the session is gone (the provider's
-     `isSessionGone`, `services/trackers/sync.ts:521`). For Shikimori that is
+     `isSessionGone`, `services/trackers/sync.ts:537`). For Shikimori that is
      `instanceof ShikiAuthError`, which is narrower than the `auth` class: a
      plain `ShikiApiError(403)` from the refresh endpoint classifies as `auth`
      but leaves the timer running, as in 6.x.
@@ -198,7 +198,7 @@ Each classifier lives beside its adapter, not in `errors.ts`: it needs
 
 - **Shikimori** (`src/main/trackers/shikimori.errors.ts`) mirrors the 6.x
   drain's branches in their order, which the generic drain now applies through
-  the class (`services/trackers/sync.ts:665-713`); the first matching row wins,
+  the class (`services/trackers/sync.ts:681-729`); the first matching row wins,
   and it never returns `config`:
   1. `network`: `isNetworkError`, which is false for any `ShikiApiError`, even
      one whose `cause` carries a network code.
@@ -273,6 +273,25 @@ one tracker: `createTrackerSyncService(provider, keys, deps)`.
   stored user is no longer that owner. A session whose `userId` isn't the owner
   is an owner change: the run ends with no data call, and re-kicks only when the
   stored owner has moved.
+- **The list read is single-flight (#767).** Concurrent `fetchAndCacheRates`
+  calls (every `tracker:get-rates` hit, its background `refreshRates`,
+  reconcile, the calendars, Prepare for offline) share one `provider.auth()`
+  and one `listEntries` per key `generation|userId|status|class`: the session
+  generation (`deps.generation`, `lifecycle.generation(trackerId)`, which
+  `index.ts` wires for all three trackers), the stored user id (read in the
+  same step, so a rig without `generation` still never joins across a switch),
+  the `status` filter (`*` for none) and the request class (`interactive` by
+  default). The class is in the key for MAL and Shikimori too, on purpose:
+  their limiters ignore it, but one key shape for all three is simpler, so a
+  reconcile read and an interactive read of the same list stay two reads there
+  as well. Only the session, the listed entries and the rows `onUnkeyed`
+  reported are shared; the owner check, `fromEntries`, `keepQueued`, the cache
+  write and `refreshRates`' hook and broadcast stay per caller. Each caller's
+  `onUnkeyed` is called once the read resolves, with what the provider
+  reported (`[]` included), and not at all when the provider never called it.
+  The entry is dropped in `finally` (the `buildOnce` shape), so a settled read,
+  resolved or rejected, is never reused: every joiner of a failed read gets its
+  rejection, and the next read starts fresh.
 - **`changedFields`.** An update passes the fields where what it sends differs
   from the server's entry; a create passes every field the item means to
   change. Shikimori's adapter still sends all four, as in 6.x; AniList's will
@@ -1318,9 +1337,10 @@ channels for them too. Home and Library read `primaryRates` and load through
   isn't a row of `ratesFor` / `primaryRates`, since it has no `anime` block.
 - **Loads.** `refreshRates(trackerId)` asks for the whole list (no `status`),
   applies the snapshot itself (a cold cache answers without broadcasting) and
-  reuses a pending load. A drop moves the tracker's epoch, so a reply sent
-  before it changes nothing; a queue event during the load keeps its
-  `queuedAfter` over the snapshot's.
+  reuses a pending load. Main dedupes concurrent list reads too (§ The sync
+  service, #767), so this reuse is no longer the only guard. A drop moves the
+  tracker's epoch, so a reply sent before it changes nothing; a queue event
+  during the load keeps its `queuedAfter` over the snapshot's.
 - **Held titles.** `holdTitle(malId)` keeps a `tracker:get-rate` result per
   connected tracker for that title, refetched for every connected tracker on
   a rate update for it, a queue change that adds, changes or removes its

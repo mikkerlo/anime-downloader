@@ -995,9 +995,14 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
   // backfill's trigger. No age window: the walk's own rule is AniList's refresh.
   const preScore = (d: AniListDetails): boolean => !Object.hasOwn(d, 'averageScore')
 
+  // A memo-only answer for a title that has since joined the list is stale
+  // too (#784), so the reopen still kicks the walk that stores its entry.
   function detailsStale(malId: number): boolean {
     const cached = detailsStore()[String(malId)]
-    return !!cached && preScore(cached)
+    if (!cached) {
+      return offListDetails.has(malId) && cachedRows().some((r) => malIdOfRow(r) === malId)
+    }
+    return preScore(cached)
   }
 
   // The prefetch in flight, which a `tracker:get-details` miss joins (#706).

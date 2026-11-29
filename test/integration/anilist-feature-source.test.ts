@@ -265,6 +265,28 @@ describe('a tracker:get-details miss never restarts a running prefetch', () => {
     expect(r.prefetchFailed).not.toHaveBeenCalled()
   })
 
+  // PR #786 review: a title read off the list and then added to it answers
+  // the memo on reopen, and still kicks the walk that stores its entry.
+  it('a memo-only title that has since joined the list answers the memo and kicks one walk', async () => {
+    const r = await rig({
+      seed: { anilistUserRates: listRows(1) },
+      media: { 2: [202] },
+      averageScore: { 202: 62 }
+    })
+    expect(await r.getDetails(2, 'anilist')).toBeNull()
+    await vi.waitFor(() => expect(r.detailsEvents()).toHaveLength(1))
+    expect(r.world.server.of('Details').map((c) => c.variables.ids)).toEqual([[2]])
+
+    r.t.store.set('anilistUserRates', listRows(1, 2))
+    expect((await r.getDetails(2, 'anilist'))?.communityScore).toBe(6.2)
+    await vi.waitFor(() => expect(r.world.server.of('Details')).toHaveLength(2))
+    expect(r.world.server.of('Details').map((c) => c.variables.ids)).toEqual([[2], [1, 2]])
+    await vi.waitFor(() =>
+      expect(Object.keys(r.t.store.get('anilistAnimeDetails') as object).sort()).toEqual(['1', '2'])
+    )
+    expect(r.prefetchFailed).not.toHaveBeenCalled()
+  })
+
   it('signed out of AniList (no anilistUser), an off-list miss sends no Details request', async () => {
     const r = await rig({
       user: null,

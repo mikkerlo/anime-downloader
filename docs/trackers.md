@@ -1181,8 +1181,9 @@ halves:
 - `cachedDetails(malId)` (the provider's member), `detailsStale(malId)` (the
   provider's optional member, `false` when absent: whether the entry should be
   fetched again) and `requestDetails(malId)` behind the handler. AniList's
-  `detailsStale` is true only for an entry lacking the `averageScore` key, one
-  written before #772, and has no age window: its prefetch walk still refetches
+  `detailsStale` is true for an entry lacking the `averageScore` key, one
+  written before #772, and for an off-list read's memo answer once that title
+  is on the list (#784). It has no age window: its prefetch walk still refetches
   past `DETAILS_STALE_MS` on its own. That is the one-time backfill: the first
   `tracker:get-details` on such a list title kicks one walk, which also selects
   every entry lacking the key and so refetches the whole list in `ceil(n / 50)`
@@ -1932,12 +1933,14 @@ a title not on AniList throws; a mark-watched for one is null.
   AniList, whatever the renderer asks. The answer is kept in the provider's
   `offListDetails` map, never under `anilistAnimeDetails` (ToU), and goes out
   through `onDetailsWritten`. `cachedDetails` answers from that map on a
-  store miss, so a reopen sends nothing (`detailsStale` reads the store only,
-  so a memo entry is never stale). A chunk that answered without the title
-  memoizes `null`, so it isn't asked again this session; a request that threw
-  memoizes nothing. `background` puts it under the user's reads and writes
-  and T10's paging, and above the walk and the id-map warmup, on the shared
-  30/min budget.
+  store miss, so reopening a title still off the list sends nothing. A memo
+  answer for a title that has since joined the list counts as stale
+  (`detailsStale`), so the handler answers it and still kicks the walk that
+  stores its entry. A chunk that answered without the title memoizes `null`,
+  so it isn't asked again this session; a request that threw memoizes
+  nothing. `background` puts it under the user's reads and writes and T10's
+  paging, and above the walk and the id-map warmup, on the shared 30/min
+  budget.
 - **`getCalendar`**: `Page.media(id_in)` with `nextAiringEpisode`, chunked by
   50, matched on `id`, adult titles filtered by `displayAdultContent`.
 - **`getRelated(ref)`** returns `Media.relations` edges with MANGA dropped,

@@ -616,6 +616,27 @@ describe('useTrackerRate — primary switch (#704 §9)', () => {
   })
 })
 
+// The ratings row (#772) reads every connected non-Shikimori tracker's
+// details, not only the `details` / `airing` sources'.
+describe('useTrackerRate — every connected tracker’s details (#772)', () => {
+  it('a connected AniList that is neither the details nor the airing source gets one read', async () => {
+    installApi({ accounts: accountsState(['shikimori', 'anilist'], 'shikimori') })
+    const { trackers } = await makeRate({ anime: mkAnime({ malId: 99 }) })
+    await flush()
+    expect(trackers.featureSource('details')).toBe('shikimori')
+    expect(trackers.featureSource('airing')).toBe('shikimori')
+    expect(api.trackerGetDetails.mock.calls).toEqual([[99, 'anilist']])
+  })
+
+  it('guard: Shikimori only makes no tracker:get-details call', async () => {
+    installApi({ accounts: accountsState(['shikimori']) })
+    const { s } = await makeRate({ anime: mkAnime({ malId: 99 }) })
+    await s.loadTrackerData(loadRelated())
+    await flush()
+    expect(api.trackerGetDetails).not.toHaveBeenCalled()
+  })
+})
+
 describe('useTrackerRate — save', () => {
   it('persists via tracker:update-rate and updates rate/rewatches', async () => {
     const update = vi.fn(async () => values(5, 'watching', 8, 2))

@@ -11,6 +11,8 @@
     "year": 2011,
     "season": "spring",
     "myAnimeListId": 9253,
+    "myAnimeListScore": 9.07,
+    "worldArtScore": 9.1723,
     "descriptions": [{ "source": "shikimori", "value": "Test description" }],
     "genres": [{ "id": 1, "title": "Sci-Fi" }],
     "episodes": [

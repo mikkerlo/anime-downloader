@@ -936,8 +936,9 @@ export interface TrackerDetailsCache {
    */
   cachedDetails(malId: number): TrackerDetails | null
   /**
-   * The provider's `detailsStale` (#744): its cache entry is past its window,
-   * so `tracker:get-details` kicks `requestDetails` beside the stale answer.
+   * The provider's `detailsStale` (#744): its cache entry should be fetched
+   * again (AniList's lacks the `averageScore` key, #772), so
+   * `tracker:get-details` kicks `requestDetails` beside the stale answer.
    * False on a miss, and for a provider without one.
    */
   detailsStale(malId: number): boolean

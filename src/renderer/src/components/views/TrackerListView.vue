@@ -7,6 +7,7 @@ import { storeToRefs } from 'pinia';
 import { SHIKIMORI_ORIGIN } from '@shared/shikimori';
 import { TRACKER_LABELS } from '@shared/trackers/labels';
 import AnimeCard from '../shared/AnimeCard.vue';
+import { LIST_META, listColor, listLabel } from '../../lib/list-status';
 import { useLibraryStore } from '../../stores/library';
 import { useShikimoriStore } from '../../stores/shikimori';
 import { useTrackersStore } from '../../stores/trackers';
@@ -62,25 +63,6 @@ const statusFilter = ref<string>('to_watch');
 const starredIds = ref(new Set<number>());
 const priorityIds = ref(new Set<number>());
 const refreshing = ref(false);
-
-// Presentation for the list statuses — labels + swatch colors for the
-// breakdown bar/legend and the recent-activity chips. Keyed on the raw status
-// names the Shikimori stats block returns.
-const LIST_META: Record<string, { label: string; color: string; chip: string }> = {
-  watching: { label: 'Watching', color: 'var(--st-blue)', chip: 'blue' },
-  completed: { label: 'Completed', color: 'var(--st-green)', chip: 'green' },
-  rewatching: { label: 'Rewatching', color: 'var(--st-purple)', chip: 'purple' },
-  planned: { label: 'Planned', color: 'var(--text-3)', chip: 'neutral' },
-  on_hold: { label: 'On hold', color: 'var(--st-orange)', chip: 'orange' },
-  dropped: { label: 'Dropped', color: 'var(--st-red)', chip: 'neutral' }
-};
-
-function listLabel(status: string): string {
-  return LIST_META[status]?.label ?? status;
-}
-function listColor(status: string): string {
-  return LIST_META[status]?.color ?? 'var(--text-3)';
-}
 
 const visibleLists = computed(() => (dashboard.value?.lists ?? []).filter((l) => l.n > 0));
 const totalTitles = computed(() => visibleLists.value.reduce((s, l) => s + l.n, 0));

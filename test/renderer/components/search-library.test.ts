@@ -164,6 +164,26 @@ describe('SearchView', () => {
     expect(wrapper.find('.empty-state p').text()).toContain('No titles match')
   })
 
+  it("a failed search's error line drops Electron's IPC wrapper (#781 review)", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    stubApi({
+      searchAnime: vi
+        .fn()
+        .mockRejectedValue(
+          new Error("Error invoking remote method 'search-anime': Error: HTTP 502")
+        ),
+      libraryHas: vi.fn().mockResolvedValue(false),
+      libraryGetPriority: vi.fn().mockResolvedValue([])
+    })
+    const wrapper = mount(SearchView)
+    await wrapper.find('input.search-input').setValue('x')
+    await wrapper.find('form.search-wrap').trigger('submit')
+    await flushPromises()
+    const err = wrapper.find('[data-testid="search-remote-error"]')
+    expect(err.text()).toBe("Couldn't search smotret-anime. HTTP 502")
+    expect(err.text()).not.toContain('invoking remote method')
+  })
+
   it('a remote card click passes the card as the detail page snapshot (#781)', async () => {
     stubApi({
       searchAnime: vi.fn().mockResolvedValue({ data: [anime(1, 'TV')] }),

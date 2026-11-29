@@ -31,6 +31,7 @@ import { rateText, useSharedLibrariesStore } from '../../stores/shared-libraries
 import { TrackerKey, SkipDetectionKey, EpisodeListKey, EpisodeDownloadsKey } from '../detail/keys';
 import { TRANSLATION_TYPES } from '../detail/translation-types';
 import { buildTitleRatings } from '../detail/ratings';
+import { ipcErrorText } from '../../lib/ipc-error';
 
 const props = defineProps<{
   animeId: number;
@@ -54,11 +55,6 @@ const loading = ref(true);
 // A cold open whose `get-anime` failed with nothing painted (#781). Set until a
 // load paints the title; the fallback page shows it with Back and Retry.
 const loadError = ref<string | null>(null);
-
-function loadErrorText(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
-  return message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
-}
 
 // The fallback page's hero (#781): the card the title was opened from, else its
 // Recently viewed entry (Home loads that list at startup and stays mounted).
@@ -434,7 +430,7 @@ async function loadDetail(): Promise<boolean> {
     } catch (err) {
       console.error('Failed to load anime detail view:', err);
       // Nothing painted: the fallback page (Back, the error, Retry), not a blank one.
-      if (!disposed && gen === loadGeneration && !anime.value) loadError.value = loadErrorText(err);
+      if (!disposed && gen === loadGeneration && !anime.value) loadError.value = ipcErrorText(err);
     } finally {
       if (!disposed && gen === loadGeneration) {
         loading.value = false;

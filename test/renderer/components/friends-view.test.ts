@@ -676,6 +676,23 @@ describe('FriendsView — a failed load (#781)', () => {
     expect(wrapper.findAll('.feed-row')).toHaveLength(1)
   })
 
+  it("both error lines drop Electron's IPC wrapper (#781 review)", async () => {
+    const { real } = stubApi({ user: me, friends: FRIENDS, activity: ACTIVITY })
+    real.trackerGetFriends.mockRejectedValue(
+      new Error("Error invoking remote method 'tracker:get-friends': Error: HTTP 502")
+    )
+    real.trackerGetFriendsActivity.mockRejectedValue(
+      new Error("Error invoking remote method 'tracker:get-friends-activity': Error: HTTP 503")
+    )
+    const wrapper = mount(FriendsView)
+    await flushPromises()
+    const grid = wrapper.find('[data-testid="friends-load-error"] p')
+    expect(grid.text()).toBe("Couldn't load your friends. HTTP 502")
+    await openTab(wrapper, 'Activity')
+    const feed = wrapper.find('[data-testid="activity-load-error"] p')
+    expect(feed.text()).toBe("Couldn't load friends activity. HTTP 503")
+  })
+
   it('a failed activity read does not put its error on the friends grid', async () => {
     const { real } = stubApi({ user: me, friends: [] })
     real.trackerGetFriendsActivity.mockRejectedValue(new Error('feed down'))

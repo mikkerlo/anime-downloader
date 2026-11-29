@@ -6,6 +6,7 @@ import OfflineNotice from '../shared/OfflineNotice.vue';
 import { useLibraryStore } from '../../stores/library';
 import { useOfflineStore } from '../../stores/offline';
 import { POSTER_SCHEME } from '../../utils';
+import { ipcErrorText } from '../../lib/ipc-error';
 
 const libraryStore = useLibraryStore();
 const { isOffline } = storeToRefs(useOfflineStore());
@@ -219,7 +220,7 @@ async function search(): Promise<void> {
   } catch (err) {
     console.error('Search failed:', err);
     results.value = [];
-    remoteError.value = err instanceof Error ? err.message : String(err);
+    remoteError.value = ipcErrorText(err);
   }
   // The star/priority overlay on its own (#781): its failure keeps the results.
   try {

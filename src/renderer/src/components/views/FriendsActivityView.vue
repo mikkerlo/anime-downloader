@@ -15,6 +15,7 @@ import { useLibraryStore } from '../../stores/library';
 import { useTrackersStore } from '../../stores/trackers';
 import { useOfflineStore } from '../../stores/offline';
 import { formatAgo } from '../../utils';
+import { ipcErrorText } from '../../lib/ipc-error';
 
 const libraryStore = useLibraryStore();
 const trackersStore = useTrackersStore();
@@ -151,7 +152,7 @@ async function loadFriends(): Promise<void> {
   try {
     await trackersStore.refreshFriends();
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to load friends';
+    error.value = err instanceof Error ? ipcErrorText(err) : 'Failed to load friends';
   } finally {
     loadingFriends.value = false;
   }
@@ -174,7 +175,8 @@ async function loadActivity(force = false): Promise<void> {
     // A snapshot isn't a fresh load: the next visit to the tab fetches again.
     activityLoadedAt = res.stale ? 0 : Date.now();
   } catch (err) {
-    activityError.value = err instanceof Error ? err.message : 'Failed to load friends activity';
+    activityError.value =
+      err instanceof Error ? ipcErrorText(err) : 'Failed to load friends activity';
   } finally {
     loadingActivity.value = false;
   }

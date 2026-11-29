@@ -502,6 +502,12 @@ function applyTranslationDefaultOnLoad(episodesLoaded: boolean): void {
   translationDefaultPending = !episodesLoaded;
 }
 
+// A pick from either select (a user `change`, never the default's own write)
+// wins over the pending default, so a Retry doesn't put it back.
+function keepManualTranslationPick(): void {
+  translationDefaultPending = false;
+}
+
 watch(loadingEpisodes, (busy) => {
   if (busy || !translationDefaultPending || episodesLoadError.value) return;
   translationDefaultPending = false;
@@ -948,7 +954,7 @@ const ratings = computed(() =>
             <div v-if="!noEpisodes">
               <span class="select-label">Translation type</span>
               <div class="select-wrap">
-                <select v-model="translationType">
+                <select v-model="translationType" @change="keepManualTranslationPick">
                   <option v-for="t in TRANSLATION_TYPES" :key="t.value" :value="t.value">
                     {{ t.label }} ({{ translationTypeCounts.get(t.value) || 0 }}/{{
                       filteredEpisodes.length
@@ -969,7 +975,7 @@ const ratings = computed(() =>
             <div v-if="!noEpisodes">
               <span class="select-label">Author</span>
               <div class="select-wrap">
-                <select v-model="selectedAuthor">
+                <select v-model="selectedAuthor" @change="keepManualTranslationPick">
                   <option v-for="[author, count] in availableAuthors" :key="author" :value="author">
                     {{ author }} ({{ count }}/{{ filteredEpisodes.length }})
                   </option>

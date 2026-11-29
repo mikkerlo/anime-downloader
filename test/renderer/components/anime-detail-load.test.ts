@@ -1151,4 +1151,33 @@ describe('AnimeDetailView — the downloaded-translation default after a failed 
     expect((authorSel.element as HTMLSelectElement).value).toBe('B')
     wrapper.unmount()
   })
+
+  // #781 review: a type picked while the error shows survives the Retry.
+  it('a translation type picked before the Retry is kept, not reset to the downloaded one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const api = installApi({
+      extra: {
+        downloadedEpisodesGet: vi.fn().mockResolvedValue({
+          '1': [{ translationType: 'voiceRu', author: 'B', quality: 720, translationId: 803 }]
+        })
+      }
+    })
+    api.getEpisodesBatchCached.mockResolvedValue({ data: [], source: 'cache' })
+    api.getEpisodesBatch
+      .mockReset()
+      .mockRejectedValueOnce(new Error('smotret down'))
+      .mockResolvedValue({ data: [voiceEpisode()] })
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+    const typeSel = wrapper.findAll('.ep-toolbar select')[0]
+    expect((typeSel.element as HTMLSelectElement).value).toBe('voiceRu')
+
+    await typeSel.setValue('subRu')
+    await wrapper.find('[data-testid="episodes-load-error"] button').trigger('click')
+    await flushPromises()
+    expect(api.getEpisodesBatch).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="episodes-load-error"]').exists()).toBe(false)
+    expect((typeSel.element as HTMLSelectElement).value).toBe('subRu')
+    wrapper.unmount()
+  })
 })

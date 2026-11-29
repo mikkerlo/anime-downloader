@@ -23,8 +23,9 @@
 // `tracker:get-friends-rates`, once the accounts are known. Still
 // Shikimori-only, as before: the Shikimori user read (`shikiUser`,
 // `shikiUserChecked`) and Shikimori's details. A non-Shikimori `details` /
-// `airing` source's details are read through `tracker:get-details` and the
-// trackers store (#706). Each is one block below.
+// `airing` source's details, and every connected non-Shikimori tracker's (the
+// ratings row, #772), are read through `tracker:get-details` and the trackers
+// store (#706). Each is one block below.
 //
 // Lifecycle hooks are NOT registered here: the component calls
 // loadTrackerData() from its own onMounted. The watchers bind to the caller's
@@ -54,8 +55,9 @@ export function useTrackerRate(deps: {
   trackersStore: ReturnType<typeof useTrackersStore>
 }): {
   /**
-   * A non-Shikimori `details` or `airing` source's details (#706), or null for
-   * Shikimori, no source, or a miss not yet filled by `tracker:details-updated`.
+   * A non-Shikimori `details` or `airing` source's or connected tracker's
+   * details (#706, #772), or null for Shikimori, a tracker that is neither, or
+   * a miss not yet filled by `tracker:details-updated`.
    */
   trackerDetailsFor: (id: TrackerId | null) => TrackerDetails | null
   /** The last loaded, saved or live rate of the primary for this title. */
@@ -374,12 +376,14 @@ export function useTrackerRate(deps: {
   // on the resolved sources as well as the MAL id, so a source switch reads
   // the new tracker.
   const trackerDetails = ref<Partial<Record<TrackerId, TrackerDetails>>>({})
+  // Plus every connected non-Shikimori tracker, for the ratings row (#772).
   const otherSources = computed<TrackerId[]>(() => {
     const ids = new Set<TrackerId>()
     for (const feature of ['details', 'airing'] as const) {
       const id = trackers.featureSource(feature)
       if (id && id !== 'shikimori') ids.add(id)
     }
+    for (const id of trackers.connected) if (id !== 'shikimori') ids.add(id)
     return [...ids]
   })
   let detailsMalId: number | null = null
@@ -391,14 +395,30 @@ export function useTrackerRate(deps: {
         detailsMalId = malId
         trackerDetails.value = {}
       }
+      // A tracker that left the sources (a logout while the page is open) takes
+      // its details with it (#772).
+      const kept = Object.fromEntries(
+        Object.entries(trackerDetails.value).filter(([id]) =>
+          otherSources.value.includes(id as TrackerId)
+        )
+      ) as Partial<Record<TrackerId, TrackerDetails>>
+      if (Object.keys(kept).length !== Object.keys(trackerDetails.value).length) {
+        trackerDetails.value = kept
+      }
       if (!malId) return
       for (const id of otherSources.value) {
         if (trackerDetails.value[id]) continue
         void window.api
           .trackerGetDetails(malId, id)
           .then((details) => {
-            // A newer broadcast, or another title, wins over this read.
-            if (!details || detailsMalId !== malId || trackerDetails.value[id]) return
+            // A newer broadcast, another title, or a tracker gone since wins over this read.
+            if (
+              !details ||
+              detailsMalId !== malId ||
+              trackerDetails.value[id] ||
+              !otherSources.value.includes(id)
+            )
+              return
             trackerDetails.value = { ...trackerDetails.value, [id]: details }
           })
           .catch((err) => console.error('Failed to load tracker details:', err))

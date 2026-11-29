@@ -51,7 +51,8 @@ const details = (status: TrackerDetails['status']): TrackerDetails => ({
   status,
   episodes: 12,
   episodesAired: 6,
-  kind: 'tv'
+  kind: 'tv',
+  communityScore: null
 })
 
 let detailsListeners: ((e: TrackerDetailsUpdatedEvent) => void)[] = []

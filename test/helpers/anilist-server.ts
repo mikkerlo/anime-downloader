@@ -242,6 +242,8 @@ export function createAniListWorld(
     statusRules?: WorldStatusRules
     /** Each media's episode count, by AniList id: 12 when not given. */
     episodes?: Record<number, number>
+    /** Each media's `averageScore` on the `Details` answer, by AniList id (#772): absent when not given. */
+    averageScore?: Record<number, number | null>
   } = {}
 ): AniListWorld {
   const entries = new Map<number, WorldEntry>()
@@ -300,7 +302,10 @@ export function createAniListWorld(
                   nextAiringEpisode: { episode: 5 },
                   description: `About #${mal}`,
                   genres: ['Drama'],
-                  format: 'TV'
+                  format: 'TV',
+                  ...(call.operation === 'Details' && opts.averageScore && id in opts.averageScore
+                    ? { averageScore: opts.averageScore[id] }
+                    : {})
                 })
           }))
         )

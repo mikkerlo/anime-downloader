@@ -30,6 +30,7 @@ import DriveEpisodes from '../shared-library/DriveEpisodes.vue';
 import { rateText, useSharedLibrariesStore } from '../../stores/shared-libraries';
 import { TrackerKey, SkipDetectionKey, EpisodeListKey, EpisodeDownloadsKey } from '../detail/keys';
 import { TRANSLATION_TYPES } from '../detail/translation-types';
+import { buildTitleRatings } from '../detail/ratings';
 
 const props = defineProps<{
   animeId: number;
@@ -637,6 +638,18 @@ const genreTags = computed<{ key: string; label: string }[]>(() => {
   if (shiki?.length) return shiki.map((g) => ({ key: `s${g.id}`, label: g.russian || g.name }));
   return [];
 });
+
+// Every source's community score (#772), under the facts row.
+const ratings = computed(() =>
+  buildTitleRatings({
+    anime: anime.value,
+    shikiDetails: trackerRate.shikiDetails.value,
+    trackerDetails: {
+      anilist: trackerRate.trackerDetailsFor('anilist'),
+      mal: trackerRate.trackerDetailsFor('mal')
+    }
+  })
+);
 </script>
 
 <template>
@@ -703,6 +716,18 @@ const genreTags = computed<{ key: string; label: string }[]>(() => {
               <div v-if="anime.season" class="fact">
                 <span class="f-label">Season</span
                 ><span class="f-value" style="font-family: var(--font-ui)">{{ anime.season }}</span>
+              </div>
+            </div>
+            <div v-if="ratings.length" class="detail-ratings" data-testid="detail-ratings">
+              <div
+                v-for="r in ratings"
+                :key="r.source"
+                class="fact"
+                :data-source="r.source"
+                :title="r.tooltip"
+              >
+                <span class="f-label">{{ r.label }}</span
+                ><span class="f-value">{{ r.display }}</span>
               </div>
             </div>
             <template v-if="synopsisText">
@@ -1138,6 +1163,13 @@ const genreTags = computed<{ key: string; label: string }[]>(() => {
   flex-wrap: wrap;
   gap: 8px 22px;
   margin-top: 18px;
+}
+
+.detail-ratings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 12px;
 }
 
 .fact {

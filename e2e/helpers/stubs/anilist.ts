@@ -49,6 +49,8 @@ export interface AnilistStubMedia {
   idMal: number
   title: string
   episodes: number
+  /** The `Details` answer's `averageScore`, 0–100 (#772); absent when not given. */
+  averageScore?: number | null
 }
 
 export interface AnilistStubCall {
@@ -215,7 +217,17 @@ export async function startAnilistStub(opts: {
           if (!m) return []
           return operation === 'IdMap'
             ? [{ id: m.mediaId, idMal: mal }]
-            : [{ ...mediaOf(m, m.mediaId, mal), description: '', genres: [] }]
+            : [
+                {
+                  ...mediaOf(m, m.mediaId, mal),
+                  description: '',
+                  genres: [],
+                  // `Airing` shares this element; only `Details` asks for the score.
+                  ...(operation === 'Details' && m.averageScore !== undefined
+                    ? { averageScore: m.averageScore }
+                    : {})
+                }
+              ]
         })
         return [200, { data: { Page: { media } } }]
       }

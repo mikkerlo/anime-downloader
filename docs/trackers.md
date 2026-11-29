@@ -1140,19 +1140,30 @@ and never calls the network. Each provider keeps that cache in its own shape
 and normalizes an entry to the ambient `TrackerDetails` in its
 `cachedDetails(malId)` member: plain-text `description`, `genres`, `status` in
 Shikimori's words (`anons` / `ongoing` / `released`, null when unknown),
-`episodes`, `episodesAired` and `kind`. `trackerId` defaults to the `details`
-source; for Shikimori it is null, since Shikimori's details stay on
-`shikimori:get-anime-details`. A miss kicks that instance's `prefetchDetails`
-(except offline), and the write arrives as `tracker:details-updated`. So does
-a stale hit (#744): the handler answers the cached entry and, when the
-instance's `detailsStale(malId)` is true, kicks the same `requestDetails`. The
-generic sync service carries both halves:
+`episodes`, `episodesAired`, `kind` and `communityScore` (#772: the title's
+community score on the 0–10 scale, AniList's `averageScore / 10` and
+MyAnimeList's `mean` as is; null when unscored, so a 0 is null too).
+`trackerId` defaults to the `details` source; for Shikimori it is null, since
+Shikimori's details stay on `shikimori:get-anime-details`. A miss kicks that
+instance's `prefetchDetails` (except offline), and the write arrives as
+`tracker:details-updated`. So does a stale hit (#744): the handler answers the
+cached entry and, when the instance's `detailsStale(malId)` is true, kicks the
+same `requestDetails`. The generic sync service carries both halves:
 
 - `cachedDetails(malId)` (the provider's member), `detailsStale(malId)` (the
-  provider's optional member, `false` when absent: AniList has none, since its
-  prefetch walk refetches past `DETAILS_STALE_MS` on its own) and
-  `requestDetails(malId)` behind the handler. `DETAILS_STALE_MS` (7 days) is
-  one window both providers import from `src/main/trackers/details-freshness.ts`;
+  provider's optional member, `false` when absent: whether the entry should be
+  fetched again) and `requestDetails(malId)` behind the handler. AniList's
+  `detailsStale` is true only for an entry lacking the `averageScore` key, one
+  written before #772, and has no age window: its prefetch walk still refetches
+  past `DETAILS_STALE_MS` on its own. That is the one-time backfill: the first
+  `tracker:get-details` on such a list title kicks one walk, which also selects
+  every entry lacking the key and so refetches the whole list in `ceil(n / 50)`
+  requests at `prefetch`. A selected entry lacking the key that a chunk answered
+  with a `Page.media` array leaves out (the title left AniList, or its mapping
+  changed) is stamped `averageScore: null` in the same `store.set`, with its
+  `at` untouched, so it stops kicking walks; a chunk answered `media: null`
+  stamps nothing. `DETAILS_STALE_MS` (7 days) is one window both providers
+  import from `src/main/trackers/details-freshness.ts`;
 - `broadcastDetails(malId, details)`: the `{ trackerId, malId, details }`
   broadcast on `detailsUpdatedChannel`, which a provider's details writer
   calls after its `store.set`. AniList's provider takes it as
@@ -2398,14 +2409,14 @@ main_picture` (#711);
 is capped, and the oldest fetch is evicted first. In T11a's details read
 (#706), `cachedDetails(malId)` normalizes that entry to `TrackerDetails`
 (synopsis, genre names, the airing status in Shikimori's words, the total,
-the aired count when finished, `media_type`); a `tracker:get-details` miss
-kicks `requestPrefetch(malId)`, which fetches only a title on the user's list
-(the API agreement isn't settled for caching beyond it) and joins a fetch for
-that title already in flight; each write is broadcast on
-`tracker:details-updated` (`sync.broadcastDetails`). `fetchedAt` also decides
-staleness (#744): `detailsStale(malId)` is true for an entry with no
-`fetchedAt` or once `Date.now() - fetchedAt >= DETAILS_STALE_MS` (7 days,
-the window AniList's walk uses), and false on a miss, so a
+the aired count when finished, `media_type`, `mean` as `communityScore`);
+a `tracker:get-details` miss kicks `requestPrefetch(malId)`, which fetches
+only a title on the user's list (the API agreement isn't settled for caching
+beyond it) and joins a fetch for that title already in flight; each write is
+broadcast on `tracker:details-updated` (`sync.broadcastDetails`). `fetchedAt`
+also decides staleness (#744): `detailsStale(malId)` is true for an entry
+with no `fetchedAt` or once `Date.now() - fetchedAt >= DETAILS_STALE_MS` (7
+days, the window AniList's walk uses), and false on a miss, so a
 `tracker:get-details` on a stale entry answers it and kicks the same
 `requestPrefetch`. Offline nothing is fetched. A title off the list keeps its
 stale entry, by design: `requestPrefetch` refuses it. `createMalTracker` passes

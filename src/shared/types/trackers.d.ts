@@ -369,6 +369,8 @@ interface TrackerDetails {
   episodes: number | null
   episodesAired: number | null
   kind: string | null
+  // The title's community score on the 0–10 scale (#772); null is unscored.
+  communityScore: number | null
 }
 
 // `tracker:details-updated`: a write into AniList's or MyAnimeList's details

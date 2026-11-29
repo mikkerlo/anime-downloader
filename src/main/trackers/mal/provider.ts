@@ -345,6 +345,7 @@ export function malTrackerDetailsOf(raw: unknown): TrackerDetails {
     status?: string
     num_episodes?: number
     media_type?: string
+    mean?: number
   }
   const total = d.num_episodes ? d.num_episodes : null
   return {
@@ -354,7 +355,8 @@ export function malTrackerDetailsOf(raw: unknown): TrackerDetails {
     episodes: total,
     // As the list's rule: only a finished title's total is its aired count.
     episodesAired: d.status === 'finished_airing' ? total : null,
-    kind: d.media_type ?? null
+    kind: d.media_type ?? null,
+    communityScore: typeof d.mean === 'number' && d.mean > 0 ? d.mean : null
   }
 }
 

@@ -1417,6 +1417,15 @@ the reply, as `projectRate` does: a switch or a mount with a change still queued
 shows that change, and a Save can't write the remote value back over it. The
 AniList "Open ↗" link needs the result's `mediaId` and is hidden without it.
 
+A `values: null` answer (#770), the primary's positive "no row", shows "Not on
+your list" (`notOnList`) with no status selected, and the Save button reads
+"Add to list", disabled until a status is picked. The episode nudge may
+pre-select one; nothing is written until the button is pressed, and that save
+creates the row through the same `tracker:update-rate`. A failed read (a
+rejected or `null` `tracker:get-rate`) is not that answer: the form also has no
+status (`rateStatus` is `null`), but the button stays "Save", disabled the same
+way, so an unread row is never offered an add.
+
 **The mirror chips** (#705, `TrackerMirrorChips.vue`) sit under the panel's
 header with two or more trackers connected (`multiAccount`), one per
 connected tracker that isn't the primary, in tracker order; with one tracker
@@ -1427,10 +1436,12 @@ else the page's; online, its held `get-rate` read has already landed in that
 cache, #752), then its state: queued, stale, "Session expired" or "Needs
 setup" (from `syncStatusFor`, each a link to that tracker's Settings →
 Trackers card), and "mirroring off" when its toggle is off. `unmapped`
-replaces the values with "Not on ‹tracker›" and offers no copy. A non-empty
-`differs` gives the chip a warning accent and a "Copy from primary" button,
-disabled while the copy runs; the chip computes no difference itself, so a
-pending mirror write that already matches shows only the queued icon.
+replaces the values with "Not on ‹tracker›" and offers no copy; a mirror with
+no row reads "Not on your list" (#770). A non-empty `differs` gives the chip a
+warning accent and a "Copy from primary" button ("Add from primary" on a chip
+with no row: the same copy, which creates it), disabled while the copy runs;
+the chip computes no difference itself, so a pending mirror write that already
+matches shows only the queued icon.
 
 **The sidebar, the player and Watch Together** (#699). The sidebar's footer
 chip shows when `anyAccount`, with the primary account's nickname and avatar,

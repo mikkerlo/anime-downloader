@@ -14,6 +14,7 @@ function trackerRateStub(stale: boolean, mediaId?: number) {
     rateStale: computed(() => stale),
     mediaId: ref<number | undefined>(mediaId),
     rateStatus: ref('watching'),
+    notOnList: computed(() => false),
     rateEpisodes: ref(4),
     rateScore: ref(7),
     rateRewatches: ref(0),

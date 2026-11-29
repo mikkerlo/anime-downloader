@@ -11,7 +11,8 @@
 //   `result.values`, which `differs` doesn't read.
 // - `stale`, `queued`, `unmapped` and `differs` are main's, from the held
 //   title's `tracker:get-rate` result. Nothing here evaluates a difference:
-//   "Copy from primary" shows exactly when `differs` is non-empty.
+//   "Copy from primary" shows exactly when `differs` is non-empty; on a chip
+//   with no row it reads "Add from primary" (#770), the same copy.
 // - "Session expired" and "Needs setup" come from that tracker's sync status
 //   and link to its Settings → Trackers card.
 import { computed, onScopeDispose, ref, watch } from 'vue';
@@ -102,7 +103,7 @@ const chips = computed<MirrorChip[]>(() => {
 function valuesText(c: MirrorChip): string {
   if (c.unmapped) return `Not on ${c.label}`;
   const v = c.values;
-  if (!v) return 'Not in list';
+  if (!v) return 'Not on your list';
   const eps = c.total ? `${v.episodes}/${c.total}` : `${v.episodes}`;
   return `${STATUS_LABELS[v.status]} · ${eps} · ★ ${v.score > 0 ? v.score : '–'}`;
 }
@@ -255,7 +256,7 @@ function openSettings(t: TrackerId): void {
           :disabled="copying[c.trackerId] === true"
           @click="copy(c.trackerId)"
         >
-          Copy from primary
+          {{ c.values ? 'Copy from primary' : 'Add from primary' }}
         </button>
       </div>
       <div

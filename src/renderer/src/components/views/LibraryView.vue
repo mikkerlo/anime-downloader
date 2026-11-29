@@ -291,6 +291,7 @@ async function deleteAnime(anime: AnimeSearchResult): Promise<void> {
             :prioritized="prioritySet.has(anime.id)"
             :selectable="selectMode"
             :selected="selectedIds.has(anime.id)"
+            :list-rate="trackersStore.cardRateFor(anime.id)"
             @toggle-star="toggleStar"
             @toggle-priority="togglePriority"
             @toggle-select="toggleSelected"

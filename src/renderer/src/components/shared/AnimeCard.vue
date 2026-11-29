@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import { getAnimeName, getPosterSrc, POSTER_SCHEME } from '../../utils';
 import { useLibraryStore } from '../../stores/library';
+import type { CardListRate } from '../../stores/trackers';
+import { cardStatusLabel, cardStatusTitle, listColor } from '../../lib/list-status';
 
 // `prioritized` is optional so a grid that has not bound it still mounts and
 // renders an inert (un-filled) priority flag rather than throwing.
@@ -19,6 +21,9 @@ const props = withDefaults(
     unavailableTitle?: string;
     // The title is also on an attached library: ask for its poster (#629).
     onDrive?: boolean;
+    // The primary's status for the title (#783): a bottom-left pill. The grid
+    // passes the store's `cardRateFor`; null draws nothing.
+    listRate?: CardListRate | null;
   }>(),
   {
     prioritized: false,
@@ -26,7 +31,8 @@ const props = withDefaults(
     selected: false,
     unavailable: false,
     unavailableTitle: '',
-    onDrive: false
+    onDrive: false,
+    listRate: null
   }
 );
 
@@ -68,6 +74,13 @@ function onPosterError(): void {
   if (posterSrc.value.startsWith(POSTER_SCHEME)) localFailed.value = true;
   else remoteFailed.value = true;
 }
+
+const statusLabel = computed(() =>
+  props.listRate ? cardStatusLabel(props.listRate, props.anime.numberOfEpisodes) : ''
+);
+const statusTitle = computed(() =>
+  props.listRate ? cardStatusTitle(props.listRate, props.anime.numberOfEpisodes) : ''
+);
 </script>
 
 <template>
@@ -115,6 +128,16 @@ function onPosterError(): void {
         loading="lazy"
         @error="onPosterError"
       />
+      <span
+        v-if="listRate && !unavailable"
+        class="list-status"
+        data-testid="card-list-status"
+        :data-status="listRate.status"
+        :title="statusTitle"
+        :aria-label="statusTitle"
+        ><span class="ls-dot" :style="{ background: listColor(listRate.status) }"></span
+        ><span class="ls-text">{{ statusLabel }}</span></span
+      >
       <button class="star-btn" :class="{ active: starred }" @click.stop="emit('toggleStar', anime)">
         <svg
           viewBox="0 0 24 24"

@@ -70,6 +70,17 @@ export const RECONCILE_REFRESH_MIN_MS = 1000
 /** Retries of a background review's summary get after it fails (#774). */
 export const RECONCILE_FINISH_RETRIES = 2
 
+/**
+ * A title's status on the primary's list, for a grid card's pill (#783).
+ * `total` is the tracker's episode count, null for a queued-only title.
+ */
+export interface CardListRate {
+  trackerId: TrackerId
+  status: ShikiUserRateStatus
+  episodes: number
+  total: number | null
+}
+
 /** The Auto-download hint when an account is connected but nothing can be the `airing` source (#706). */
 export const AIRING_UNAVAILABLE_HINT =
   'MyAnimeList has no airing data — connect AniList or Shikimori to auto-download'
@@ -604,6 +615,50 @@ export const useTrackersStore = defineStore('trackers', () => {
     return id ? ratesFor(id) : []
   })
 
+  // The grids' card pills (#783): one pass per rates, queue or primary change.
+  // Cards look up the stored objects, so a re-render passes the same prop.
+  // Two rows on one smotret id: the later `updatedAt` wins (null loses), and
+  // a tie keeps the first row.
+  const cardIndex = computed(() => {
+    const bySmotret = new Map<number, CardListRate>()
+    const byMal = new Map<number, CardListRate>()
+    const id = primary.value
+    if (!id) return { bySmotret, byMal }
+    const smotretAt = new Map<number, number>()
+    for (const e of primaryRates.value) {
+      const rate: CardListRate = {
+        trackerId: id,
+        status: e.values.status,
+        episodes: e.values.episodes,
+        total: e.anime.episodes
+      }
+      byMal.set(e.malId, rate)
+      const smotretId = e.smotretAnime?.id
+      if (smotretId === undefined) continue
+      const at = e.updatedAt ?? -Infinity
+      const held = smotretAt.get(smotretId)
+      if (held !== undefined && at <= held) continue
+      smotretAt.set(smotretId, at)
+      bySmotret.set(smotretId, rate)
+    }
+    for (const [key, v] of Object.entries(queuedAfterByTracker.value[id] ?? {})) {
+      const malId = Number(key)
+      if (byMal.has(malId)) continue
+      byMal.set(malId, { trackerId: id, status: v.status, episodes: v.episodes, total: null })
+    }
+    return { bySmotret, byMal }
+  })
+
+  // The MAL id first, which also reaches a queued-only title; then the smotret id.
+  function cardRateFor(smotretId: number, malId?: number | null): CardListRate | null {
+    const { bySmotret, byMal } = cardIndex.value
+    if (malId != null) {
+      const byId = byMal.get(malId)
+      if (byId) return byId
+    }
+    return bySmotret.get(smotretId) ?? null
+  }
+
   // The titles every review's unfinished targets have yet to queue, null with
   // none (#774). A queued winner is in its tracker's queue length already.
   const reconcileLeft = computed<number | null>(() => {
@@ -1049,6 +1104,7 @@ export const useTrackersStore = defineStore('trackers', () => {
     anyAccount,
     anyActiveSession,
     primaryRates,
+    cardRateFor,
     aggregateSyncState,
     featureSource,
     canAutoDl,

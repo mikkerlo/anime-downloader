@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import SearchView from '../../../src/renderer/src/components/views/SearchView.vue'
 import { useLibraryStore } from '../../../src/renderer/src/stores/library'
 import { offlineApi } from '../../helpers/offline-api'
+import { trackersApi } from '../../helpers/trackers-api'
 
 function anime(id: number, title = `Anime ${id}`): AnimeSearchResult {
   return {
@@ -45,6 +46,8 @@ function stubApi(
 ): Record<string, Fn> {
   const target = {
     ...offlineApi(mode).api,
+    // The trackers store the cards' list-status pill reads (#783).
+    ...trackersApi().api,
     searchAnime: vi.fn().mockResolvedValue({ data: [] }),
     searchLocal: vi.fn().mockResolvedValue({ results: [], corpusSize: 0 }),
     getCachedPosterIds: vi.fn().mockResolvedValue([]),

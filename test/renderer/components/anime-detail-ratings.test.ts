@@ -66,6 +66,7 @@ const trackerDetails = (communityScore: number | null): TrackerDetails => ({
 
 let detailsListeners: ((e: TrackerDetailsUpdatedEvent) => void)[] = []
 let accountsListeners: ((e: TrackerAccountsState) => void)[] = []
+let shikiDetailsListeners: ((e: { malId: number; details: unknown }) => void)[] = []
 
 function installApi(opts: {
   accounts: TrackerAccountsState
@@ -75,6 +76,7 @@ function installApi(opts: {
 }): Record<string, ReturnType<typeof vi.fn>> {
   detailsListeners = []
   accountsListeners = []
+  shikiDetailsListeners = []
   const shikiConnected = opts.accounts.accounts.some(
     (a) => a.trackerId === 'shikimori' && a.user !== null
   )
@@ -88,6 +90,12 @@ function installApi(opts: {
       detailsListeners.push(cb)
       return () => {}
     }),
+    onShikimoriAnimeDetailsUpdated: vi.fn(
+      (cb: (e: { malId: number; details: unknown }) => void) => {
+        shikiDetailsListeners.push(cb)
+        return () => {}
+      }
+    ),
     trackerGetDetails: opts.trackerGetDetails ?? vi.fn().mockResolvedValue(null),
     shikimoriGetUser: vi
       .fn()
@@ -261,6 +269,40 @@ describe('AnimeDetailView — the ratings row (#772)', () => {
     resolve(trackerDetails(8.2))
     await flushPromises()
     expect(facts(wrapper)).toEqual(['Shikimori 8.79', 'MAL 9.07', 'World Art 9.17'])
+    wrapper.unmount()
+  })
+})
+
+// #784: Shikimori's figure for a user without a Shikimori account, and a figure
+// that arrives after the open's read answered null.
+describe('AnimeDetailView — the ratings row without a Shikimori account (#784)', () => {
+  it.each([
+    ['AniList connected', trackerAccounts({ anilist: 'active' }), 'AniList 82%'],
+    ['no account at all', trackerAccounts({}), null]
+  ])('%s: Shikimori’s details are read, and its figure comes first', async (_, accounts, al) => {
+    const { api, wrapper } = await open({
+      accounts,
+      shikiScore: '6.24',
+      trackerGetDetails: vi.fn(byTracker({ anilist: 8.2 }))
+    })
+    expect(api.shikimoriGetAnimeDetails.mock.calls).toEqual([[MAL_ID]])
+    expect(facts(wrapper)).toEqual(
+      ['Shikimori 6.24', al, 'MAL 9.07', 'World Art 9.17'].filter((f) => f !== null)
+    )
+    wrapper.unmount()
+  })
+
+  it('late arrival: a shikimori:anime-details-updated after a null read adds the figure in place', async () => {
+    const { wrapper } = await open({ accounts: trackerAccounts({}), shikiScore: null })
+    expect(facts(wrapper)).toEqual(['MAL 9.07', 'World Art 9.17'])
+    shikiDetailsListeners.forEach((l) =>
+      l({
+        malId: MAL_ID,
+        details: { description: null, genres: [], status: 'ongoing', score: '6.24' }
+      })
+    )
+    await flushPromises()
+    expect(facts(wrapper)).toEqual(['Shikimori 6.24', 'MAL 9.07', 'World Art 9.17'])
     wrapper.unmount()
   })
 })

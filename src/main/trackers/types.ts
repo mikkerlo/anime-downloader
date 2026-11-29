@@ -276,6 +276,7 @@ export interface TrackerProvider<TSession, TNative, TRate = unknown> {
    * The tracker's own details cache entry for `malId`, normalized (#706):
    * what `tracker:get-details` returns. Never the network; null on a miss.
    * Each provider keeps its cache in its own shape and normalizes it here.
+   * AniList's also answers an off-list title's in-memory read (#784).
    */
   cachedDetails?(malId: number): TrackerDetails | null
   /**

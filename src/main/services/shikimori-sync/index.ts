@@ -104,6 +104,18 @@ export interface ShikimoriSyncService {
   syncShikimoriQueue(): Promise<void>
   prefetchShikimoriDetails(): Promise<void>
   refreshShikimoriDetailsForMalId(malId: number): Promise<shikimori.ShikiAnimeDetails | null>
+  /**
+   * The detail page's read of a title the details cache doesn't have (#784):
+   * one public request, signed in or not, de-duplicated while in flight and
+   * broadcast on `animeDetailsUpdatedChannel`. Kept in memory for the session,
+   * never written to the store. Offline it sends nothing. Never rejects.
+   */
+  readDetailsOnOpen(malId: number): Promise<void>
+  /**
+   * That read's answer this session: the details, `null` for a title
+   * Shikimori answered 404, or `undefined` when there is none yet.
+   */
+  sessionDetails(malId: number): shikimori.ShikiAnimeDetails | null | undefined
   setOnDetailsPrefetched(cb: () => void): void
   abortPrefetch(): void
   invalidateCalendarCache(): void
@@ -277,6 +289,47 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
     }
   }
 
+  // The open's reads (#784), in memory only: the store's writers stay the walk,
+  // the recommendations enrichment and the single-show refresh above.
+  const openReads = new Map<number, Promise<void>>()
+  const openDetails = new Map<number, shikimori.ShikiAnimeDetails | null>()
+
+  function readDetailsOnOpen(malId: number): Promise<void> {
+    const inFlight = openReads.get(malId)
+    if (inFlight) return inFlight
+    if (openDetails.has(malId) || deps.isOffline?.()) return Promise.resolve()
+    const read = (async () => {
+      try {
+        const details = await shikimori.getAnimeDetailsPublic(malId)
+        openDetails.set(malId, details)
+        broadcast(deps.animeDetailsUpdatedChannel, { malId, details })
+      } catch (err) {
+        if (err instanceof shikimori.ShikiApiError && err.status === 404) {
+          openDetails.set(malId, null)
+          console.warn('[shikimori] open read: not found', malId)
+        } else if (err instanceof shikimori.ShikiApiError && err.status === 429) {
+          console.warn('[shikimori] open read: rate limited for', malId)
+        } else if (
+          err instanceof shikimori.ShikiApiError &&
+          err.status >= 500 &&
+          err.status < 600
+        ) {
+          console.warn('[shikimori] open read: server error', err.status, 'for', malId)
+        } else if (!isNetworkError(err)) {
+          console.warn('[shikimori] open read failed for', malId, err)
+        }
+      } finally {
+        openReads.delete(malId)
+      }
+    })()
+    openReads.set(malId, read)
+    return read
+  }
+
+  function sessionDetails(malId: number): shikimori.ShikiAnimeDetails | null | undefined {
+    return openDetails.get(malId)
+  }
+
   async function prefetchShikimoriDetails(): Promise<void> {
     if (prefetchInProgress || deps.isOffline?.()) return
     const creds = store.get('shikimoriCredentials') as shikimori.ShikiCredentials | null
@@ -417,6 +470,8 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
     syncShikimoriQueue: sync.syncQueue,
     prefetchShikimoriDetails,
     refreshShikimoriDetailsForMalId,
+    readDetailsOnOpen,
+    sessionDetails,
     setOnDetailsPrefetched,
     abortPrefetch,
     invalidateCalendarCache,

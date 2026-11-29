@@ -9,6 +9,7 @@ const getUserRate = vi.fn()
 const createUserRate = vi.fn()
 const updateUserRate = vi.fn()
 const getAnimeDetails = vi.fn()
+const getAnimeDetailsPublic = vi.fn()
 
 vi.mock('../../src/main/shikimori', async () => {
   const actual = await vi.importActual<typeof import('../../src/main/shikimori')>(
@@ -20,7 +21,8 @@ vi.mock('../../src/main/shikimori', async () => {
     getUserRate: (...args: unknown[]) => getUserRate(...args),
     createUserRate: (...args: unknown[]) => createUserRate(...args),
     updateUserRate: (...args: unknown[]) => updateUserRate(...args),
-    getAnimeDetails: (...args: unknown[]) => getAnimeDetails(...args)
+    getAnimeDetails: (...args: unknown[]) => getAnimeDetails(...args),
+    getAnimeDetailsPublic: (...args: unknown[]) => getAnimeDetailsPublic(...args)
   }
 })
 
@@ -46,7 +48,8 @@ function emptyRate(target_id: number) {
 
 function makeService(
   initial: Record<string, unknown> = {},
-  snapshotsPath?: string
+  snapshotsPath?: string,
+  extra: Partial<Parameters<typeof createShikimoriSyncService>[0]> = {}
 ): {
   store: InMemoryStorage
   broadcast: Broadcast
@@ -68,7 +71,8 @@ function makeService(
     offlineQueueChangedChannel: CHANNELS.offlineQueueChanged,
     rateUpdatedChannel: CHANNELS.rateUpdated,
     animeDetailsUpdatedChannel: CHANNELS.animeDetailsUpdated,
-    snapshotsPath
+    snapshotsPath,
+    ...extra
   })
   return { store, broadcast, svc }
 }
@@ -79,6 +83,7 @@ beforeEach(() => {
   createUserRate.mockReset()
   updateUserRate.mockReset()
   getAnimeDetails.mockReset()
+  getAnimeDetailsPublic.mockReset()
   ensureFreshToken.mockResolvedValue('access-token')
 })
 
@@ -1001,6 +1006,115 @@ describe('ShikimoriSyncService — refreshShikimoriDetailsForMalId', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+// #784: the detail page's read for a title the cache doesn't have. It is held
+// in memory for the session and never written to `config.json`, so a
+// Shikimori-only user's stored data is exactly what it was.
+describe('ShikimoriSyncService — readDetailsOnOpen / sessionDetails (#784)', () => {
+  const PUBLIC = JSON.parse(
+    fs.readFileSync(
+      path.resolve(__dirname, '../fixtures/shikimori/anime-details-62922.json'),
+      'utf8'
+    )
+  ) as Record<string, unknown>
+  const seed = {
+    shikimoriUpdateQueue: [],
+    shikimoriCredentials: { access_token: 'tok', refresh_token: 'r', token_type: 'Bearer' },
+    shikimoriUser: { id: 1, nickname: 'a' },
+    shikimoriUserRates: [],
+    shikimoriAnimeDetails: {}
+  }
+  const net = (): Error => Object.assign(new Error('net'), { code: 'ENOTFOUND' })
+
+  it('reads with no token, broadcasts, memoizes, and never calls store.set', async () => {
+    const { svc, store, broadcast } = makeService()
+    const set = vi.spyOn(store, 'set')
+    getAnimeDetailsPublic.mockResolvedValue(PUBLIC)
+    await svc.readDetailsOnOpen(62922)
+    expect(getAnimeDetailsPublic.mock.calls).toEqual([[62922]])
+    expect(getAnimeDetails).not.toHaveBeenCalled()
+    expect(ensureFreshToken).not.toHaveBeenCalled()
+    expect(broadcast).toHaveBeenCalledWith(CHANNELS.animeDetailsUpdated, {
+      malId: 62922,
+      details: PUBLIC
+    })
+    expect(svc.sessionDetails(62922)).toEqual(PUBLIC)
+    expect(set).not.toHaveBeenCalled()
+    for (const [key, value] of Object.entries(seed)) expect(store.get(key)).toEqual(value)
+  })
+
+  it('signed out (no shikimoriCredentials, no shikimoriUser), the read still runs and broadcasts', async () => {
+    const { svc, broadcast } = makeService({ shikimoriCredentials: null, shikimoriUser: null })
+    getAnimeDetailsPublic.mockResolvedValue(PUBLIC)
+    await svc.readDetailsOnOpen(62922)
+    expect(getAnimeDetailsPublic).toHaveBeenCalledWith(62922)
+    expect(broadcast).toHaveBeenCalledWith(
+      CHANNELS.animeDetailsUpdated,
+      expect.objectContaining({ malId: 62922 })
+    )
+  })
+
+  it('offline, nothing is sent and nothing is memoized', async () => {
+    const { svc, broadcast } = makeService({}, undefined, { isOffline: () => true })
+    getAnimeDetailsPublic.mockResolvedValue(PUBLIC)
+    await svc.readDetailsOnOpen(62922)
+    expect(getAnimeDetailsPublic).not.toHaveBeenCalled()
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(svc.sessionDetails(62922)).toBeUndefined()
+  })
+
+  it('a 404 memoizes null: no second request this session', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { svc, broadcast } = makeService()
+      getAnimeDetailsPublic.mockRejectedValue(new ShikiApiError('Shikimori API error: 404', 404))
+      await svc.readDetailsOnOpen(62922)
+      expect(svc.sessionDetails(62922)).toBeNull()
+      await svc.readDetailsOnOpen(62922)
+      expect(getAnimeDetailsPublic).toHaveBeenCalledTimes(1)
+      expect(broadcast).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a network error, a 429 after the retries or a 5xx memoizes nothing: the next call retries', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { svc } = makeService()
+      getAnimeDetailsPublic
+        .mockRejectedValueOnce(net())
+        .mockRejectedValueOnce(new ShikiApiError('Shikimori API error: 429', 429))
+        .mockRejectedValueOnce(new ShikiApiError('Shikimori API error: 502', 502))
+        .mockResolvedValueOnce(PUBLIC)
+      for (let i = 0; i < 3; i++) {
+        await svc.readDetailsOnOpen(62922)
+        expect(svc.sessionDetails(62922)).toBeUndefined()
+      }
+      await svc.readDetailsOnOpen(62922)
+      expect(getAnimeDetailsPublic).toHaveBeenCalledTimes(4)
+      expect(svc.sessionDetails(62922)).toEqual(PUBLIC)
+      expect(warn.mock.calls).toEqual([
+        ['[shikimori] open read: rate limited for', 62922],
+        ['[shikimori] open read: server error', 502, 'for', 62922]
+      ])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('two concurrent reads of one title make one request', async () => {
+    const { svc } = makeService()
+    let resolve!: (v: unknown) => void
+    getAnimeDetailsPublic.mockReturnValue(new Promise((res) => (resolve = res)))
+    const a = svc.readDetailsOnOpen(62922)
+    const b = svc.readDetailsOnOpen(62922)
+    resolve(PUBLIC)
+    await Promise.all([a, b])
+    expect(getAnimeDetailsPublic).toHaveBeenCalledTimes(1)
+    expect(svc.sessionDetails(62922)).toEqual(PUBLIC)
   })
 })
 

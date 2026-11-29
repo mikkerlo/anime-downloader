@@ -339,8 +339,9 @@ export interface AniListProviderDeps {
    */
   onSessionExpired?: () => void
   /**
-   * After each `anilistAnimeDetails` write, with the entry normalized (#706):
-   * `index.ts` passes the sync instance's `broadcastDetails`.
+   * Each details answer emitted, normalized (#706): every `anilistAnimeDetails`
+   * write, and an off-list title's in-memory read, which is never stored
+   * (#784). `index.ts` passes the sync instance's `broadcastDetails`.
    */
   onDetailsWritten?: (malId: number, details: TrackerDetails) => void
   now?: () => number
@@ -448,7 +449,8 @@ export interface AniListProvider extends TrackerSyncProvider<
   prefetchDetails(): Promise<void>
   /**
    * A `tracker:get-details` miss (#706): joins the running prefetch, else starts
-   * one; nothing for a title not on the list.
+   * one. A title not on the list gets one `background` read instead, signed in
+   * only and kept in memory (#784).
    */
   requestPrefetch(malId: number): Promise<void>
   /** Aborts a running prefetch; its queued requests leave the limiter. */
@@ -487,6 +489,10 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
   let ratesFetched = 0
   let prefetchController: AbortController | null = null
   const offListAiring = new Map<number, { info: AniListAiringInfo | null; at: number }>()
+  // A detail open's read of an off-list title (#784), in memory only (ToU):
+  // `null` when AniList answered without it. The in-flight reads de-duplicate.
+  const offListDetails = new Map<number, Omit<AniListDetails, 'at'> | null>()
+  const offListReads = new Map<number, Promise<void>>()
 
   // -- the codec -------------------------------------------------------------
 
@@ -981,7 +987,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
   }
 
   function cachedDetails(malId: number): TrackerDetails | null {
-    const cached = detailsStore()[String(malId)]
+    const cached = detailsStore()[String(malId)] ?? offListDetails.get(malId)
     return cached ? trackerDetailsOf(cached) : null
   }
 
@@ -989,9 +995,14 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
   // backfill's trigger. No age window: the walk's own rule is AniList's refresh.
   const preScore = (d: AniListDetails): boolean => !Object.hasOwn(d, 'averageScore')
 
+  // A memo-only answer for a title that has since joined the list is stale
+  // too (#784), so the reopen still kicks the walk that stores its entry.
   function detailsStale(malId: number): boolean {
     const cached = detailsStore()[String(malId)]
-    return !!cached && preScore(cached)
+    if (!cached) {
+      return offListDetails.has(malId) && cachedRows().some((r) => malIdOfRow(r) === malId)
+    }
+    return preScore(cached)
   }
 
   // The prefetch in flight, which a `tracker:get-details` miss joins (#706).
@@ -1007,12 +1018,38 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     return run
   }
 
-  // A details miss (#706): nothing for a title off the list, which the
-  // prefetch never fetches (ToU); the running prefetch if there is one, so a
-  // miss never restarts it (Prepare-offline awaits it); else a new one.
+  // A details miss (#706): the running prefetch if there is one, so a miss
+  // never restarts it (Prepare-offline awaits it); else a new one. A title off
+  // the list, which the walk never fetches, gets one read of its own (#784).
   function requestPrefetch(malId: number): Promise<void> {
-    if (!cachedRows().some((r) => malIdOfRow(r) === malId)) return Promise.resolve()
+    if (!cachedRows().some((r) => malIdOfRow(r) === malId)) return readOffList(malId)
     return prefetchRun ?? prefetchDetails()
+  }
+
+  // Signed in only: nothing goes to AniList for a user who hasn't connected
+  // it. At `background`, under the user's reads and writes and T10's paging,
+  // above the walk. Kept in `offListDetails`, never under `DETAILS_KEY`; a
+  // request that threw memoizes nothing, so the next open asks again.
+  function readOffList(malId: number): Promise<void> {
+    if (!storedUser() || offListDetails.has(malId)) return Promise.resolve()
+    const inFlight = offListReads.get(malId)
+    if (inFlight) return inFlight
+    const read = (async () => {
+      try {
+        const { details, answered } = await fetchDetails([malId], 'background')
+        const d = details.get(malId)
+        if (d) {
+          offListDetails.set(malId, d)
+          deps.onDetailsWritten?.(malId, trackerDetailsOf(d))
+        } else if (answered.has(malId)) {
+          offListDetails.set(malId, null)
+        }
+      } finally {
+        offListReads.delete(malId)
+      }
+    })()
+    offListReads.set(malId, read)
+    return read
   }
 
   async function walkDetails(): Promise<void> {

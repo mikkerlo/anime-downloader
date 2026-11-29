@@ -4,6 +4,9 @@
 // host (`src/main/services/offline/index.ts`: any HTTP answer is "up"). On its
 // own port, apart from every tracker stub: stopping a tracker's stub leaves
 // this host answering, so the app stays online.
+//
+// `routes` (#781) answers a pathname with a 200 JSON body instead, e.g.
+// `/smotret/api/series/44015`; a spec can add or delete routes while the app runs.
 
 import { readBody, sendJson, startStubServer, type StubServer } from './server'
 
@@ -12,15 +15,21 @@ export interface SmotretStub extends StubServer {
   readonly base: string
   /** `METHOD path` of every request, in order. */
   readonly calls: string[]
+  /** Pathname → the 200 JSON body served for it; every other path is a 404. */
+  readonly routes: Map<string, unknown>
 }
 
-export async function startSmotretStub(): Promise<SmotretStub> {
+export async function startSmotretStub(
+  opts: { routes?: Record<string, unknown> } = {}
+): Promise<SmotretStub> {
   const calls: string[] = []
+  const routes = new Map(Object.entries(opts.routes ?? {}))
   const server = await startStubServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://stub')
     void readBody(req).then(() => {
       calls.push(`${req.method} ${url.pathname}`)
-      sendJson(res, 404, { message: 'stub' })
+      if (routes.has(url.pathname)) sendJson(res, 200, routes.get(url.pathname))
+      else sendJson(res, 404, { message: 'stub' })
     })
   })
   return {
@@ -33,6 +42,7 @@ export async function startSmotretStub(): Promise<SmotretStub> {
     restart: server.restart,
     close: server.close,
     base: `${server.origin}/smotret/api`,
-    calls
+    calls,
+    routes
   }
 }

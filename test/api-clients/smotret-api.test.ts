@@ -95,6 +95,19 @@ describe('SmotretApi — fixture replay', () => {
       expect(result.data.episodes[0].episodeInt).toBe('1')
       expect(result.data.episodes[1].episodeInt).toBe('2')
     })
+
+    // Announced titles (live /series/44015) answer 200 with no `episodes`
+    // key at all (#781). The fixture is served as is, so the key stays absent.
+    it('a /series/:id with no `episodes` key (announced title) parses with `episodes: []`', async () => {
+      const body = fixture('series-no-episodes.json') as { data: Record<string, unknown> }
+      expect('episodes' in body.data).toBe(false)
+      mockFetchOnce(body)
+      const result = await makeApi().getAnime(44015)
+      expect(result.data.episodes).toEqual([])
+      expect(result.data.id).toBe(44015)
+      expect(result.data.myAnimeListId).toBe(64546)
+      expect(result.data.posterUrl).toBe('https://smotret-anime.com/posters/44015.27372657354.jpg')
+    })
   })
 
   describe('getEpisode', () => {

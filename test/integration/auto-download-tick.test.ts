@@ -7,6 +7,9 @@
  * state (`deps`, `tickRunning`, `lockReleaseAt`).
  */
 import { describe, it, expect, vi } from 'vitest'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
+import { SmotretApi } from '../../src/main/smotret-api'
 import { EVENT_CHANNELS } from '../../src/shared/ipc/channels'
 import {
   makeHarness,
@@ -330,6 +333,40 @@ describe('runAutoDownloadTick — enqueue flow', () => {
     expect(result.details).toContainEqual(
       expect.objectContaining({ animeId: 1, outcome: 'no-translation' })
     )
+  })
+
+  // An announced title's /series/:id has no `episodes` key (#781). The real
+  // `SmotretApi.getAnime` parses the live-shaped fixture, so the tick sees
+  // what production sees: nothing to download yet, not a TypeError.
+  it('a smotret series with no `episodes` key records no-episode, not error', async () => {
+    const ctx = await bootCtx({
+      initialStore: {
+        autoDownloadSubscriptions: sub({ animeId: 44015, malId: 64546, lastEnqueued: 0 }),
+        shikimoriAnimeDetails: detailsCache(64546, { aired: 1, total: 1 })
+      }
+    })
+    const body = JSON.parse(
+      readFileSync(resolve(__dirname, '../fixtures/smotret/series-no-episodes.json'), 'utf8')
+    )
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => body }))
+    )
+    try {
+      const api = new SmotretApi(() => 'tok')
+      ctx.smotret.getAnime.mockImplementation((id: number) => api.getAnime(id))
+
+      const result = await ctx.autoDl.runAutoDownloadTick('manual')
+      expect(ctx.smotret.getAnime).toHaveBeenCalledWith(44015)
+      expect(result.errors).toBe(0)
+      expect(result.skipped).toBe(1)
+      expect(result.details).toEqual([
+        { animeId: 44015, animeName: 'Anime', episodeInt: '1', outcome: 'no-episode' }
+      ])
+      expect(ctx.smotret.getEpisode).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('records error outcome when smotret API throws', async () => {

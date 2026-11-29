@@ -17,6 +17,8 @@ The `/api` base comes from `smotretApiBase()` (`src/main/lib/api-bases.ts`); an 
 
 **Scores (#772).** `/series/{id}` also carries `myAnimeListScore` (smotret's mirror of MyAnimeList's score) and `worldArtScore` (World Art's), both 0–10 with `-1` for unknown. `getAnime` requests no `fields=`, so both arrive in the `AnimeDetail` the app already stores in `animeCache` and reads offline; the detail hero's ratings row shows them (the MAL figure only when MyAnimeList's own details cache has none for the title).
 
+**Announced titles (#781).** For a title smotret lists before its first episode (announced, upcoming, unreleased), `/series/{id}` answers 200 with no `episodes` key at all, not `[]` (live `/series/44015`, `test/fixtures/smotret/series-no-episodes.json`). `getAnime` defaults it with `json.data.episodes ??= []`, so `AnimeDetail.episodes` stays non-optional and every caller (the `get-anime` handler and its cache, Continue watching, the tracker-list poster lookup, the auto-downloader, Prepare for offline) sees an empty list: the auto-downloader records `'no-episode'`, and the detail page shows its "No episodes yet" note.
+
 The embed API returns `stream[]` with direct CDN URLs (used for downloads) and `download[]` with site redirect URLs (not used, causes 403).
 
 `SmotretApi.getEpisodesBatch(ids)` uses the bulk `/translations?episodeId[]=…` endpoint (chunked at 30 ids/request, `limit=5000`) to load an entire episode-list page in one round-trip instead of one `/episodes/{id}` call per episode — this is the cold-load fast path for the anime detail view (#155). Each translation carries a nested `episode` object, so the flat list is grouped back into `EpisodeDetail[]`. Episodes with no translations are absent from the response.

@@ -3,6 +3,7 @@
  * default it must hold in a Shikimori-only profile. The 6.0.21 goldens and the
  * `STORE_DEFAULTS` dump test accept exactly these keys beyond the frozen ones,
  * and only at these values. T0 adds none; T1 (#690) adds its tracker keys.
+ * `recentlyViewed` is the local Recently viewed list (#771), outside the epic.
  */
 export const GOLDEN_NEW_KEYS: Readonly<Record<string, unknown>> = {
   anilistCredentials: null,
@@ -27,5 +28,6 @@ export const GOLDEN_NEW_KEYS: Readonly<Record<string, unknown>> = {
   myanimelistRecommendations: [],
   trackerPrimary: null,
   trackerMirror: {},
-  trackerFeatureSource: {}
+  trackerFeatureSource: {},
+  recentlyViewed: []
 }

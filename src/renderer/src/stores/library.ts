@@ -83,6 +83,10 @@ export const useLibraryStore = defineStore('library', () => {
   // not one per card. A poster cached since then falls back to its remote URL.
   const posterIds = ref<ReadonlySet<number>>(new Set())
   let posterIdsInFlight: Promise<void> | null = null
+  // The title a fresh `openAnime` armed for Recently viewed (#771). The detail
+  // page takes it at its first paint, so back, a view switch (a remount) and a
+  // re-click of the title shown record nothing.
+  const pendingRecordId = ref<number | null>(null)
 
   function loadPosterIds(): Promise<void> {
     posterIdsInFlight ??= Promise.resolve()
@@ -148,12 +152,23 @@ export const useLibraryStore = defineStore('library', () => {
       focusEpisodeIntForAnime.value[id] = focusEpisodeInt
     }
     animeByView.value[view] = id
+    if (current !== id) pendingRecordId.value = id
+  }
+
+  /** True once, for the page whose title `openAnime` armed. */
+  function takePendingRecord(id: number): boolean {
+    if (pendingRecordId.value !== id) return false
+    pendingRecordId.value = null
+    return true
   }
 
   function closeAnime(): void {
     const view = currentView.value
     if (!isStackedView(view)) return
     const stack = animeHistoryByView.value[view]
+    // A title closed before it painted (offline, no cache) was not viewed, and
+    // a later mount of it on another stack is not a fresh open.
+    if (pendingRecordId.value === animeByView.value[view]) pendingRecordId.value = null
     animeByView.value[view] = stack.length > 0 ? stack.pop()! : null
   }
 
@@ -172,6 +187,8 @@ export const useLibraryStore = defineStore('library', () => {
     pendingSettingsTrackerId,
     posterIds,
     loadPosterIds,
+    pendingRecordId,
+    takePendingRecord,
     activeAnimeId,
     activeFocusEpisodeInt,
     navigate,

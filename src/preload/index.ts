@@ -89,6 +89,18 @@ const api = {
   homeGetContinueWatching: () =>
     ipcRenderer.invoke(CHANNELS.HOME_GET_CONTINUE_WATCHING) as Promise<ContinueWatchingEntry[]>,
 
+  // Recently viewed (#771)
+  recentlyViewedList: () =>
+    ipcRenderer.invoke(CHANNELS.RECENTLY_VIEWED_LIST) as Promise<RecentlyViewedEntry[]>,
+  recentlyViewedRecord: (anime: AnimeSearchResult, malId: number | null) =>
+    ipcRenderer.invoke(CHANNELS.RECENTLY_VIEWED_RECORD, anime, malId) as Promise<
+      RecentlyViewedEntry[]
+    >,
+  recentlyViewedRemove: (animeId: number) =>
+    ipcRenderer.invoke(CHANNELS.RECENTLY_VIEWED_REMOVE, animeId) as Promise<RecentlyViewedEntry[]>,
+  recentlyViewedClear: () =>
+    ipcRenderer.invoke(CHANNELS.RECENTLY_VIEWED_CLEAR) as Promise<RecentlyViewedEntry[]>,
+
   // Watch progress
   watchProgressSave: (
     animeId: number,

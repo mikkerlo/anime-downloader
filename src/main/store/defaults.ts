@@ -154,7 +154,9 @@ export const STORE_DEFAULTS = {
   // missing `trackerFeatureSource` entry means automatic.
   trackerPrimary: null as TrackerId | null,
   trackerMirror: {} as Partial<Record<TrackerId, boolean>>,
-  trackerFeatureSource: {} as Record<string, TrackerId>
+  trackerFeatureSource: {} as Record<string, TrackerId>,
+  // The opened title pages, newest first (#771); per profile, not per account.
+  recentlyViewed: [] as RecentlyViewedEntry[]
 }
 
 /**

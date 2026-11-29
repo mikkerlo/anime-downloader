@@ -35,6 +35,7 @@ import * as animeRouter from './anime.ipc'
 import * as libraryRouter from './library.ipc'
 import * as cacheRouter from './cache.ipc'
 import * as homeRouter from './home.ipc'
+import * as recentlyViewedRouter from './recently-viewed.ipc'
 import * as downloadsRouter from './downloads.ipc'
 import * as ffmpegRouter from './ffmpeg.ipc'
 import * as cleanupRouter from './cleanup.ipc'
@@ -266,6 +267,7 @@ function registerAllRouters(deps: AppDeps): void {
   libraryRouter.register(deps)
   cacheRouter.register(deps)
   homeRouter.register(deps)
+  recentlyViewedRouter.register(deps)
   downloadsRouter.register(deps)
   ffmpegRouter.register(deps)
   cleanupRouter.register(deps)

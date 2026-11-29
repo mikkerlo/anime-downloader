@@ -574,7 +574,13 @@ const trackerFanOut = createTrackerFanOut({
 // MyAnimeList as the primary (#702): sent live, queued when the queue would survive the failure.
 mal.registerPrimary(trackerFanOut, maybeBroadcastCleanupPrompt)
 // The reads and writes behind the `tracker:*` channels (#694).
-const trackerRates = createTrackerRates({ store, trackers: trackerFanOut, isOffline })
+// The cooldown's session generation is the lifecycle's, read at call time (#769).
+const trackerRates = createTrackerRates({
+  store,
+  trackers: trackerFanOut,
+  isOffline,
+  generation: (id) => trackerLifecycle.generation(id)
+})
 // The account lifecycle per tracker and the sign-in attempts (#695). Each
 // refers to the other only at call time: a logout cancels the held attempt,
 // and an attempt completes through the lifecycle. Every accounts-state change

@@ -23,7 +23,12 @@ import type { StorageService } from '../../store/types'
 import { storedAnilistScoreFormat } from '../../trackers/anilist/provider'
 import { TRACKER_KEYS } from '../../trackers/keys'
 import { rateDiff } from '../../trackers/rate-diff'
-import { TRACKER_LABELS, type TrackerEntry, type TrackerRateEntry } from '../../trackers/types'
+import {
+  TRACKER_LABELS,
+  type TrackerEntry,
+  type TrackerRateEntry,
+  type TrackerRequestClass
+} from '../../trackers/types'
 import type { ApplyOutcome, PrimaryResults, TrackerFanOut } from './fan-out'
 import type { TrackerDrainStatus, TrackerSyncService } from './sync'
 
@@ -90,12 +95,25 @@ export interface TrackerRefreshHooks {
   afterFetch?(): void
 }
 
+/**
+ * How long after a list read of a tracker's session settles a cache-hit
+ * `getRates` starts no refresh of its own (#769): AniList's budget window.
+ */
+export const BACKGROUND_REFRESH_COOLDOWN_MS = 60_000
+
 export interface TrackerRatesDeps {
   store: StorageService
   trackers: TrackerFanOut
   /** While offline (#567) get-rate answers from the cache and no refresh starts. */
   isOffline?: () => boolean
   log?: Pick<Console, 'warn'>
+  /** The cooldown's clock. Default `Date.now`. */
+  now?: () => number
+  /**
+   * `lifecycle.generation(id)`, read at call time; a new session starts a
+   * fresh cooldown window.
+   */
+  generation?: (id: TrackerId) => number
 }
 
 export interface TrackerRates {
@@ -120,11 +138,18 @@ export interface TrackerRates {
   readRate(trackerId: TrackerId, malId: number): Promise<RateRead | null>
   /**
    * The rate cache's rows, cache-first: a cached list answers at once and
-   * refreshes in the background; otherwise one fetch. With `status`, that
-   * status's listed rows. Null with no instance.
+   * refreshes in the background, at `background`, unless a list read of this
+   * tracker and session from here is in flight or settled less than
+   * `BACKGROUND_REFRESH_COOLDOWN_MS` ago (#769): a skipped refresh is
+   * dropped. Otherwise one fetch. With `status`, that status's listed rows.
+   * Null with no instance.
    */
   getRates(trackerId: TrackerId, status?: RateValues['status']): Promise<unknown[] | null>
-  /** `refreshRates` off the request path: nothing while offline, a warning on a failure. */
+  /**
+   * `refreshRates` off the request path, at `interactive`: nothing while
+   * offline, a warning on a failure. Never gated by the cooldown, but it
+   * counts toward it.
+   */
   refreshInBackground(trackerId: TrackerId): void
   /** The last queued `after` per MAL id in that tracker's live queue. */
   queuedAfter(trackerId: TrackerId): Record<number, RateValues>
@@ -195,10 +220,16 @@ export function createTrackerRates(deps: TrackerRatesDeps): TrackerRates {
   const { store, trackers } = deps
   const log = deps.log ?? console
   const isOffline = (): boolean => deps.isOffline?.() ?? false
+  const now = deps.now ?? Date.now
   const hooks = new Map<TrackerId, TrackerRefreshHooks>()
   // `${tracker}:${user}:${malId}` keys whose presence mismatch already kicked a
   // refresh this session. Never cleared: the key carries the account (#752).
   const presenceKicked = new Set<string>()
+  // The cooldown's state per `${tracker}|${generation}|${user}` (#769): this
+  // module's unfiltered list reads in flight, and when the last one settled.
+  // Keyed by session, so a read settles into the window it started in and an
+  // old session's settle never touches the new one's. One entry per session.
+  const listWindows = new Map<string, { inFlight: number; settledAt: number }>()
 
   function instance(id: TrackerId): Instance | null {
     return trackers.syncServices().find((t) => t.trackerId === id) ?? null
@@ -288,10 +319,39 @@ export function createTrackerRates(deps: TrackerRatesDeps): TrackerRates {
     t.patchCachedRateFromRead(owner, malId, entry)
   }
 
+  // The same two parts as #767's list key (`sync.ts`' `sharedList`).
+  function windowKey(id: TrackerId): string {
+    return `${id}|${deps.generation?.(id) ?? '-'}|${userIdOf(id) ?? '-'}`
+  }
+
+  /** Counts `read` in flight under the session at its start, and stamps it when it settles. */
+  function track<T>(id: TrackerId, read: () => Promise<T>): Promise<T> {
+    const key = windowKey(id)
+    const slot = listWindows.get(key) ?? { inFlight: 0, settledAt: Number.NEGATIVE_INFINITY }
+    listWindows.set(key, slot)
+    slot.inFlight++
+    // Resolved, null or rejected: the cooldown caps the rate, it doesn't claim freshness.
+    return read().finally(() => {
+      slot.inFlight--
+      slot.settledAt = now()
+    })
+  }
+
+  /** No read of this session is in flight, and the last settled at least the cooldown ago. */
+  function due(id: TrackerId): boolean {
+    const w = listWindows.get(windowKey(id))
+    return !w || (w.inFlight === 0 && now() - w.settledAt >= BACKGROUND_REFRESH_COOLDOWN_MS)
+  }
+
   function refreshInBackground(id: TrackerId): void {
+    startRefresh(id)
+  }
+
+  function startRefresh(id: TrackerId, priority?: TrackerRequestClass): void {
     const t = instance(id)
+    // Before `track`: an offline cache hit neither counts in flight nor stamps.
     if (!t || isOffline()) return
-    t.refreshRates({ keepQueued: false })
+    track(id, () => t.refreshRates({ keepQueued: false, ...(priority ? { priority } : {}) }))
       .then((result) => {
         if (!result) return
         const after = hooks.get(id)?.afterBackgroundRefresh
@@ -307,12 +367,15 @@ export function createTrackerRates(deps: TrackerRatesDeps): TrackerRates {
     if (!status) {
       const cached = cachedRows(id)
       if (cached.length > 0) {
-        refreshInBackground(id)
+        // Below the user's writes; the event-driven kicks stay `interactive` (#769).
+        if (due(id)) startRefresh(id, 'background')
         return cached
       }
     }
-    // Null when the account changed while the list was in flight (#588).
-    const result = await t.fetchAndCacheRates({ status })
+    // Null when the account changed while the list was in flight (#588). Only
+    // an unfiltered read writes the cache, so only it counts toward the cooldown.
+    const read = () => t.fetchAndCacheRates({ status })
+    const result = await (status ? read() : track(id, read))
     if (!result) return status ? [] : cachedRows(id)
     if (!status) hooks.get(id)?.afterFetch?.()
     return result.entries as unknown[]

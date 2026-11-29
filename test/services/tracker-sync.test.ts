@@ -33,6 +33,8 @@ import { TRACKER_ERROR_POLICY, TrackerApiError } from '../../src/main/trackers/e
 import { TRACKER_LABELS, type TrackerSyncProvider } from '../../src/main/trackers/types'
 import type { RateValues } from '../../src/main/lib/shikimori-rate'
 import { testRateCodec, type TestRow } from '../helpers/test-rate-codec'
+import { createTrackerFanOut } from '../../src/main/services/trackers/fan-out'
+import { createTrackerRates } from '../../src/main/services/trackers/rates'
 
 const T = Date.UTC(2026, 10, 1)
 const MIN = 60_000
@@ -957,6 +959,39 @@ describe('the list read is single-flight (#767)', () => {
 
       expect(count(r, 'auth')).toBe(2)
       expect(count(r, 'listEntries')).toBe(2)
+    }
+  )
+})
+
+describe('the cache-hit refresh is rate-capped (#769)', () => {
+  it.each(['shikimori', 'anilist', 'mal'] as const)(
+    '%s: five sequential cache-hit get-rates inside the window run one background listEntries',
+    async (id) => {
+      const r = rig(id)
+      r.fake.set(1, vals(3))
+      let now = T
+      const rates = createTrackerRates({
+        store: r.store as never,
+        trackers: createTrackerFanOut({
+          store: r.store as never,
+          trackers: [{ sync: r.svc }],
+          log: { warn: () => {} }
+        }),
+        now: () => now
+      })
+      // Straight through the instance: `rates.ts` never stamps this read.
+      await r.svc.refreshRates({ keepQueued: false })
+      const lists = () => r.calls.filter((c) => c === 'listEntries').length
+      expect(lists()).toBe(1)
+      const refresh = vi.spyOn(r.svc, 'refreshRates')
+      for (let i = 0; i < 5; i++) {
+        now += 5_000
+        await expect(rates.getRates(id)).resolves.toHaveLength(1)
+        await Promise.allSettled(refresh.mock.results.map((x) => x.value))
+      }
+
+      expect(lists()).toBe(2)
+      expect(refresh.mock.calls).toEqual([[{ keepQueued: false, priority: 'background' }]])
     }
   )
 })

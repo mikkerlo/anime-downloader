@@ -4,6 +4,11 @@
 // a test-controlled generation, the real fan-out and `createTrackerRates`,
 // against the stateful fixture account. The generic seam, over all three
 // trackers' fakes, is pinned in `tracker-sync.test.ts`.
+//
+// The cache-hit refresh's cooldown (#769) runs on the same rig, with a test
+// clock and the generation passed to `createTrackerRates` too: a cache hit
+// starts no refresh while one of its session is in flight or settled under
+// 60 s ago, and the one it starts goes out at `background`.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import {
   ALICE,
@@ -93,32 +98,74 @@ const BOB_EMPTY = (call: AniListCall) =>
 
 async function rig(opts: { entries?: WorldEntry[]; generation?: boolean } = {}) {
   world = createAniListWorld({ entries: opts.entries ?? [ENTRY], route: BOB_EMPTY })
+  // `holdLookup()` holds the next list read's smotret lookup, its last step,
+  // outside the limiter: a later read can then settle first.
+  let lookupGate: Promise<void> | null = null
+  let lookupReached: (() => void) | null = null
+  const holdLookup = (): { reached: Promise<void>; release: () => void } => {
+    let release!: () => void
+    lookupGate = new Promise<void>((r) => (release = r))
+    const reached = new Promise<void>((r) => (lookupReached = r))
+    return { reached, release }
+  }
   const t = await createTestAniList({
     provider: {
-      lookupByMalIds: async (ids) =>
-        Object.fromEntries(ids.map((id) => [id, { id: 4200 + id }])) as never
+      lookupByMalIds: async (ids) => {
+        const gate = lookupGate
+        lookupGate = null
+        if (gate) {
+          lookupReached?.()
+          await gate
+        }
+        return Object.fromEntries(ids.map((id) => [id, { id: 4200 + id }])) as never
+      }
     }
   })
   const gen = { value: 1 }
+  const clock = { value: 1_000_000 }
+  const offline = { value: false }
+  const refreshed = { count: 0 }
+  const generation = opts.generation === false ? {} : { generation: () => gen.value }
   const sync = createAniListSyncService(t.provider, {
     store: t.store as never,
-    broadcast: () => {},
+    broadcast: (channel) => {
+      if (channel === 'rr') refreshed.count++
+    },
     syncStatusChannel: 's',
     offlineQueueChangedChannel: 'q',
     rateUpdatedChannel: 'r',
     ratesRefreshedChannel: 'rr',
-    ...(opts.generation === false ? {} : { generation: () => gen.value })
+    ...generation
   }) as unknown as Svc
   const fan = createTrackerFanOut({
     store: t.store as never,
     trackers: [{ sync }],
     log: { warn: () => {} }
   })
-  const rates = createTrackerRates({ store: t.store as never, trackers: fan })
+  const rates = createTrackerRates({
+    store: t.store as never,
+    trackers: fan,
+    isOffline: () => offline.value,
+    now: () => clock.value,
+    log: { warn: () => {} },
+    ...generation
+  })
   const lists = () => world!.server.of('MediaListCollection')
   const valuesOf = (rows: unknown[]) =>
     rows.map((row) => t.provider.rateCache.read(row as never).values)
-  return { t, sync, rates, gen, lists, valuesOf, world: world! }
+  return {
+    t,
+    sync,
+    rates,
+    gen,
+    clock,
+    offline,
+    refreshed,
+    holdLookup,
+    lists,
+    valuesOf,
+    world: world!
+  }
 }
 
 async function signIn(
@@ -301,5 +348,208 @@ describe('the list read is single-flight (#767)', () => {
     expect(r.valuesOf(kept!.entries)).toEqual([v(8, 9)])
     expect(dropped?.waitingMalIds).toEqual([])
     expect(r.valuesOf(dropped!.entries)).toEqual([v(7, 9)])
+  })
+})
+
+describe('the cache-hit refresh is rate-capped (#769)', () => {
+  const BACKGROUND = { keepQueued: false, priority: 'background' }
+
+  // The cache is seeded straight through the instance, which `rates.ts` never
+  // stamps. Each step waits out every refresh it started, so #767's
+  // single-flight can't absorb one into another: what is left is the cooldown.
+  async function capped(opts: { generation?: boolean } = {}) {
+    const r = await rig(opts)
+    await r.sync.refreshRates({ keepQueued: false })
+    r.refreshed.count = 0
+    const refresh = vi.spyOn(r.sync, 'refreshRates')
+    const settled = async (): Promise<void> => {
+      await Promise.allSettled(refresh.mock.results.map((x) => x.value))
+    }
+    /** One cache-hit get-rates after `advanceMs`, its refresh (if any) settled. */
+    const hit = async (advanceMs: number): Promise<void> => {
+      r.clock.value += advanceMs
+      await expect(r.rates.getRates('anilist')).resolves.toHaveLength(1)
+      await settled()
+    }
+    return { ...r, refresh, settled, hit }
+  }
+
+  it('five cache-hit get-rates inside the window start one background refresh', async () => {
+    const r = await capped()
+    for (let i = 0; i < 5; i++) await r.hit(5_000)
+
+    expect(r.refresh.mock.calls).toEqual([[BACKGROUND]])
+    expect(r.lists()).toHaveLength(2)
+    expect(r.refreshed.count).toBe(1)
+  })
+
+  it('a cache hit while the refresh is in flight adds nothing', async () => {
+    const r = await capped()
+    const hold = holdNext('MediaListCollection')
+    void r.rates.getRates('anilist')
+    await hold.reached
+    for (let i = 0; i < 3; i++) await r.rates.getRates('anilist')
+    hold.release()
+    await r.settled()
+
+    expect(r.refresh.mock.calls).toEqual([[BACKGROUND]])
+    expect(r.lists()).toHaveLength(2)
+    expect(r.refreshed.count).toBe(1)
+  })
+
+  it('a write queued behind a pending cache-hit refresh goes out first', async () => {
+    const r = await capped()
+    const read = holdNext('MediaList')
+    const live = r.rates.readRate('anilist', 1)
+    await read.reached
+    // The limiter's one slot is busy: the refresh's chunk 1 queues, then the drain's read.
+    void r.rates.getRates('anilist')
+    r.sync.enqueue({
+      malId: 1,
+      rateId: ENTRY.id,
+      before: v(7, 9),
+      after: v(8, 9),
+      queuedAt: 1,
+      fields: ['episodes']
+    })
+    const drain = r.sync.syncQueue()
+    await vi.waitFor(() => expect(r.t.limiter.pending()).toBe(2))
+    read.release()
+    await Promise.all([live, drain, r.settled()])
+
+    const ops = r.world.server.calls.map((c) => c.operation)
+    const afterRead = ops.slice(ops.indexOf('MediaList') + 1)
+    expect(afterRead).toContain('MediaListCollection')
+    expect(afterRead[0]).toBe('MediaList')
+  })
+
+  it('a cache hit after the window refreshes again, and one just inside it doesn’t', async () => {
+    const r = await capped()
+    for (let i = 0; i < 5; i++) await r.hit(5_000)
+    // The one refresh settled at the first hit's clock.
+    const settledAt = 1_000_000 + 5_000
+
+    r.clock.value = settledAt + 59_999
+    await r.hit(0)
+    expect(r.refresh).toHaveBeenCalledTimes(1)
+    r.clock.value = settledAt + 60_001
+    await r.hit(0)
+    expect(r.refresh.mock.calls).toEqual([[BACKGROUND], [BACKGROUND]])
+  })
+
+  it('the window runs from the settle, not the start', async () => {
+    const r = await capped()
+    const hold = holdNext('MediaListCollection')
+    void r.rates.getRates('anilist')
+    await hold.reached
+    r.clock.value += 30_000
+    hold.release()
+    await r.settled()
+    // 70 s after the refresh started, 40 s after it settled.
+    await r.hit(40_000)
+
+    expect(r.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('a new session isn’t gated: a generation bump refreshes inside the window', async () => {
+    const r = await capped()
+    await r.hit(5_000)
+    await r.hit(5_000)
+    expect(r.refresh).toHaveBeenCalledTimes(1)
+    r.gen.value++
+    await r.hit(5_000)
+
+    expect(r.refresh.mock.calls).toEqual([[BACKGROUND], [BACKGROUND]])
+  })
+
+  it('without generation wired, an account switch isn’t gated: the user id is in the key', async () => {
+    const r = await capped({ generation: false })
+    await r.hit(5_000)
+    await r.hit(5_000)
+    expect(r.refresh).toHaveBeenCalledTimes(1)
+    await signIn(r.t, BOB, 'tok-bob')
+    await r.hit(5_000)
+
+    expect(r.refresh).toHaveBeenCalledTimes(2)
+    expect(r.lists().at(-1)?.variables.userId).toBe(BOB.id)
+  })
+
+  it('an old session’s read settling leaves the new session’s window alone', async () => {
+    const r = await capped()
+    const old = holdNext('MediaListCollection')
+    void r.rates.getRates('anilist')
+    await old.reached
+    r.gen.value++
+    const next = holdNext('MediaListCollection')
+    // The login kick, ungated: it queues behind the held read at the limiter.
+    r.rates.refreshInBackground('anilist')
+    old.release()
+    await next.reached
+    await r.refresh.mock.results[0].value
+
+    // The new session's read is still in flight, so even past a window a cache hit skips.
+    r.clock.value += 60_001
+    await expect(r.rates.getRates('anilist')).resolves.toHaveLength(1)
+    expect(r.refresh).toHaveBeenCalledTimes(2)
+
+    next.release()
+    await r.settled()
+    await r.hit(59_999)
+    expect(r.refresh).toHaveBeenCalledTimes(2)
+    await r.hit(2)
+    expect(r.refresh).toHaveBeenCalledTimes(3)
+  })
+
+  it('an old session’s read settling after the new one’s doesn’t restart the new window', async () => {
+    const r = await capped()
+    const old = r.holdLookup()
+    void r.rates.getRates('anilist')
+    await old.reached
+    r.gen.value++
+    r.rates.refreshInBackground('anilist')
+    await r.refresh.mock.results[1].value
+    const newSettledAt = r.clock.value
+
+    r.clock.value += 50_000
+    old.release()
+    await r.settled()
+    expect(r.refresh).toHaveBeenCalledTimes(2)
+    // 60 s after the new session's read settled, 10 s after the old one's.
+    r.clock.value = newSettledAt + 60_001
+    await r.hit(0)
+
+    expect(r.refresh).toHaveBeenCalledTimes(3)
+  })
+
+  it('offline, a cache hit neither counts as in flight nor stamps: back online, one refreshes', async () => {
+    const r = await capped()
+    r.offline.value = true
+    await r.hit(5_000)
+    expect(r.refresh).not.toHaveBeenCalled()
+    r.offline.value = false
+    await r.hit(1)
+
+    expect(r.refresh.mock.calls).toEqual([[BACKGROUND]])
+  })
+
+  it('the event-driven kicks aren’t gated: refreshInBackground runs at interactive inside the window', async () => {
+    const r = await capped()
+    await r.hit(5_000)
+    const classes: AniListPriority[] = []
+    const schedule = r.t.limiter.schedule.bind(r.t.limiter)
+    vi.spyOn(r.t.limiter, 'schedule').mockImplementation((o, send) => {
+      classes.push(o.priority)
+      return schedule(o, send)
+    })
+    r.clock.value += 5_000
+    r.rates.refreshInBackground('anilist')
+    await r.settled()
+
+    expect(r.refresh.mock.calls).toEqual([[BACKGROUND], [{ keepQueued: false }]])
+    expect(r.lists()).toHaveLength(3)
+    expect(classes).toEqual(['interactive'])
+    // It is still tracked: a cache hit right after it skips.
+    await r.hit(5_000)
+    expect(r.refresh).toHaveBeenCalledTimes(2)
   })
 })

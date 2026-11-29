@@ -1101,3 +1101,54 @@ describe('AnimeDetailView — a title with no episodes yet (#781)', () => {
     wrapper.unmount()
   })
 })
+
+// #781 review: the cold path settled its two loads with `Promise.all`, so a
+// translations failure skipped the downloaded-translation default, and the
+// list's Retry never re-ran it.
+describe('AnimeDetailView — the downloaded-translation default after a failed cold load (#781)', () => {
+  const voiceEpisode = (): EpisodeDetail =>
+    ({
+      id: 10,
+      episodeFull: 'Episode 1',
+      episodeInt: '1',
+      episodeType: 'tv',
+      translations: [
+        { id: 801, type: 'subRu', authorsSummary: 'S', height: 720, isActive: 1 },
+        { id: 802, type: 'voiceRu', authorsSummary: 'A', height: 720, isActive: 1 },
+        { id: 803, type: 'voiceRu', authorsSummary: 'B', height: 720, isActive: 1 }
+      ]
+    }) as unknown as EpisodeDetail
+
+  it('a cold open whose translations reject, then the list Retry, lands on the downloaded voiceRu translation and author', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const api = installApi({
+      extra: {
+        downloadedEpisodesGet: vi.fn().mockResolvedValue({
+          '1': [{ translationType: 'voiceRu', author: 'B', quality: 720, translationId: 803 }]
+        })
+      }
+    })
+    api.getEpisodesBatchCached.mockResolvedValue({ data: [], source: 'cache' })
+    api.getEpisodesBatch
+      .mockReset()
+      .mockRejectedValueOnce(new Error('smotret down'))
+      .mockResolvedValue({ data: [voiceEpisode()] })
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.find('h1').text()).toBe('Tesuto')
+    expect(wrapper.find('[data-testid="episodes-load-error"]').exists()).toBe(true)
+    // The file scan settled: its type is the default already.
+    const [typeSel, authorSel] = wrapper.findAll('.ep-toolbar select')
+    expect((typeSel.element as HTMLSelectElement).value).toBe('voiceRu')
+
+    await wrapper.find('[data-testid="episodes-load-error"] button').trigger('click')
+    await flushPromises()
+    expect(api.getEpisodesBatch).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="episodes-load-error"]').exists()).toBe(false)
+    expect((typeSel.element as HTMLSelectElement).value).toBe('voiceRu')
+    // The downloaded author, not the first one listed.
+    expect((authorSel.element as HTMLSelectElement).value).toBe('B')
+    wrapper.unmount()
+  })
+})

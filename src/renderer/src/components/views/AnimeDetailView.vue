@@ -176,6 +176,7 @@ const {
   currentPage,
   focusApplied,
   loadingEpisodes,
+  episodesLoadError,
   filteredEpisodes,
   episodeRows,
   isPaginated,
@@ -389,13 +390,8 @@ async function loadDetail(): Promise<boolean> {
       recordViewOnce(strippedAnime(), cached.data.myAnimeListId ?? null);
       libraryStore.clearOpenedSnapshot(props.animeId);
       // Single file scan per open (#196) — the background getAnime refresh below
-      // does NOT re-run it. Settled together, so a failed translations fetch
-      // can't skip the scan that marks downloaded episodes (#781).
-      const results = await Promise.allSettled([loadPageEpisodes(), checkFileStatus()]);
-      for (const r of results) {
-        if (r.status === 'rejected') console.error('Failed to load cached anime page:', r.reason);
-      }
-      if (!props.initialPrefs?.translationType) applyDownloadedTranslationDefault();
+      // does NOT re-run it.
+      applyTranslationDefaultOnLoad(await settlePageLoad());
     }
   } catch (err) {
     console.error('Failed to read anime cache:', err);
@@ -422,11 +418,9 @@ async function loadDetail(): Promise<boolean> {
       // No setAnimeCache here: the get-anime handler already persisted the
       // fresh detail on an 'api' response, so a renderer echo would only
       // rewrite the store file a second time.
-      await Promise.all([loadPageEpisodes(), checkFileStatus()]);
+      const episodesLoaded = await settlePageLoad();
       if (disposed || gen !== loadGeneration) return false;
-      if (!props.initialPrefs?.translationType) {
-        applyDownloadedTranslationDefault();
-      }
+      applyTranslationDefaultOnLoad(episodesLoaded);
     } catch (err) {
       console.error('Failed to load anime detail view:', err);
       // Nothing painted: the fallback page (Back, the error, Retry), not a blank one.
@@ -478,6 +472,41 @@ async function refreshAnimeInBackground(gen: number): Promise<void> {
     // Offline / refresh failed — the cache paint stands; leave dataSource='cache'.
   }
 }
+
+// The page's translations and its file scan, settled together on both the
+// cache paint and the cold open (#781): a failed translations fetch skips
+// neither the scan that marks downloaded episodes nor the translation default.
+// True when the translations loaded.
+async function settlePageLoad(): Promise<boolean> {
+  const [episodesResult, filesResult] = await Promise.allSettled([
+    loadPageEpisodes(),
+    checkFileStatus()
+  ]);
+  if (episodesResult.status === 'rejected') {
+    console.error('Failed to load the episode translations:', episodesResult.reason);
+  }
+  if (filesResult.status === 'rejected') {
+    console.error('Failed to scan the episode files:', filesResult.reason);
+  }
+  return episodesResult.status === 'fulfilled';
+}
+
+// The downloaded-translation default needs the translations for its author:
+// after a failed fetch it is applied again once a later one lands (the list's
+// Retry, a page change).
+let translationDefaultPending = false;
+
+function applyTranslationDefaultOnLoad(episodesLoaded: boolean): void {
+  if (props.initialPrefs?.translationType) return;
+  applyDownloadedTranslationDefault();
+  translationDefaultPending = !episodesLoaded;
+}
+
+watch(loadingEpisodes, (busy) => {
+  if (busy || !translationDefaultPending || episodesLoadError.value) return;
+  translationDefaultPending = false;
+  applyDownloadedTranslationDefault();
+});
 
 // Wraps the prefs composable's helper so call sites stay terse.
 function applyDownloadedTranslationDefault(): void {

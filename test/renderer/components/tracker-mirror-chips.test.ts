@@ -54,6 +54,7 @@ function trackerRateStub() {
     rateStale: computed(() => false),
     mediaId: ref<number | undefined>(undefined),
     rateStatus: ref('watching'),
+    notOnList: computed(() => false),
     rateEpisodes: ref(9),
     rateScore: ref(8),
     rateRewatches: ref(0),
@@ -301,8 +302,9 @@ describe('TrackerMirrorChips: refetches', () => {
     trackers.emitRatesRefreshed({ trackerId: 'anilist', entries: [] })
     await flushPromises()
 
-    expect(chip(w, 'anilist').find('.mc-values').text()).toBe('Not in list')
-    expect(chip(w, 'anilist').find('[data-testid="mc-copy"]').exists()).toBe(true)
+    // #770: the panel's wording, and the copy creates the row.
+    expect(chip(w, 'anilist').find('.mc-values').text()).toBe('Not on your list')
+    expect(chip(w, 'anilist').find('[data-testid="mc-copy"]').text()).toBe('Add from primary')
   })
 
   it('a queued-only change clears the icon: the queue event alone refetches, with no rate update', async () => {

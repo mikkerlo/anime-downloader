@@ -10,7 +10,8 @@
           "format": "TV",
           "episodes": null,
           "status": "RELEASING",
-          "nextAiringEpisode": { "episode": 1101 }
+          "nextAiringEpisode": { "episode": 1101 },
+          "averageScore": 88
         },
         {
           "id": 101,
@@ -20,7 +21,8 @@
           "format": "TV",
           "episodes": 26,
           "status": "FINISHED",
-          "nextAiringEpisode": null
+          "nextAiringEpisode": null,
+          "averageScore": 82
         }
       ]
     }

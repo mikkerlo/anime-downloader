@@ -88,6 +88,7 @@ export const DETAILS_LOOKUP = `query Details($ids: [Int]) {
       episodes
       status
       nextAiringEpisode { episode }
+      averageScore
     }
   }
 }`

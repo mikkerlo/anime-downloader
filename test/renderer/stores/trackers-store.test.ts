@@ -879,7 +879,8 @@ describe('useTrackersStore — feature sources and details (#706)', () => {
     status: 'ongoing',
     episodes: 12,
     episodesAired: 6,
-    kind: 'tv'
+    kind: 'tv',
+    communityScore: null
   })
 
   it('a tracker:details-updated event upserts detailsFor(trackerId, malId) without touching other trackers', async () => {

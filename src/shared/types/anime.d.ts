@@ -71,6 +71,10 @@ interface AnimeDetail extends AnimeSearchResult {
   episodes: EpisodeSummary[]
   genres: { id: number; title: string }[]
   myAnimeListId?: number
+  /** smotret-anime's mirror of MAL's score, 0–10; -1 is unknown (#772). */
+  myAnimeListScore?: number
+  /** World Art's score as smotret-anime carries it, 0–10; -1 is unknown (#772). */
+  worldArtScore?: number
 }
 
 interface EpisodeSummary {

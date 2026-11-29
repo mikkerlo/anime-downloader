@@ -30,7 +30,9 @@ const NORMALIZED: TrackerDetails = {
   status: 'released',
   episodes: 64,
   episodesAired: 64,
-  kind: 'tv'
+  kind: 'tv',
+  // The fixture's `mean` (#772).
+  communityScore: 9.1
 }
 
 const rig = () => malTrackerRig({ seed: { myanimelistUserRates: [ON_LIST] } })

@@ -24,7 +24,8 @@ const DETAILS: TrackerDetails = {
   status: 'ongoing',
   episodes: 12,
   episodesAired: 6,
-  kind: 'tv'
+  kind: 'tv',
+  communityScore: null
 }
 
 function rig(

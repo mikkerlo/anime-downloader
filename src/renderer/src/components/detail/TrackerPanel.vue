@@ -22,6 +22,7 @@ const {
   rateStale,
   mediaId,
   rateStatus,
+  notOnList,
   rateEpisodes,
   rateScore,
   rateRewatches,
@@ -83,6 +84,10 @@ const SHIKI_STATUSES: { value: ShikiUserRateStatus; label: string }[] = [
       <TrackerMirrorChips v-if="multiAccount" :anime="props.anime" />
       <div v-if="loading" class="shiki-loading">Loading…</div>
       <template v-else>
+        <!-- Only on the primary's "no row" answer, never on a failed read (#770). -->
+        <div v-if="notOnList" class="sk-not-listed" data-testid="tracker-not-on-list">
+          Not on your list
+        </div>
         <div class="sk-field">
           <span class="select-label">Status</span>
           <div class="status-seg">
@@ -157,9 +162,16 @@ const SHIKI_STATUSES: { value: ShikiUserRateStatus; label: string }[] = [
             <span class="ptext">{{ rateEpisodes || 0 }} / {{ props.anime.numberOfEpisodes }}</span>
           </div>
         </div>
-        <button class="sk-save-btn" :disabled="saving" @click="save">
-          {{ saving ? 'Saving…' : 'Save' }}
+        <button class="sk-save-btn" :disabled="saving || rateStatus === null" @click="save">
+          {{ saving ? 'Saving…' : notOnList ? 'Add to list' : 'Save' }}
         </button>
+        <div
+          v-if="notOnList && rateStatus === null"
+          class="sk-add-hint"
+          data-testid="tracker-add-hint"
+        >
+          Pick a status to add this title
+        </div>
       </template>
       <!-- Expiry replaces both the raw error string and the "working offline"
            chip: the edit is queued either way, but only one of them is
@@ -293,6 +305,12 @@ const SHIKI_STATUSES: { value: ShikiUserRateStatus; label: string }[] = [
 
 .shiki-loading {
   font-size: 0.85rem;
+  color: var(--text-3);
+}
+
+.sk-not-listed {
+  margin: -4px 0 12px;
+  font-size: 0.8rem;
   color: var(--text-3);
 }
 
@@ -462,6 +480,13 @@ const SHIKI_STATUSES: { value: ShikiUserRateStatus; label: string }[] = [
 .sk-save-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.sk-add-hint {
+  margin-top: 6px;
+  font-size: 0.74rem;
+  color: var(--text-3);
+  text-align: center;
 }
 
 .shiki-error {

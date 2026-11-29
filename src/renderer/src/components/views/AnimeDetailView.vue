@@ -347,9 +347,12 @@ async function loadDetail(): Promise<boolean> {
       renderedFromCache = true;
       recordViewOnce(strippedAnime(), cached.data.myAnimeListId ?? null);
       // Single file scan per open (#196) — the background getAnime refresh below
-      // does NOT re-run it.
-      await loadPageEpisodes();
-      await checkFileStatus();
+      // does NOT re-run it. Settled together, so a failed translations fetch
+      // can't skip the scan that marks downloaded episodes (#781).
+      const results = await Promise.allSettled([loadPageEpisodes(), checkFileStatus()]);
+      for (const r of results) {
+        if (r.status === 'rejected') console.error('Failed to load cached anime page:', r.reason);
+      }
       if (!props.initialPrefs?.translationType) applyDownloadedTranslationDefault();
     }
   } catch (err) {

@@ -1,7 +1,7 @@
 // Episode list / paging / projection for AnimeDetailView. Phase 5 slice 5b.1 (#118).
 //
 // Owns: episodes Map, currentPage, realQuality (probed), episodeOverrides,
-// focusApplied, loadingEpisodes.
+// focusApplied, loadingEpisodes, episodesLoadError.
 //
 // Consumes (as Refs) the per-anime state owned by the component or other
 // composables: anime, animeId (getter), translationType, selectedAuthor,
@@ -65,6 +65,7 @@ export function useEpisodeList(deps: {
   episodeOverrides: Ref<Map<number, number>>
   focusApplied: Ref<boolean>
   loadingEpisodes: Ref<boolean>
+  episodesLoadError: Ref<string | null>
   filteredEpisodes: ComputedRef<EpisodeSummary[]>
   pagedEpisodes: ComputedRef<EpisodeSummary[]>
   episodeRows: ComputedRef<EpisodeRow[]>
@@ -89,6 +90,8 @@ export function useEpisodeList(deps: {
   const episodeOverrides = ref<Map<number, number>>(new Map())
   const focusApplied = ref(false)
   const loadingEpisodes = ref(false)
+  // The message of the last failed network fetch for this page; null otherwise.
+  const episodesLoadError = ref<string | null>(null)
   // Episode ids whose network fetch is in flight. Lets an overlapping
   // `loadPageEpisodes` (cache-open + the post-getAnime background refresh) skip
   // ids already being fetched, so a partial cache can't trigger a duplicate
@@ -336,6 +339,7 @@ export function useEpisodeList(deps: {
   async function loadPageEpisodes(): Promise<void> {
     if (!deps.anime.value || pagedEpisodes.value.length === 0) return
     loadingEpisodes.value = true
+    episodesLoadError.value = null
 
     const toLoad = pagedEpisodes.value.filter(
       (ep) => !episodes.value.has(ep.id) && !inFlightEpisodeIds.has(ep.id)
@@ -374,16 +378,30 @@ export function useEpisodeList(deps: {
       return
     }
 
-    await networkFetchEpisodes(toLoad, ids)
-    applyAuthorDefault()
-    loadingEpisodes.value = false
+    // A failed fetch with nothing cached must not leave "Loading episodes..."
+    // up for good (#781): the list shows an inline error with Retry instead.
+    const animeId = deps.getAnimeId()
+    try {
+      await networkFetchEpisodes(toLoad, ids)
+      applyAuthorDefault()
+    } catch (err) {
+      if (deps.getAnimeId() === animeId) {
+        episodesLoadError.value = err instanceof Error ? err.message : String(err)
+      }
+      throw err
+    } finally {
+      loadingEpisodes.value = false
+    }
     void probeSelectedQualities()
   }
 
+  // A failed page fetch neither skips the file scan nor rejects to the click (#781).
   async function goToPage(page: number): Promise<void> {
     currentPage.value = page
-    await loadPageEpisodes()
-    await deps.checkFileStatus()
+    const results = await Promise.allSettled([loadPageEpisodes(), deps.checkFileStatus()])
+    for (const r of results) {
+      if (r.status === 'rejected') console.warn('[anime-detail] page load failed:', r.reason)
+    }
   }
 
   async function probeSelectedQualities(): Promise<void> {
@@ -508,6 +526,7 @@ export function useEpisodeList(deps: {
     episodeOverrides,
     focusApplied,
     loadingEpisodes,
+    episodesLoadError,
     filteredEpisodes,
     pagedEpisodes,
     episodeRows,

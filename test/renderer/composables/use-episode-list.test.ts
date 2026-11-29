@@ -319,6 +319,67 @@ describe('useEpisodeList — loadPageEpisodes', () => {
     expect(count(3)).toBeLessThanOrEqual(1)
     expect(count(4)).toBeLessThanOrEqual(1)
   })
+
+  // #781: with nothing cached, a rejected network fetch used to skip
+  // `loadingEpisodes = false`, leaving "Loading episodes..." on screen for good.
+  it('a rejected getEpisodesBatch with nothing cached resets loadingEpisodes and sets episodesLoadError', async () => {
+    const getEpisodesBatch = vi.fn().mockRejectedValueOnce(new Error('smotret down'))
+    setApi({
+      getEpisodesBatch,
+      getEpisodesBatchCached: vi.fn().mockResolvedValue({ data: [], source: 'cache' }),
+      probeEmbedQuality: vi.fn().mockResolvedValue(null),
+      getSetting: vi.fn().mockResolvedValue(false)
+    })
+    const anime = ref<AnimeDetail | null>(mkAnime({ episodes: [mkEpisode(1, '1')] }))
+    const list = useEpisodeList(makeDeps({ anime }))
+
+    await expect(list.loadPageEpisodes()).rejects.toThrow('smotret down')
+    expect(list.loadingEpisodes.value).toBe(false)
+    expect(list.episodesLoadError.value).toBe('smotret down')
+
+    // The next attempt clears the error and loads.
+    getEpisodesBatch.mockResolvedValueOnce({
+      data: [
+        {
+          id: 1,
+          episodeFull: 'Episode 1',
+          episodeInt: '1',
+          episodeType: 'tv',
+          translations: [mkTr(101, 'subRu', 'A')]
+        }
+      ]
+    })
+    const retry = list.loadPageEpisodes()
+    expect(list.episodesLoadError.value).toBeNull()
+    expect(list.loadingEpisodes.value).toBe(true)
+    await retry
+    expect(list.loadingEpisodes.value).toBe(false)
+    expect(list.episodesLoadError.value).toBeNull()
+    expect(list.episodes.value.get(1)?.translations).toHaveLength(1)
+  })
+
+  // #781 review: goToPage awaited loadPageEpisodes and then checkFileStatus,
+  // so a failed page fetch skipped the file scan and rejected to the click.
+  it('goToPage still runs checkFileStatus when the page fetch fails, and does not reject', async () => {
+    setApi({
+      getEpisodesBatch: vi.fn().mockRejectedValue(new Error('smotret down')),
+      getEpisodesBatchCached: vi.fn().mockResolvedValue({ data: [], source: 'cache' }),
+      probeEmbedQuality: vi.fn().mockResolvedValue(null),
+      getSetting: vi.fn().mockResolvedValue(false)
+    })
+    const eps: EpisodeSummary[] = []
+    for (let i = 1; i <= 31; i++) eps.push(mkEpisode(i, String(i)))
+    const checkFileStatus = vi.fn().mockResolvedValue(undefined)
+    const anime = ref<AnimeDetail | null>(mkAnime({ episodes: eps }))
+    const list = useEpisodeList(makeDeps({ anime, checkFileStatus }))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(list.goToPage(1)).resolves.toBeUndefined()
+    expect(list.currentPage.value).toBe(1)
+    expect(checkFileStatus).toHaveBeenCalledTimes(1)
+    expect(list.episodesLoadError.value).toBe('smotret down')
+    expect(list.loadingEpisodes.value).toBe(false)
+  })
 })
 
 describe('useEpisodeList — episodeRows selection priority', () => {

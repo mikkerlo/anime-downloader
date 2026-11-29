@@ -753,3 +753,66 @@ describe('AnimeDetailView — the chronology source (#710)', () => {
     }
   })
 })
+
+// #781: the page renders what loaded; a failed source fails on its own, inline.
+describe('AnimeDetailView — a failed source renders the rest (#781)', () => {
+  it('translations fail with nothing cached: no stuck spinner, an inline error with Retry, and the file scan still runs', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const api = installApi({
+      getAnimeCache: vi.fn().mockResolvedValue({ data: detail(), cachedAt: Date.now() }),
+      // The background refresh never lands, so only the cache path's fetch runs.
+      getAnime: vi.fn(() => new Promise(() => {}))
+    })
+    api.getEpisodesBatchCached.mockResolvedValue({ data: [], source: 'cache' })
+    api.getEpisodesBatch.mockRejectedValueOnce(new Error('smotret down'))
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.find('.body').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('Loading episodes...')
+    const err = wrapper.find('[data-testid="episodes-load-error"]')
+    expect(err.exists()).toBe(true)
+    expect(err.text()).toContain("Couldn't load translations.")
+    // The rows stay, so files already on disk still play.
+    expect(wrapper.findAll('.ep-row')).toHaveLength(1)
+    // The file scan is not skipped by the failed fetch (#196: exactly one).
+    expect(api.fileCheckEpisodes).toHaveBeenCalledTimes(1)
+    expect(api.getEpisodesBatch).toHaveBeenCalledTimes(1)
+
+    await err.find('button').trigger('click')
+    await flushPromises()
+    expect(api.getEpisodesBatch).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="episodes-load-error"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Loading episodes...')
+    wrapper.unmount()
+  })
+
+  it('a failed EpisodeList Retry shows the error again and raises no unhandled rejection', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      const api = installApi({
+        getAnimeCache: vi.fn().mockResolvedValue({ data: detail(), cachedAt: Date.now() }),
+        getAnime: vi.fn(() => new Promise(() => {}))
+      })
+      api.getEpisodesBatchCached.mockResolvedValue({ data: [], source: 'cache' })
+      api.getEpisodesBatch.mockRejectedValue(new Error('smotret down'))
+      const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+      await flushPromises()
+
+      await wrapper.find('[data-testid="episodes-load-error"] button').trigger('click')
+      await flushPromises()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(api.getEpisodesBatch).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[data-testid="episodes-load-error"]').exists()).toBe(true)
+      expect(unhandled).not.toHaveBeenCalled()
+      expect(warn).toHaveBeenCalled()
+      wrapper.unmount()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+})

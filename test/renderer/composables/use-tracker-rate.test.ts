@@ -170,7 +170,9 @@ describe('useTrackerRate — initial state', () => {
     const { s } = await makeRate()
     expect(s.shikiUser.value).toBeNull()
     expect(s.rate.value).toBeNull()
-    expect(s.rateStatus.value).toBe('planned')
+    // #770: no status until a read answers; nothing known is not "not on the list".
+    expect(s.rateStatus.value).toBeNull()
+    expect(s.notOnList.value).toBe(false)
     expect(s.rateEpisodes.value).toBe(0)
     expect(s.rateScore.value).toBe(0)
     expect(s.rateRewatches.value).toBe(0)
@@ -215,6 +217,23 @@ describe('useTrackerRate — auto-status from rateEpisodes', () => {
     s.rateEpisodes.value = 1
     await nextTick()
     expect(s.rateStatus.value).toBe('watching')
+  })
+
+  // #770: off the list the nudge pre-selects a segment, and writes nothing.
+  it('pre-selects watching from no status on the first episode', async () => {
+    const { s } = await makeRate({ anime: mkAnime() })
+    expect(s.rateStatus.value).toBeNull()
+    s.rateEpisodes.value = 1
+    await nextTick()
+    expect(s.rateStatus.value).toBe('watching')
+    expect(api.trackerUpdateRate).not.toHaveBeenCalled()
+  })
+
+  it('pre-selects completed from no status at numberOfEpisodes', async () => {
+    const { s } = await makeRate({ anime: mkAnime({ numberOfEpisodes: 12 }) })
+    s.rateEpisodes.value = 12
+    await nextTick()
+    expect(s.rateStatus.value).toBe('completed')
   })
 
   it('flips completed → rewatching when episodes change again', async () => {
@@ -419,7 +438,8 @@ describe('useTrackerRate — loadTrackerData', () => {
     const consoleErr = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { s } = await makeRate({ anime: mkAnime({ malId: 99 }) })
     await s.loadTrackerData(loadRelated())
-    expect(s.rateStatus.value).toBe('planned')
+    expect(s.rateStatus.value).toBeNull()
+    expect(s.notOnList.value).toBe(true)
     expect(s.rateEpisodes.value).toBe(0)
     expect(s.rateScore.value).toBe(0)
     expect(s.rateRewatches.value).toBe(0)
@@ -427,6 +447,57 @@ describe('useTrackerRate — loadTrackerData', () => {
     expect(s.rateStale.value).toBe(true)
     expect(s.resumeProgress.value.status).toBeNull()
     expect(s.loading.value).toBe(false)
+  })
+
+  // #770 review: a failed read is not a "no row" answer. `rate` stays null, so
+  // the panel offers no "Add to list" over a row it couldn't read.
+  it('a rejected read leaves no status and is not "not on the list"', async () => {
+    installApi({
+      overrides: { trackerGetRate: vi.fn().mockRejectedValue(new Error('offline, no cache')) }
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { s } = await makeRate({ anime: mkAnime({ malId: 99 }) })
+    await s.loadTrackerData(loadRelated())
+    expect(api.trackerGetRate).toHaveBeenCalledWith('shikimori', 99)
+    expect(s.rate.value).toBeNull()
+    expect(s.rateStatus.value).toBeNull()
+    expect(s.notOnList.value).toBe(false)
+    expect(s.loading.value).toBe(false)
+  })
+
+  it('a null read leaves no status and is not "not on the list"', async () => {
+    installApi({ overrides: { trackerGetRate: vi.fn(async () => null) } })
+    const { s } = await makeRate({ anime: mkAnime({ malId: 99 }) })
+    await s.loadTrackerData(loadRelated())
+    expect(s.rate.value).toBeNull()
+    expect(s.rateStatus.value).toBeNull()
+    expect(s.notOnList.value).toBe(false)
+  })
+
+  // #770 review: an add queued offline reopens from a cached no-row answer;
+  // the queued `after` overlays it, so the title shows as on the list.
+  it('values: null with a queued after for the title is on the list, with the queued values', async () => {
+    installApi({
+      overrides: { trackerGetRate: vi.fn(async () => ({ values: null, stale: true })) }
+    })
+    setActivePinia(createPinia())
+    const trackers = useTrackersStore()
+    await flush()
+    emit.queueChanged({
+      trackerId: 'shikimori',
+      length: 1,
+      queuedAfter: { 99: values(0, 'planned', 6) }
+    })
+    const s = useTrackerRate({
+      anime: ref<AnimeDetail | null>(mkAnime({ malId: 99 })),
+      shikimoriStore: useShikimoriStore(),
+      trackersStore: trackers
+    })
+    await s.loadTrackerData(loadRelated())
+    expect(s.notOnList.value).toBe(false)
+    expect(s.rateStatus.value).toBe('planned')
+    expect(s.rateScore.value).toBe(6)
+    expect(s.rateStale.value).toBe(true)
   })
 
   it('loading is true straight after creation with accountsLoaded already true, and clears with no rate call when there is no primary', async () => {
@@ -469,6 +540,7 @@ describe('useTrackerRate — primary switch (#704 §9)', () => {
     expect(trackers.primary).toBe('anilist')
     expect(api.trackerGetRate).toHaveBeenLastCalledWith('anilist', 99)
     expect(s.rateEpisodes.value).toBe(5)
+    expect(s.notOnList.value).toBe(false)
     expect(api.trackerGetSyncStatus).toHaveBeenCalledWith('anilist')
     expect(api.trackerGetOfflineQueueLength).toHaveBeenCalledWith('anilist')
 
@@ -554,6 +626,36 @@ describe('useTrackerRate — primary switch (#704 §9)', () => {
     expect(s.rateEpisodes.value).toBe(6)
     expect(s.rateStatus.value).toBe('on_hold')
     expect(s.resumeProgress.value.status).toBe('on_hold')
+  })
+
+  // #770: the reset drops the old primary's status; the new primary's no-row
+  // answer leaves none, and "not on the list" follows the new primary.
+  it('a switch to a primary without the title resets to no status, not on the list', async () => {
+    const anilist = deferred<TrackerRateResult>()
+    installApi({
+      accounts: accountsState(['shikimori', 'anilist'], 'shikimori'),
+      overrides: {
+        trackerGetRate: vi.fn((id: TrackerId) =>
+          id === 'shikimori'
+            ? Promise.resolve({ values: values(3, 'on_hold'), stale: false })
+            : anilist.promise
+        )
+      }
+    })
+    const { s } = await makeRate({ anime: mkAnime({ malId: 99 }) })
+    await s.loadTrackerData(loadRelated())
+    expect(s.rateStatus.value).toBe('on_hold')
+    expect(s.notOnList.value).toBe(false)
+
+    emit.accountsChanged(accountsState(['shikimori', 'anilist'], 'anilist'))
+    await flush()
+    expect(s.rateStatus.value).toBeNull()
+    expect(s.notOnList.value).toBe(false)
+
+    anilist.resolve({ values: null, stale: false })
+    await flush()
+    expect(s.rateStatus.value).toBeNull()
+    expect(s.notOnList.value).toBe(true)
   })
 
   it('a late response from the old primary never overwrites the new primary form', async () => {
@@ -653,11 +755,36 @@ describe('useTrackerRate — save', () => {
     expect(s.saveError.value).toBe('')
   })
 
+  // #770: Save off the list with no status picked never adds it as anything.
+  it('with no status writes nothing, even with a score set', async () => {
+    const { s } = await makeRate({ anime: mkAnime({ malId: 99 }) })
+    await s.loadTrackerData(loadRelated())
+    expect(s.notOnList.value).toBe(true)
+    s.rateScore.value = 7
+    await s.save()
+    expect(api.trackerUpdateRate).not.toHaveBeenCalled()
+    expect(s.saving.value).toBe(false)
+    expect(s.saveError.value).toBe('')
+    expect(s.notOnList.value).toBe(true)
+  })
+
+  it('a first save off the list adds the title, which is then on the list', async () => {
+    const { s } = await makeRate({ anime: mkAnime({ malId: 99 }) })
+    await s.loadTrackerData(loadRelated())
+    s.rateStatus.value = 'planned'
+    s.rateScore.value = 7
+    await s.save()
+    expect(api.trackerUpdateRate).toHaveBeenCalledTimes(1)
+    expect(api.trackerUpdateRate).toHaveBeenCalledWith(99, values(0, 'planned', 7, 0))
+    expect(s.notOnList.value).toBe(false)
+  })
+
   it('captures error message on IPC failure', async () => {
     installApi({
       overrides: { trackerUpdateRate: vi.fn().mockRejectedValue(new Error('network')) }
     })
     const { s } = await makeRate({ anime: mkAnime() })
+    s.rateStatus.value = 'watching'
     await s.save()
     expect(s.saveError.value).toMatch(/network/i)
     expect(s.saving.value).toBe(false)

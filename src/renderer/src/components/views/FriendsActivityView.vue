@@ -48,7 +48,10 @@ const tabs: { id: Tab; label: string }[] = [
 
 const loadingFriends = ref(false);
 const loadingActivity = ref(false);
+// A failed load (#781), shown in place of each tab's empty state. The feed has
+// its own, so a failed feed never lands on the friends grid.
 const error = ref('');
+const activityError = ref('');
 
 const activities = ref<TrackerFriendActivityEntry[]>([]);
 const activitySources = ref<TrackerFriendsActivityResult['sources']>({});
@@ -160,6 +163,7 @@ async function loadActivity(force = false): Promise<void> {
   }
   if (!hasSource.value) return;
   loadingActivity.value = true;
+  activityError.value = '';
   try {
     const res = await window.api.trackerGetFriendsActivity();
     activities.value = res.data;
@@ -170,7 +174,7 @@ async function loadActivity(force = false): Promise<void> {
     // A snapshot isn't a fresh load: the next visit to the tab fetches again.
     activityLoadedAt = res.stale ? 0 : Date.now();
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to load friends activity';
+    activityError.value = err instanceof Error ? err.message : 'Failed to load friends activity';
   } finally {
     loadingActivity.value = false;
   }
@@ -322,6 +326,25 @@ onMounted(() => {
           >
             Loading friends…
           </div>
+          <div
+            v-else-if="error && friends.length === 0"
+            class="empty-state load-error"
+            data-testid="friends-load-error"
+          >
+            <div class="es-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"
+                />
+              </svg>
+            </div>
+            <p>Couldn't load your friends. {{ error }}</p>
+            <button class="hdr-btn outline" :disabled="loadingFriends" @click="loadFriends">
+              Retry
+            </button>
+          </div>
           <div v-else-if="displayedFriends.length === 0" class="status-text">
             {{
               tab === 'online' ? 'No friends online right now.' : `No ${sourceNames} friends yet.`
@@ -399,6 +422,25 @@ onMounted(() => {
             v-else-if="isOffline && activityLoaded && activityFetchedAt === null"
             reason="Friends activity needs an internet connection"
           />
+          <div
+            v-else-if="activityError && activities.length === 0"
+            class="empty-state load-error"
+            data-testid="activity-load-error"
+          >
+            <div class="es-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"
+                />
+              </svg>
+            </div>
+            <p>Couldn't load friends activity. {{ activityError }}</p>
+            <button class="hdr-btn outline" :disabled="loadingActivity" @click="loadActivity(true)">
+              Retry
+            </button>
+          </div>
           <div v-else-if="activities.length === 0" class="status-text">
             No recent activity from your {{ sourceNames }} friends.
           </div>

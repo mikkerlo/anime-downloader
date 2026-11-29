@@ -18,7 +18,9 @@ src/renderer/src/
                                 while Shikimori is selected)
       FriendsActivityView.vue  (the merged Friends page, #712: every connected friends source's cards
                                 and activity from `useTrackersStore`/`tracker:get-friends-activity`;
-                                Shikimori alone reads as 6.x, see Trackers › Friends)
+                                Shikimori alone reads as 6.x, see Trackers › Friends; a failed
+                                friends or feed read shows its error with Retry in place of
+                                that tab's empty state, #781)
       CalendarView.vue
       RecommendationsView.vue
       WatchTogetherView.vue    (join a Syncplay room pre-player, #213)

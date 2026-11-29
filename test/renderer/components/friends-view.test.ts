@@ -628,3 +628,62 @@ describe('FriendsView — Activity offline (#568)', () => {
     expect(wrapper.find('[data-testid="activity-stamp"]').text()).toBe('Last updated 20 min ago')
   })
 })
+
+// #781: a failed load said "No … friends yet." with the error never rendered.
+describe('FriendsView — a failed load (#781)', () => {
+  const me = { id: 1, nickname: 'me', avatar: '' }
+
+  it('a rejected friends read shows the error with Retry, not "No … friends yet."; Retry loads them', async () => {
+    const { real } = stubApi({ user: me, friends: FRIENDS })
+    const loaded = real.trackerGetFriends.getMockImplementation()!
+    real.trackerGetFriends.mockReset()
+    real.trackerGetFriends.mockRejectedValueOnce(new Error('Shikimori is down'))
+    real.trackerGetFriends.mockImplementation(loaded)
+    const wrapper = mount(FriendsView)
+    await flushPromises()
+
+    const err = wrapper.find('[data-testid="friends-load-error"]')
+    expect(err.exists()).toBe(true)
+    expect(err.text()).toContain('Shikimori is down')
+    expect(wrapper.text()).not.toContain('friends yet.')
+    expect(wrapper.findAll('.friend-card')).toHaveLength(0)
+
+    await err.find('button').trigger('click')
+    await flushPromises()
+    expect(real.trackerGetFriends).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="friends-load-error"]').exists()).toBe(false)
+    expect(wrapper.findAll('.friend-card')).toHaveLength(3)
+  })
+
+  it('a rejected activity read shows the error with Retry on the Activity tab, not "No recent activity"', async () => {
+    const { real } = stubApi({ user: me, friends: FRIENDS, activity: ACTIVITY })
+    const loaded = real.trackerGetFriendsActivity.getMockImplementation()!
+    real.trackerGetFriendsActivity.mockReset()
+    real.trackerGetFriendsActivity.mockRejectedValueOnce(new Error('feed down'))
+    real.trackerGetFriendsActivity.mockImplementation(loaded)
+    const wrapper = mount(FriendsView)
+    await openTab(wrapper, 'Activity')
+
+    const err = wrapper.find('[data-testid="activity-load-error"]')
+    expect(err.exists()).toBe(true)
+    expect(err.text()).toContain('feed down')
+    expect(wrapper.text()).not.toContain('No recent activity')
+
+    await err.find('button').trigger('click')
+    await flushPromises()
+    expect(real.trackerGetFriendsActivity).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="activity-load-error"]').exists()).toBe(false)
+    expect(wrapper.findAll('.feed-row')).toHaveLength(1)
+  })
+
+  it('a failed activity read does not put its error on the friends grid', async () => {
+    const { real } = stubApi({ user: me, friends: [] })
+    real.trackerGetFriendsActivity.mockRejectedValue(new Error('feed down'))
+    const wrapper = mount(FriendsView)
+    await openTab(wrapper, 'Activity')
+    expect(wrapper.find('[data-testid="activity-load-error"]').exists()).toBe(true)
+    await openTab(wrapper, 'All')
+    expect(wrapper.find('[data-testid="friends-load-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No Shikimori friends yet.')
+  })
+})

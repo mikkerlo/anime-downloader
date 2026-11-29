@@ -1204,7 +1204,17 @@ describe('useTrackersStore — the reconcile refresh (#773)', () => {
   }
   const sent = (n: number): TrackerReconcileState =>
     review({
-      targets: [{ trackerId: 'anilist', sent: n, failed: 0, total: 10, etaMs: null, error: null }]
+      targets: [
+        {
+          trackerId: 'anilist',
+          sent: n,
+          failed: 0,
+          total: 10,
+          etaMs: null,
+          error: null,
+          settled: false
+        }
+      ]
     })
   const applied = (done: number): TrackerReconcileProgressEvent => ({
     trackerId: 'anilist',
@@ -1397,5 +1407,285 @@ describe('useTrackersStore — the reconcile refresh (#773)', () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(reconcileGet).toHaveBeenCalledTimes(1)
     expect(store.reconcileStates.anilist).toEqual(sent(1))
+  })
+})
+
+describe('useTrackersStore — a review finishing in the background (#774)', () => {
+  const target = (over: Partial<TrackerReconcileTarget> = {}): TrackerReconcileTarget => ({
+    trackerId: 'anilist',
+    sent: 0,
+    failed: 0,
+    total: 10,
+    etaMs: null,
+    error: null,
+    settled: false,
+    ...over
+  })
+  const review = (over: Partial<TrackerReconcileState> = {}): TrackerReconcileState => ({
+    trackerId: 'anilist',
+    primary: 'shikimori',
+    phase: 'ready',
+    readError: null,
+    canRemove: true,
+    rows: [],
+    targets: [target()],
+    ...over
+  })
+  const applied = (
+    done: number,
+    over: Partial<TrackerReconcileProgressEvent> = {}
+  ): TrackerReconcileProgressEvent => ({
+    trackerId: 'anilist',
+    phase: 'apply',
+    done,
+    total: 10,
+    etaMs: null,
+    target: 'anilist',
+    failed: 0,
+    queued: 0,
+    ...over
+  })
+  const row = (malId: number, over: Partial<TrackerReconcileRow> = {}): TrackerReconcileRow => ({
+    key: `mal:${malId}`,
+    malId,
+    category: 'differs',
+    title: `T${malId}`,
+    poster: null,
+    primary: values(5),
+    other: values(3),
+    fields: ['episodes'],
+    ...over
+  })
+
+  let reconcileStart: ReturnType<typeof vi.fn>
+  let reconcileGet: ReturnType<typeof vi.fn>
+  let reconcileApply: ReturnType<typeof vi.fn>
+  let reconcileCancel: ReturnType<typeof vi.fn>
+
+  /** Shikimori primary and AniList connected, the AniList review open on `start`'s answer. */
+  async function opened(
+    opts: { start?: TrackerReconcileState; get?: TrackerReconcileState | null } = {}
+  ): Promise<ReturnType<typeof useTrackersStore>> {
+    installApi({
+      accounts: accountsState([account('shikimori', 1), account('anilist', 2)], 'shikimori')
+    })
+    const store = await makeStore()
+    reconcileStart = vi.fn(async () => opts.start ?? review({ targets: [] }))
+    reconcileGet = vi.fn(async () =>
+      opts.get === undefined ? review({ targets: [target({ sent: 10, settled: true })] }) : opts.get
+    )
+    reconcileApply = vi.fn(async () => review())
+    reconcileCancel = vi.fn(async () => undefined)
+    Object.assign((window as unknown as { api: Record<string, unknown> }).api, {
+      trackerReconcileStart: reconcileStart,
+      trackerReconcileGet: reconcileGet,
+      trackerReconcileApply: reconcileApply,
+      trackerReconcileCancel: reconcileCancel
+    })
+    await store.openReconcileSheet('anilist')
+    return store
+  }
+
+  /** Apply, then close the sheet with the target still sending. */
+  async function inBackground(
+    opts: Parameters<typeof opened>[0] = {}
+  ): Promise<ReturnType<typeof useTrackersStore>> {
+    const store = await opened(opts)
+    await store.applyReconcile('anilist', [])
+    store.closeReconcile()
+    return store
+  }
+
+  it('a closed sheet’s target follows every apply event, with no get until the final one, then exactly one', async () => {
+    const store = await inBackground()
+    expect(store.reconcileBackground).toEqual(['anilist'])
+    for (let i = 1; i <= 4; i++) {
+      emit.reconcileProgress(applied(i, { queued: 10 - i, etaMs: 1000 * i }))
+      await flush()
+      expect(store.reconcileTargets.anilist?.anilist).toEqual({
+        sent: i,
+        failed: 0,
+        queued: 10 - i,
+        total: 10,
+        etaMs: 1000 * i,
+        final: false
+      })
+    }
+    expect(reconcileGet).not.toHaveBeenCalled()
+    emit.reconcileProgress(applied(10, { final: true }))
+    await flush()
+    emit.reconcileProgress(applied(10, { final: true }))
+    await flush()
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    expect(store.reconcileBackground).toEqual([])
+    expect(store.reconcileFinished.anilist).toEqual({ sent: 10, notSent: 0, chooseAgain: 0 })
+  })
+
+  it('done + failed === total with no final latches nothing', async () => {
+    const store = await inBackground()
+    emit.reconcileProgress(applied(9, { failed: 1 }))
+    await flush()
+    expect(reconcileGet).not.toHaveBeenCalled()
+    expect(store.reconcileFinished).toEqual({})
+    expect(store.reconcileBackground).toEqual(['anilist'])
+  })
+
+  it('a dropped winner counts once, under not sent', async () => {
+    const store = await inBackground({
+      get: review({
+        rows: [row(1, { returned: true, error: 'AniList API error: 404' })],
+        targets: [target({ sent: 9, failed: 1, settled: true })]
+      })
+    })
+    emit.reconcileProgress(applied(9, { failed: 1, final: true }))
+    await flush()
+    expect(store.reconcileFinished.anilist).toEqual({ sent: 9, notSent: 1, chooseAgain: 0 })
+  })
+
+  it('after a rejected run the summary still adds up: 20 sent · 5 not sent of 25', async () => {
+    const store = await inBackground({
+      get: review({ targets: [target({ sent: 20, failed: 2, total: 25, settled: true })] })
+    })
+    emit.reconcileProgress(applied(20, { failed: 2, total: 25, final: true }))
+    await flush()
+    const s = store.reconcileFinished.anilist!
+    expect(s).toEqual({ sent: 20, notSent: 5, chooseAgain: 0 })
+    expect(s.sent + s.notSent).toBe(25)
+  })
+
+  it('a final event that lands before the apply reply stays final, and Close leaves nothing in the background', async () => {
+    const store = await opened({ start: review({ targets: [target({ settled: true })] }) })
+    const reply = deferred<TrackerReconcileState>()
+    reconcileApply.mockImplementation(() => reply.promise)
+    const applying = store.applyReconcile('anilist', [])
+    emit.reconcileProgress(applied(0, { final: true }))
+    await flush()
+    reply.resolve(review({ targets: [target({ settled: false })] }))
+    await applying
+    expect(store.reconcileTargets.anilist?.anilist?.final).toBe(true)
+    store.closeReconcile()
+    expect(store.reconcileBackground).toEqual([])
+    expect(store.aggregateSyncState.label).toBe('Synced')
+  })
+
+  it('a reopened finished review: settled targets stay final, so Close again leaves no row, no chip lift and no new summary', async () => {
+    const store = await inBackground()
+    emit.reconcileProgress(applied(10, { final: true }))
+    await flush()
+    expect(store.reconcileFinished.anilist).toBeDefined()
+    reconcileStart.mockResolvedValue(review({ targets: [target({ sent: 10, settled: true })] }))
+    await store.openReconcileSheet('anilist')
+    expect(store.reconcileFinished).toEqual({})
+    store.closeReconcile()
+    await flush()
+    expect(store.reconcileBackground).toEqual([])
+    expect(store.aggregateSyncState.state).toBe('synced')
+    expect(store.aggregateSyncState.label).toBe('Synced')
+    expect(store.reconcileFinished).toEqual({})
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+  })
+
+  it('a row main returned with no error counts under "to choose again"; a pending-lookup error counts nowhere', async () => {
+    const store = await inBackground({
+      get: review({
+        rows: [
+          row(1, { returned: true }),
+          row(2, { category: 'pending-lookup', error: 'fetch failed' })
+        ],
+        targets: [target({ sent: 9, total: 9, settled: true })]
+      })
+    })
+    emit.reconcileProgress(applied(9, { total: 9, final: true }))
+    await flush()
+    expect(store.reconcileFinished.anilist).toEqual({ sent: 9, notSent: 0, chooseAgain: 1 })
+  })
+
+  it('a drop the re-read finds landed: no get until final, which reads 0 not sent', async () => {
+    const store = await inBackground({
+      get: review({ targets: [target({ sent: 10, failed: 0, settled: true })] })
+    })
+    emit.reconcileProgress(applied(9, { failed: 1 }))
+    await flush()
+    emit.reconcileProgress(applied(10, { failed: 0 }))
+    await flush()
+    expect(reconcileGet).not.toHaveBeenCalled()
+    emit.reconcileProgress(applied(10, { final: true }))
+    await flush()
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    expect(store.reconcileFinished.anilist).toEqual({ sent: 10, notSent: 0, chooseAgain: 0 })
+  })
+
+  it('a review that finishes with its sheet open is not in the background and leaves no summary', async () => {
+    const store = await opened()
+    await store.applyReconcile('anilist', [])
+    emit.reconcileProgress(applied(5))
+    await flush()
+    expect(store.reconcileBackground).toEqual([])
+    emit.reconcileProgress(applied(10, { final: true }))
+    await flush()
+    store.closeReconcile()
+    await flush()
+    expect(store.reconcileBackground).toEqual([])
+    expect(store.reconcileFinished).toEqual({})
+  })
+
+  it('a primary change mid-background clears the row, and no summary follows', async () => {
+    const store = await inBackground()
+    emit.reconcileProgress(applied(3))
+    await flush()
+    expect(store.reconcileBackground).toEqual(['anilist'])
+    emit.accountsChanged(accountsState([account('shikimori', 1), account('anilist', 2)], 'anilist'))
+    await flush()
+    expect(store.reconcileBackground).toEqual([])
+    expect(store.aggregateSyncState.label).not.toMatch(/^Syncing/)
+    expect(store.reconcileFinished).toEqual({})
+  })
+
+  it('a switch to another account on the primary clears the row too', async () => {
+    const store = await inBackground()
+    emit.accountsChanged(
+      accountsState([account('shikimori', 9), account('anilist', 2)], 'shikimori')
+    )
+    await flush()
+    expect(store.reconcileBackground).toEqual([])
+  })
+
+  it('a null completion get (the review is gone in main) clears it, with no summary', async () => {
+    const store = await inBackground({ get: null })
+    emit.reconcileProgress(applied(10, { final: true }))
+    await flush()
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    expect(store.reconcileFinished).toEqual({})
+    expect(store.reconcileBackground).toEqual([])
+    expect(store.reconcileStates.anilist).toBeUndefined()
+  })
+
+  it('End review clears the background row, and an apply event that lands after it brings nothing back', async () => {
+    const store = await inBackground()
+    await store.cancelReconcile('anilist')
+    emit.reconcileProgress(applied(4))
+    await flush()
+    expect(store.reconcileTargets).toEqual({})
+    expect(store.reconcileBackground).toEqual([])
+  })
+
+  describe('the chip', () => {
+    it('counts the live queues plus what each unfinished target has yet to queue: Syncing… 300 left', async () => {
+      const store = await inBackground()
+      emit.queueChanged({ trackerId: 'anilist', length: 25, queuedAfter: {} })
+      emit.reconcileProgress(applied(100, { total: 400, queued: 25 }))
+      await flush()
+      expect(store.aggregateSyncState.state).toBe('syncing')
+      expect(store.aggregateSyncState.label).toBe('Syncing… 300 left')
+    })
+
+    it('an empty queue between pages still reads Syncing… N left, never Synced', async () => {
+      const store = await inBackground()
+      emit.reconcileProgress(applied(4))
+      await flush()
+      expect(store.aggregateSyncState.trackers.every((t) => t.state === 'synced')).toBe(true)
+      expect(store.aggregateSyncState.state).toBe('syncing')
+      expect(store.aggregateSyncState.label).toBe('Syncing… 6 left')
+    })
   })
 })

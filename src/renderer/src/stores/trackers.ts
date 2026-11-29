@@ -95,19 +95,59 @@ function summaryOf(status: TrackerSyncStatus, queueLength: number): TrackerSyncS
   return 'synced'
 }
 
-export function labelOf(state: TrackerSyncSummaryState, queueLength: number): string {
+/**
+ * `reviewLeft` is set only while a reconcile review has a target that isn't
+ * `final` (#774): the titles still to send, the live queues included.
+ */
+export function labelOf(
+  state: TrackerSyncSummaryState,
+  queueLength: number,
+  reviewLeft?: number
+): string {
   switch (state) {
     case 'session-expired':
       return 'Session expired'
     case 'needs-setup':
       return 'Needs setup'
     case 'syncing':
-      return 'Syncing…'
+      return reviewLeft === undefined ? 'Syncing…' : `Syncing… ${reviewLeft} left`
     case 'pending':
       return `${queueLength} pending`
     case 'synced':
       return 'Synced'
   }
+}
+
+/** One target of a review as its `apply` events and the review's replies leave it (#774). */
+export interface ReconcileTargetProgress {
+  sent: number
+  failed: number
+  /** Winners in the live queue, not settled yet. */
+  queued: number
+  total: number
+  etaMs: number | null
+  /** Main's last event of a run, or a reply's `settled`: nothing changes until a new Apply. */
+  final: boolean
+}
+
+/** A background review's end (#774). `notSent` counts the titles a rejected run left out too. */
+export interface ReconcileSummary {
+  sent: number
+  notSent: number
+  chooseAgain: number
+}
+
+/** "N of M sent · K not sent · about X min left": the sheet's line and the sidebar's (#774). */
+export function reconcileSentText(t: {
+  sent: number
+  failed?: number
+  total: number
+  etaMs: number | null
+}): string {
+  const failed = t.failed ?? 0
+  const base = `${t.sent} of ${t.total} sent${failed > 0 ? ` · ${failed} not sent` : ''}`
+  if (t.etaMs === null || t.sent + failed >= t.total) return base
+  return `${base} · about ${Math.max(1, Math.round(t.etaMs / 60_000))} min left`
 }
 
 export const useTrackersStore = defineStore('trackers', () => {
@@ -222,6 +262,121 @@ export const useTrackersStore = defineStore('trackers', () => {
   const reconcileReadProgress = ref<PerTracker<TrackerReconcileProgressEvent>>({})
   const reconcilePicks = ref<PerTracker<Record<string, TrackerReconcilePick>>>({})
 
+  // Each review's targets as their `apply` events leave them, the sheet open
+  // or not (#774): the background row, the chip and the summary read these,
+  // never a get. A `start` or `apply` reply seeds a target from its `settled`;
+  // events win after that, and a reply never takes a `final` back.
+  const reconcileTargets = ref<PerTracker<PerTracker<ReconcileTargetProgress>>>({})
+  // A background review that finished, until it's dismissed or reopened.
+  const reconcileFinished = ref<PerTracker<ReconcileSummary>>({})
+  // Bumped by whatever ends a review's background state: a completion get
+  // answered after it is dropped.
+  const reconcileFinishGen = new Map<TrackerId, number>()
+  const reconcileFinishing = new Set<TrackerId>()
+
+  const reconcileUnfinished = (id: TrackerId): boolean =>
+    Object.values(reconcileTargets.value[id] ?? {}).some((t) => !t.final)
+
+  /** The reviews whose sheet is closed while one of their targets isn't `final`. */
+  const reconcileBackground = computed<TrackerId[]>(() =>
+    (Object.keys(reconcileTargets.value) as TrackerId[]).filter(
+      (id) => reconcileOpenFor.value !== id && reconcileUnfinished(id)
+    )
+  )
+  const anyReconcileFinished = computed(() => Object.keys(reconcileFinished.value).length > 0)
+
+  function seedReconcileTargets(id: TrackerId, state: TrackerReconcileState): void {
+    const prev = reconcileTargets.value[id] ?? {}
+    const next = { ...prev }
+    for (const t of state.targets) {
+      const had = prev[t.trackerId]
+      // A `final` event that overtook this reply is newer than it.
+      if (had?.final && !t.settled) continue
+      next[t.trackerId] = {
+        sent: t.sent,
+        failed: t.failed,
+        queued: t.settled ? 0 : (had?.queued ?? 0),
+        total: t.total,
+        etaMs: t.etaMs,
+        final: t.settled
+      }
+    }
+    reconcileTargets.value = { ...reconcileTargets.value, [id]: next }
+  }
+
+  function clearReconcileBackground(id: TrackerId): void {
+    reconcileTargets.value = without(reconcileTargets.value, id)
+    reconcileFinished.value = without(reconcileFinished.value, id)
+    reconcileFinishGen.set(id, (reconcileFinishGen.get(id) ?? 0) + 1)
+    reconcileFinishing.delete(id)
+  }
+
+  function onReconcileApplied(e: TrackerReconcileProgressEvent): void {
+    const id = e.trackerId
+    // A review the store has let go of (ended, or gone in main) gets no target back.
+    if (!e.target || !reconcileStates.value[id]) return
+    reconcileTargets.value = {
+      ...reconcileTargets.value,
+      [id]: {
+        ...reconcileTargets.value[id],
+        [e.target]: {
+          sent: e.done,
+          failed: e.failed ?? 0,
+          queued: e.queued ?? 0,
+          total: e.total,
+          etaMs: e.etaMs,
+          final: e.final === true
+        }
+      }
+    }
+    if (e.final) finishReconcileInBackground(id)
+  }
+
+  function summaryOfReview(state: TrackerReconcileState): ReconcileSummary {
+    let sent = 0
+    let notSent = 0
+    for (const t of state.targets) {
+      sent += t.sent
+      // A rejected run's titles left the held list unsent and unfailed.
+      notSent += t.failed + Math.max(0, t.total - t.sent - t.failed)
+    }
+    // A dropped winner's row has an error too: it is counted in `failed` already.
+    const chooseAgain = state.rows.filter((r) => r.returned && r.error === undefined).length
+    return { sent, notSent, chooseAgain }
+  }
+
+  // The one get a closed sheet makes (#773's rule, #774): once every target
+  // of a background review is `final`, never on its counts.
+  function finishReconcileInBackground(id: TrackerId): void {
+    const targets = Object.values(reconcileTargets.value[id] ?? {})
+    if (reconcileOpenFor.value === id || targets.length === 0) return
+    if (targets.some((t) => !t.final)) return
+    if (reconcileFinished.value[id] || reconcileFinishing.has(id)) return
+    const gen = reconcileFinishGen.get(id) ?? 0
+    const current = (): boolean => (reconcileFinishGen.get(id) ?? 0) === gen
+    reconcileFinishing.add(id)
+    window.api
+      .trackerReconcileGet(id)
+      .then((state) => {
+        if (!current()) return
+        if (!state) {
+          reconcileStates.value = without(reconcileStates.value, id)
+          clearReconcileBackground(id)
+          return
+        }
+        setReconcileState(id, state)
+        reconcileFinished.value = { ...reconcileFinished.value, [id]: summaryOfReview(state) }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (current()) reconcileFinishing.delete(id)
+      })
+  }
+
+  function dismissReconcileFinished(id: TrackerId): void {
+    reconcileFinished.value = without(reconcileFinished.value, id)
+  }
+
   function setReconcileState(id: TrackerId, state: TrackerReconcileState): void {
     reconcileStates.value = { ...reconcileStates.value, [id]: state }
     // A row main put back to undecided is decided again on its fresh values.
@@ -243,11 +398,15 @@ export const useTrackersStore = defineStore('trackers', () => {
   async function openReconcileSheet(id: TrackerId): Promise<void> {
     // `start` answers with the current state: an older get's answer is dropped.
     resetReconcileRefresh(id)
+    // An open sheet is in the foreground: `start` seeds its targets afresh.
+    clearReconcileBackground(id)
     reconcileOpenFor.value = id
     reconcileErrors.value = without(reconcileErrors.value, id)
     reconcileStarting.set(id, (reconcileStarting.get(id) ?? 0) + 1)
     try {
-      setReconcileState(id, await window.api.trackerReconcileStart(id))
+      const state = await window.api.trackerReconcileStart(id)
+      setReconcileState(id, state)
+      seedReconcileTargets(id, state)
     } catch (err) {
       reconcileErrors.value = {
         ...reconcileErrors.value,
@@ -291,12 +450,16 @@ export const useTrackersStore = defineStore('trackers', () => {
     )
     reconcilePicks.value = { ...reconcilePicks.value, [id]: picks }
     setReconcileState(id, state)
+    seedReconcileTargets(id, state)
   }
 
   /** Ends the review: main drops it (queued winners stay queued) and the picks go. */
   async function cancelReconcile(id: TrackerId): Promise<void> {
     resetReconcileRefresh(id)
+    clearReconcileBackground(id)
     await window.api.trackerReconcileCancel(id)
+    // An event sent before the cancel can land after it was asked for.
+    clearReconcileBackground(id)
     reconcileStates.value = without(reconcileStates.value, id)
     reconcilePicks.value = without(reconcilePicks.value, id)
     reconcileReadProgress.value = without(reconcileReadProgress.value, id)
@@ -424,6 +587,19 @@ export const useTrackersStore = defineStore('trackers', () => {
     return id ? ratesFor(id) : []
   })
 
+  // The titles every review's unfinished targets have yet to queue, null with
+  // none (#774). A queued winner is in its tracker's queue length already.
+  const reconcileLeft = computed<number | null>(() => {
+    let left: number | null = null
+    for (const targets of Object.values(reconcileTargets.value)) {
+      for (const t of Object.values(targets ?? {})) {
+        if (t.final) continue
+        left = (left ?? 0) + Math.max(0, t.total - t.sent - t.failed - t.queued)
+      }
+    }
+    return left
+  })
+
   const aggregateSyncState = computed<AggregateSyncState>(() => {
     const trackers = connected.value.map((id): TrackerSyncBreakdownRow => {
       const status = syncByTracker.value[id] ?? EMPTY_SYNC_STATUS
@@ -437,11 +613,16 @@ export const useTrackersStore = defineStore('trackers', () => {
       }
     })
     const queueLength = trackers.reduce((n, r) => n + r.queueLength, 0)
-    const state = trackers.reduce<TrackerSyncSummaryState>(
+    let state = trackers.reduce<TrackerSyncSummaryState>(
       (worst, r) => (SEVERITY.indexOf(r.state) < SEVERITY.indexOf(worst) ? r.state : worst),
       'synced'
     )
-    return { state, label: labelOf(state, queueLength), queueLength, trackers }
+    const left = reconcileLeft.value
+    if (left === null) return { state, label: labelOf(state, queueLength), queueLength, trackers }
+    // A review still sending reads as syncing, even between pages when its
+    // queue is empty; an expired session or "Needs setup" still wins.
+    if (state === 'synced' || state === 'pending') state = 'syncing'
+    return { state, label: labelOf(state, queueLength, queueLength + left), queueLength, trackers }
   })
 
   // ---- Per-tracker loads -----------------------------------------------------
@@ -585,6 +766,7 @@ export const useTrackersStore = defineStore('trackers', () => {
     friendsSources.value = without(friendsSources.value, id)
     if (recommendationsFeed.value?.trackerId === id) recommendationsFeed.value = null
     // Main ends a review whose account went away; so does the sheet.
+    clearReconcileBackground(id)
     reconcileStates.value = without(reconcileStates.value, id)
     reconcilePicks.value = without(reconcilePicks.value, id)
     if (reconcileOpenFor.value === id) reconcileOpenFor.value = null
@@ -684,7 +866,19 @@ export const useTrackersStore = defineStore('trackers', () => {
       accounts.value.flatMap((a) => (a.user ? [[a.trackerId, a.user.id] as const] : []))
     )
     const prevPrimary = primary.value
+    const prevPrimaryUser = prevPrimary ? before.get(prevPrimary) : undefined
+    const wasLoaded = accountsLoaded.value
     applyAccountsPayload(next)
+    // Main ends every review on a primary change, or a logout or switch on the
+    // primary (#774): their background rows and summaries go with them.
+    const primaryUser = next.accounts.find((a) => a.trackerId === primary.value)?.user?.id
+    if (wasLoaded && (primary.value !== prevPrimary || primaryUser !== prevPrimaryUser)) {
+      const ids = new Set([
+        ...Object.keys(reconcileTargets.value),
+        ...Object.keys(reconcileFinished.value)
+      ]) as Set<TrackerId>
+      for (const id of ids) clearReconcileBackground(id)
+    }
 
     let changed = false
     for (const id of before.keys()) {
@@ -752,7 +946,8 @@ export const useTrackersStore = defineStore('trackers', () => {
   // kept for the sheet's bar, and `start` answers with its rows once the read
   // ends. A re-read of a loaded review shows as reading from its first event
   // while its `start` is in flight; a read event that lands after `start`
-  // answered is stale (#773). An apply event refreshes the open sheet's rows.
+  // answered is stale (#773). An apply event refreshes the open sheet's rows,
+  // and moves its target's progress, the sheet open or not (#774).
   void window.api.onTrackerReconcileProgress((e) => {
     if (e.phase === 'read') {
       reconcileReadProgress.value = { ...reconcileReadProgress.value, [e.trackerId]: e }
@@ -765,6 +960,7 @@ export const useTrackersStore = defineStore('trackers', () => {
       }
       return
     }
+    onReconcileApplied(e)
     scheduleReconcileRefresh(e.trackerId)
   })
   // Details aren't the account's, so they land whether or not it is connected.
@@ -810,6 +1006,11 @@ export const useTrackersStore = defineStore('trackers', () => {
     reconcileErrors,
     reconcileReadProgress,
     reconcilePicks,
+    reconcileTargets,
+    reconcileBackground,
+    reconcileFinished,
+    anyReconcileFinished,
+    dismissReconcileFinished,
     openReconcileSheet,
     closeReconcile,
     refreshReconcile,

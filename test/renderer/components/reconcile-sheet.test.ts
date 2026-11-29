@@ -289,14 +289,23 @@ describe('progress', () => {
     const w = await open()
     state = stateOf({
       targets: [
-        { trackerId: 'anilist', sent: 2, failed: 0, total: 42, etaMs: 160_000, error: null },
+        {
+          trackerId: 'anilist',
+          sent: 2,
+          failed: 0,
+          total: 42,
+          etaMs: 160_000,
+          error: null,
+          settled: false
+        },
         {
           trackerId: 'shikimori',
           sent: 1,
           failed: 0,
           total: 3,
           etaMs: null,
-          error: 'Shikimori rate limit — will retry'
+          error: 'Shikimori rate limit — will retry',
+          settled: false
         }
       ]
     })
@@ -322,13 +331,101 @@ describe('progress', () => {
   it('a dropped item shows as not sent, never as all sent (#758)', async () => {
     const w = await open()
     state = stateOf({
-      targets: [{ trackerId: 'anilist', sent: 24, failed: 1, total: 25, etaMs: 0, error: null }]
+      targets: [
+        {
+          trackerId: 'anilist',
+          sent: 24,
+          failed: 1,
+          total: 25,
+          etaMs: 0,
+          error: null,
+          settled: false
+        }
+      ]
     })
     progress!({ trackerId: 'anilist', phase: 'apply', done: 24, total: 25, etaMs: 0 })
     await flushPromises()
     expect(w.find('[data-testid="reconcile-sent"]').text()).toBe(
       'AniList: 24 of 25 sent · 1 not sent'
     )
+  })
+})
+
+describe('Finish in background (#774)', () => {
+  const sending = (over: Partial<TrackerReconcileTarget> = {}): TrackerReconcileTarget => ({
+    trackerId: 'anilist',
+    sent: 2,
+    failed: 0,
+    total: 42,
+    etaMs: null,
+    error: null,
+    settled: false,
+    ...over
+  })
+  const applied = (
+    over: Partial<TrackerReconcileProgressEvent> = {}
+  ): TrackerReconcileProgressEvent => ({
+    trackerId: 'anilist',
+    phase: 'apply',
+    done: 2,
+    total: 42,
+    etaMs: null,
+    target: 'anilist',
+    failed: 0,
+    queued: 25,
+    ...over
+  })
+  const background = (w: VueWrapper) => w.find('[data-action="background"]')
+
+  it('shows while a target isn’t final; it closes the sheet, cancels nothing and keeps the picks', async () => {
+    state = stateOf({ targets: [sending()] })
+    const w = await open()
+    await rowEl(w, 'mal:1').find('[data-choice="other"]').setValue(true)
+    expect(background(w).exists()).toBe(true)
+    expect(background(w).text()).toBe('Finish in background')
+    await background(w).trigger('click')
+    const store = useTrackersStore()
+    expect(store.reconcileOpenFor).toBeNull()
+    expect(api.trackerReconcileCancel).not.toHaveBeenCalled()
+    expect(store.reconcilePicks.anilist).toEqual({ 'mal:1': 'other' })
+    expect(store.reconcileBackground).toEqual(['anilist'])
+  })
+
+  it('hides once every target is final, and the keep-open line goes with it', async () => {
+    state = stateOf({ targets: [sending()] })
+    const w = await open()
+    expect(w.find('[data-testid="reconcile-keep-open"]').exists()).toBe(true)
+    progress!(applied({ done: 42, queued: 0, final: true }))
+    await flushPromises()
+    expect(background(w).exists()).toBe(false)
+    expect(w.find('[data-testid="reconcile-keep-open"]').exists()).toBe(false)
+  })
+
+  it('a review whose targets are all settled shows no button', async () => {
+    state = stateOf({ targets: [sending({ sent: 42, settled: true })] })
+    const w = await open()
+    expect(background(w).exists()).toBe(false)
+  })
+
+  it('doesn’t count: sent + failed === total with no final still shows it', async () => {
+    state = stateOf({ targets: [sending()] })
+    const w = await open()
+    progress!(applied({ done: 41, failed: 1, queued: 0 }))
+    await flushPromises()
+    expect(background(w).exists()).toBe(true)
+  })
+
+  it('the keep-open line sits under the targets', async () => {
+    state = stateOf({ targets: [sending()] })
+    const w = await open()
+    const line = w.find('[data-testid="reconcile-keep-open"]')
+    expect(line.text()).toBe(
+      'You can keep using the app. Keep it open until this finishes: if you quit, titles not sent yet come back the next time you review differences.'
+    )
+    const target = w.find('[data-testid="reconcile-target"]').element
+    expect(
+      target.compareDocumentPosition(line.element) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
   })
 })
 

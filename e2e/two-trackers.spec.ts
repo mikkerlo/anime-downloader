@@ -383,14 +383,71 @@ test('Shikimori primary + AniList mirror on separate stubs: one tracker’s outa
           .locator(`[data-key="mal:${C.malId}"]`)
           .locator('input[data-choice="add-to-primary"]')
           .check()
+        // AniList's write stays in flight until released: the review is still sending.
+        anilist!.holdMutations()
         await sheet.locator('[data-action="apply"]').click()
+
+        // "Finish in background" (#774): the sheet closes, the sidebar shows the review.
+        const background = sheet.locator('[data-action="background"]')
+        await expect(background).toBeVisible({ timeout: 30_000 })
+        await expect(sheet.getByTestId('reconcile-keep-open')).toBeVisible()
+        await background.click()
+        await expect(sheet).toHaveCount(0)
+        const chip = page.locator('.user-chip .u-sync.toggle')
+        await expect(chip).toContainText('Syncing…')
+        await chip.click()
+        const review = page.getByTestId('sync-popover').getByTestId('sync-review')
+        await expect(review).toHaveCount(1)
+        await expect(review.locator('.sync-review-title')).toHaveText(
+          'Reviewing AniList vs Shikimori (primary)'
+        )
+        await expect(review.getByTestId('sync-review-target').first()).toContainText(
+          'AniList: 0 of 1 sent'
+        )
+        await chip.click()
+        await expect(page.getByTestId('sync-popover')).toHaveCount(0)
+
+        // Elsewhere in the app while AniList is being written to.
+        await nav(page, 'Library')
+        await expect
+          .poll(() => anilist!.mutations().some((m) => m.variables.mediaId === B.mediaId), {
+            timeout: 15_000
+          })
+          .toBe(true)
+        expect(anilist!.entry(B.malId)?.score).toBe(60)
+        anilist!.releaseMutations()
 
         await expect.poll(() => anilist!.entry(B.malId)?.score, { timeout: 30_000 }).toBe(80)
         await expect.poll(() => shiki!.rate(C.malId)?.status, { timeout: 30_000 }).toBe('planned')
         await expect.poll(() => queueLength(page, 'shikimori'), { timeout: 30_000 }).toBe(0)
         await expect.poll(() => queueLength(page, 'anilist'), { timeout: 30_000 }).toBe(0)
+        const toast = page.getByTestId('reconcile-toast')
+        await expect(toast).toBeVisible({ timeout: 30_000 })
+        await expect(toast.getByTestId('reconcile-toast-text')).toHaveText(
+          'AniList review finished: 2 sent'
+        )
+
+        // Open review: the finished review, nothing left to decide.
+        await toast.locator('[data-action="open-review"]').click()
+        await expect(sheet).toBeVisible({ timeout: 30_000 })
+        await expect(sheet.getByTestId('reconcile-reading')).toHaveCount(0, { timeout: 30_000 })
+        await expect(toast).toHaveCount(0)
+        await expect(count('differs')).toHaveText('0')
+        await expect(count('only-primary')).toHaveText('0')
+        await expect(count('only-other')).toHaveText('0')
+        await expect(sheet.locator('input[type="radio"]')).toHaveCount(0)
+        await expect(sheet.locator('[data-action="background"]')).toHaveCount(0)
+
+        // Closed again: no review row, no "Syncing…", nothing left in the background.
         await sheet.locator('[data-action="close"]').click()
         await expect(sheet).toHaveCount(0)
+        await expect(chip).not.toContainText('Syncing')
+        await chip.click()
+        await expect(page.getByTestId('sync-popover')).toBeVisible()
+        await expect(page.getByTestId('sync-popover').getByTestId('sync-review')).toHaveCount(0)
+        await chip.click()
+        await expect(page.getByTestId('sync-popover')).toHaveCount(0)
+        await expect(page.getByTestId('reconcile-toast')).toHaveCount(0)
         // A is untouched on both by the review.
         expect(shiki!.rate(A.malId)).toMatchObject({ episodes: 2, status: 'watching' })
         expect(anilist!.entry(A.malId)).toMatchObject({ progress: 2, status: 'CURRENT' })

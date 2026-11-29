@@ -1168,7 +1168,10 @@ Shikimori's words (`anons` / `ongoing` / `released`, null when unknown),
 community score on the 0–10 scale, AniList's `averageScore / 10` and
 MyAnimeList's `mean` as is; null when unscored, so a 0 is null too).
 `trackerId` defaults to the `details` source; for Shikimori it is null, since
-Shikimori's details stay on `shikimori:get-anime-details`. A miss kicks that
+Shikimori's details stay on `shikimori:get-anime-details`. That handler's miss
+kicks Shikimori's walk as before, then answers the session's public read of
+the title, or starts it (#784: in memory only, signed in or not; see
+[Shikimori → The open's read](./shikimori.md#detail-prefetch-worker)). A miss kicks that
 instance's `prefetchDetails` (except offline), and the write arrives as
 `tracker:details-updated`. So does a stale hit (#744): the handler answers the
 cached entry and, when the instance's `detailsStale(malId)` is true, kicks the

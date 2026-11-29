@@ -4,7 +4,9 @@
 //
 // It keeps one rate row per MAL id and answers what the app's client asks for
 // (`src/main/shikimori.ts`): `whoami`, the profile, the rates list, and
-// `user_rates` GET / POST / PATCH. Every other path is a 404, which the app
+// `user_rates` GET / POST / PATCH, and `GET /api/animes/:id` for the titles in
+// `details` (#784; that exact path only, never `/franchise` or `/similar`).
+// Every other path is a 404, which the app
 // treats as a reachable server with no data. Each request is recorded, so a
 // spec can see what reached the server. It runs on its own port, and can
 // `stop()` and `restart()` on it (`./server.ts`).
@@ -46,6 +48,8 @@ export async function startShikimoriStub(opts: {
   rates: Omit<StubRate, 'updated_at'>[]
   /** The rates' `updated_at`; each write moves it to the time of the write. */
   at: number
+  /** `GET /api/animes/:id`'s body, by MAL id; a title not here is a 404. */
+  details?: Record<number, unknown>
 }): Promise<ShikimoriStub> {
   const iso = (t: number): string => new Date(t).toISOString()
   const rates = new Map<number, StubRate>(
@@ -128,6 +132,10 @@ export async function startShikimoriStub(opts: {
         if (b.status !== undefined) r.status = String(b.status)
         r.updated_at = iso(Date.now())
         return json(200, asRow(r))
+      }
+      const animeId = /^\/api\/animes\/(\d+)$/.exec(p)
+      if (animeId && req.method === 'GET' && opts.details?.[Number(animeId[1])]) {
+        return json(200, opts.details[Number(animeId[1])])
       }
       return json(404, { message: 'stub' })
     })

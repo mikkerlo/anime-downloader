@@ -238,6 +238,19 @@ describe('shikimori client — fixture replay', () => {
       expect(d.score).toBe('9.10')
       expect(d.description_html).toContain('<p>')
     })
+
+    // #784: the detail page's read for a title off the list, signed in or not.
+    it('getAnimeDetailsPublic reads /api/animes/:id with no Authorization header', async () => {
+      mockFetchOnce(fixture('anime-details-62922.json'))
+      const d = await shikimori.getAnimeDetailsPublic(62922)
+      expect(d).toMatchObject({ id: 62922, score: '6.24', status: 'ongoing' })
+      const calls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls
+      expect(calls).toHaveLength(1)
+      expect(new URL(calls[0][0] as string).pathname).toBe('/api/animes/62922')
+      const headers = (calls[0][1] as RequestInit).headers as Record<string, string>
+      expect(Object.keys(headers).map((k) => k.toLowerCase())).not.toContain('authorization')
+      expect(headers['User-Agent']).toBeTruthy()
+    })
   })
 
   describe('getFriends', () => {

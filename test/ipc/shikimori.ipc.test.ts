@@ -9,6 +9,8 @@
 // had just made — the queue-and-optimistically-update branch only accepted
 // network errors.
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { ipcMain } from 'electron'
 import { CHANNELS, EVENT_CHANNELS } from '../../src/shared/ipc/channels'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
@@ -20,6 +22,8 @@ const updateUserRate = vi.fn()
 const getUser = vi.fn()
 const exchangeCode = vi.fn()
 const getUserAnimeRates = vi.fn()
+const getAnimeDetails = vi.fn()
+const getAnimeDetailsPublic = vi.fn()
 
 vi.mock('../../src/main/shikimori', async () => {
   const actual = await vi.importActual<typeof import('../../src/main/shikimori')>(
@@ -33,7 +37,9 @@ vi.mock('../../src/main/shikimori', async () => {
     updateUserRate: (...args: unknown[]) => updateUserRate(...args),
     getUser: (...args: unknown[]) => getUser(...args),
     exchangeCode: (...args: unknown[]) => exchangeCode(...args),
-    getUserAnimeRates: (...args: unknown[]) => getUserAnimeRates(...args)
+    getUserAnimeRates: (...args: unknown[]) => getUserAnimeRates(...args),
+    getAnimeDetails: (...args: unknown[]) => getAnimeDetails(...args),
+    getAnimeDetailsPublic: (...args: unknown[]) => getAnimeDetailsPublic(...args)
   }
 })
 
@@ -65,14 +71,21 @@ type SyncStub = {
   fetchAndCacheRates: ReturnType<typeof createShikimoriSyncService>['fetchAndCacheRates']
   refreshRates: ReturnType<typeof createShikimoriSyncService>['refreshRates']
   invalidateRecommendations: () => void
+  readDetailsOnOpen: ReturnType<typeof createShikimoriSyncService>['readDetailsOnOpen']
+  sessionDetails: ReturnType<typeof createShikimoriSyncService>['sessionDetails']
 }
 
 /**
  * `shikimori.ipc.ts` reaches for five `AppDeps` members; only the store is real.
  * The sync service is a spy surface — the assertions below are about *which*
  * signals the router emits, not about what the drain then does with them.
+ * With `realPrefetch`, `prefetchShikimoriDetails` is the real walk on this
+ * store (a spy over it), for the open's read beside a running walk (#784).
  */
-function registerRouter(initial: Record<string, unknown> = {}): {
+function registerRouter(
+  initial: Record<string, unknown> = {},
+  opts: { realPrefetch?: boolean } = {}
+): {
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
   store: InMemoryStorage
   broadcast: Mock
@@ -98,9 +111,17 @@ function registerRouter(initial: Record<string, unknown> = {}): {
     // point being that the router must *emit* a status at all here.
     sessionExpired: Boolean(store.get('shikimoriSessionExpired'))
   }))
-  // The real generic instance on this store, for the fan-out (#692): the
-  // primary branch it runs is the router's own, on the spy surface below.
-  let realTracker: ReturnType<typeof createShikimoriSyncService>['tracker'] | undefined
+  // The real service on this store: its generic instance for the fan-out
+  // (#692), whose primary branch is the router's own on the spy surface below,
+  // and the members the spy surface borrows.
+  const real = createShikimoriSyncService({
+    store,
+    broadcast,
+    syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
+    offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
+    rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
+    animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED
+  } as unknown as Parameters<typeof createShikimoriSyncService>[0])
   const sync: SyncStub = {
     broadcastSyncStatus: vi.fn(() =>
       broadcast(EVENT_CHANNELS.TRACKER_SYNC_STATUS, getSyncStatus())
@@ -112,27 +133,19 @@ function registerRouter(initial: Record<string, unknown> = {}): {
     clearOfflineSnapshots: vi.fn(),
     abortPrefetch: vi.fn(),
     setOnDetailsPrefetched: vi.fn(),
-    prefetchShikimoriDetails: vi.fn(async () => undefined),
+    prefetchShikimoriDetails: opts.realPrefetch
+      ? vi.fn(real.prefetchShikimoriDetails)
+      : vi.fn(async () => undefined),
     getSyncStatus,
     // The rate refresh moved into the service (#592): the real one, on this store.
-    ...(() => {
-      const real = createShikimoriSyncService({
-        store,
-        broadcast,
-        syncStatusChannel: EVENT_CHANNELS.TRACKER_SYNC_STATUS,
-        offlineQueueChangedChannel: EVENT_CHANNELS.TRACKER_OFFLINE_QUEUE_CHANGED,
-        rateUpdatedChannel: EVENT_CHANNELS.TRACKER_RATE_UPDATED,
-        animeDetailsUpdatedChannel: EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED
-      } as unknown as Parameters<typeof createShikimoriSyncService>[0])
-      realTracker = real.tracker
-      return {
-        fetchAndCacheRates: real.fetchAndCacheRates,
-        refreshRates: real.refreshRates,
-        invalidateRecommendations: real.invalidateRecommendations
-      }
-    })()
+    fetchAndCacheRates: real.fetchAndCacheRates,
+    refreshRates: real.refreshRates,
+    invalidateRecommendations: real.invalidateRecommendations,
+    // The open's read and its session memo (#784): the real ones.
+    readDetailsOnOpen: real.readDetailsOnOpen,
+    sessionDetails: real.sessionDetails
   }
-  const wiring = shikimoriOnlyTrackers(store, { tracker: realTracker! })
+  const wiring = shikimoriOnlyTrackers(store, { tracker: real.tracker })
   const deps = {
     store,
     shikimoriSyncService: sync,
@@ -194,6 +207,8 @@ beforeEach(() => {
   updateUserRate.mockReset()
   getUserAnimeRates.mockReset()
   getUserAnimeRates.mockResolvedValue([])
+  getAnimeDetails.mockReset()
+  getAnimeDetailsPublic.mockReset()
 })
 
 describe('shikimori IPC — update-rate against an expired session', () => {
@@ -1303,6 +1318,113 @@ describe('shikimori IPC — the background rate refresh goes through refreshRate
     // Its own tail stays: the drain and the details prefetch.
     await vi.waitFor(() => expect(sync.syncShikimoriQueue).toHaveBeenCalled())
     expect(sync.prefetchShikimoriDetails).toHaveBeenCalled()
+  })
+})
+
+// #784: an open whose title the details cache doesn't have reads it, signed in
+// or not, on the list or off it, beside whatever the walk is doing. The real
+// service's read and memo, with `getAnimeDetailsPublic` mocked.
+describe('shikimori IPC — get-anime-details reads a cache miss once per session (#784)', () => {
+  const PUBLIC = JSON.parse(
+    fs.readFileSync(
+      path.resolve(__dirname, '../fixtures/shikimori/anime-details-62922.json'),
+      'utf8'
+    )
+  ) as Record<string, unknown>
+  const CREDS = { access_token: 'tok', refresh_token: 'r', token_type: 'Bearer' }
+  const detailsEvents = (broadcast: Mock) =>
+    broadcast.mock.calls.filter(([c]) => c === EVENT_CHANNELS.SHIKIMORI_ANIME_DETAILS_UPDATED)
+  const open = (invoke: (c: string, ...a: unknown[]) => Promise<unknown>, malId = 62922) =>
+    invoke(CHANNELS.SHIKIMORI_GET_ANIME_DETAILS, malId)
+
+  it('signed in, off the list: answers null, then one public read is broadcast', async () => {
+    const { invoke, broadcast, sync } = registerRouter({ shikimoriCredentials: CREDS })
+    getAnimeDetailsPublic.mockResolvedValue(PUBLIC)
+    expect(await open(invoke)).toBeNull()
+    await vi.waitFor(() => expect(detailsEvents(broadcast)).toHaveLength(1))
+    expect(getAnimeDetailsPublic.mock.calls).toEqual([[62922]])
+    expect(detailsEvents(broadcast)[0][1]).toEqual({
+      malId: 62922,
+      details: expect.objectContaining({ score: '6.24' })
+    })
+    // The walk kick stays as it is.
+    expect(sync.prefetchShikimoriDetails).toHaveBeenCalledTimes(1)
+  })
+
+  it('signed out: the read still runs, and no walk is kicked', async () => {
+    const { invoke, broadcast, sync } = registerRouter({
+      shikimoriUser: null,
+      shikimoriCredentials: null
+    })
+    getAnimeDetailsPublic.mockResolvedValue(PUBLIC)
+    expect(await open(invoke)).toBeNull()
+    await vi.waitFor(() => expect(detailsEvents(broadcast)).toHaveLength(1))
+    expect(getAnimeDetailsPublic.mock.calls).toEqual([[62922]])
+    expect(sync.prefetchShikimoriDetails).not.toHaveBeenCalled()
+  })
+
+  it('a walk already running: a list title it doesn’t hold is read at once, not after the walk', async () => {
+    const { invoke, store, broadcast, sync } = registerRouter(
+      { shikimoriCredentials: CREDS, shikimoriUserRates: [cachedRate(10)] },
+      { realPrefetch: true }
+    )
+    // The walk holds at its first request until released.
+    let release!: () => void
+    const held = new Promise<void>((res) => (release = res))
+    getAnimeDetails.mockImplementation(async (_tok: string, malId: number) => {
+      await held
+      return { id: malId, name: `#${malId}`, genres: [], score: '7.00' }
+    })
+    getAnimeDetailsPublic.mockResolvedValue(PUBLIC)
+    const walk = sync.prefetchShikimoriDetails()
+    await vi.waitFor(() => expect(getAnimeDetails).toHaveBeenCalledTimes(1))
+    // 62922 joins the list after the walk took its worklist.
+    store.set('shikimoriUserRates', [cachedRate(10), cachedRate(62922)])
+
+    expect(await open(invoke)).toBeNull()
+    await vi.waitFor(() => expect(detailsEvents(broadcast)).toHaveLength(1))
+    expect(getAnimeDetailsPublic.mock.calls).toEqual([[62922]])
+    expect(detailsEvents(broadcast)[0][1]).toMatchObject({ malId: 62922 })
+    // Still held: the open did not wait for the walk, and the kick was dropped.
+    expect(getAnimeDetails.mock.calls.map((c) => c[1])).toEqual([10])
+    expect(sync.prefetchShikimoriDetails).toHaveBeenCalledTimes(2)
+
+    release()
+    await walk
+    expect(getAnimeDetails.mock.calls.map((c) => c[1])).toEqual([10])
+  })
+
+  it('a reopen answers from memory with no second request, and still kicks the walk', async () => {
+    const { invoke, broadcast, sync } = registerRouter({ shikimoriCredentials: CREDS })
+    getAnimeDetailsPublic.mockResolvedValue(PUBLIC)
+    await open(invoke)
+    await vi.waitFor(() => expect(detailsEvents(broadcast)).toHaveLength(1))
+    expect(await open(invoke)).toEqual(PUBLIC)
+    expect(getAnimeDetailsPublic).toHaveBeenCalledTimes(1)
+    expect(detailsEvents(broadcast)).toHaveLength(1)
+    expect(sync.prefetchShikimoriDetails).toHaveBeenCalledTimes(2)
+  })
+
+  it('two concurrent opens make one request', async () => {
+    const { invoke, broadcast } = registerRouter({ shikimoriCredentials: CREDS })
+    let resolve!: (v: unknown) => void
+    getAnimeDetailsPublic.mockReturnValue(new Promise((res) => (resolve = res)))
+    expect(await Promise.all([open(invoke), open(invoke)])).toEqual([null, null])
+    resolve(PUBLIC)
+    await vi.waitFor(() => expect(detailsEvents(broadcast)).toHaveLength(1))
+    expect(getAnimeDetailsPublic).toHaveBeenCalledTimes(1)
+  })
+
+  it('guard: a store hit answers the store, with no public read and no walk kick', async () => {
+    const cached = { id: 62922, name: 'cached', score: '6.10' }
+    const { invoke, sync } = registerRouter({
+      shikimoriCredentials: CREDS,
+      shikimoriAnimeDetails: { '62922': { details: cached, fetchedAt: Date.now() } }
+    })
+    expect(await open(invoke)).toEqual(cached)
+    await new Promise((res) => setTimeout(res, 10))
+    expect(getAnimeDetailsPublic).not.toHaveBeenCalled()
+    expect(sync.prefetchShikimoriDetails).not.toHaveBeenCalled()
   })
 })
 

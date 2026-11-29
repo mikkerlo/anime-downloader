@@ -336,7 +336,8 @@ describe('useTrackerRate — loadTrackerData', () => {
     expect(consoleErr).toHaveBeenCalled()
   })
 
-  it('an AniList primary loads through trackerGetRate("anilist", …), its friends through the merged read, and no Shikimori details', async () => {
+  // #784: Shikimori's details are read for every user, a Shikimori one or not.
+  it('an AniList primary loads through trackerGetRate("anilist", …), its friends through the merged read, and still Shikimori’s details', async () => {
     installApi({
       accounts: accountsState(['anilist']),
       overrides: {
@@ -359,7 +360,7 @@ describe('useTrackerRate — loadTrackerData', () => {
     expect(api.shikimoriGetFriendsRates).not.toHaveBeenCalled()
     // AniList is a friends source (#712).
     expect(api.trackerGetFriendsRates).toHaveBeenCalledWith(99)
-    expect(api.shikimoriGetAnimeDetails).not.toHaveBeenCalled()
+    expect(api.shikimoriGetAnimeDetails).toHaveBeenCalledWith(99)
     expect(s.resumeProgress.value).toMatchObject({ hasAccount: true, loading: false, episodes: 7 })
   })
 

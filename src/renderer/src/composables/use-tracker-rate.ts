@@ -259,12 +259,8 @@ export function useTrackerRate(deps: {
     const relatedPromise = loadRelated(malId)
     const ratePromise = whenAccountsLoaded().then(loadPrimaryRate)
     const friendsPromise = whenAccountsLoaded().then(() => loadFriendsRates(malId))
-
-    if (!shikiUser.value) {
-      await Promise.all([relatedPromise, ratePromise, friendsPromise])
-      return
-    }
-
+    // Every user's, a Shikimori one or not (#784): a miss starts main's public
+    // read, whose answer reaches `shikiDetails` through the store watch below.
     const detailsPromise = window.api
       .shikimoriGetAnimeDetails(malId)
       .then((details) => {

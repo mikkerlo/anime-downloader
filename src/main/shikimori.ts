@@ -788,6 +788,15 @@ export async function getAnimeDetails(
   return response.json() as Promise<ShikiAnimeDetails>
 }
 
+/**
+ * The same `GET /api/animes/:id` with no token, as `getFranchise` reads: it is
+ * public, so the detail page reads a title it opens signed in or not (#784).
+ */
+export async function getAnimeDetailsPublic(malId: number): Promise<ShikiAnimeDetails> {
+  const response = await shikiFetch(`/api/animes/${malId}`)
+  return response.json() as Promise<ShikiAnimeDetails>
+}
+
 // Brief anime serializer returned by `/api/animes/:id/similar` (no genres —
 // those come from the cached `getAnimeDetails` payload when available).
 export interface ShikiSimilarAnime {

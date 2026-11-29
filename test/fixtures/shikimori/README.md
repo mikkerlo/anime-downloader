@@ -16,6 +16,7 @@ produce the expected typed objects.
 | `user-rate-updated.json` | `PATCH /api/v2/user_rates/{id}` | `updateUserRate` |
 | `user-anime-rates.json` | `GET /api/users/{id}/anime_rates` | `getUserAnimeRates` |
 | `anime-details.json` | `GET /api/animes/{id}` | `getAnimeDetails` |
+| `anime-details-62922.json` | `GET /api/animes/62922` with no `Authorization`, trimmed (live, 2026-11-29) | `getAnimeDetailsPublic` (#784) |
 | `friends.json` | `GET /api/users/{id}/friends` | `getFriends`, `getFriendsRatesForAnime` |
 | `friend-history.json` | `GET /api/users/{id}/history?target_type=Anime` | `getFriendHistory` (private), `getFriendsActivity` |
 | `calendar.json` | `GET /api/calendar` | `getCalendar` |

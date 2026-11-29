@@ -536,7 +536,10 @@ export function register({
 
   // Shikimori's rates, queue, status, calendar, chronology and friends are on
   // the `tracker:*` channels (`trackers.ipc.ts`); its `shikimori:*` aliases
-  // went in #717. What stays here is Shikimori's own: the details cache.
+  // went in #717. What stays here is Shikimori's own: the details cache. A
+  // miss kicks the walk as before, then answers the open's session read of
+  // that title (#784), or starts it: signed in or not, on the list or off it,
+  // never stored. Its answer arrives as `shikimori:anime-details-updated`.
   ipcMain.handle(CHANNELS.SHIKIMORI_GET_ANIME_DETAILS, (_event, malId: number) => {
     const cache = store.get('shikimoriAnimeDetails') as Record<
       string,
@@ -546,6 +549,9 @@ export function register({
     if (!entry) {
       const creds = store.get('shikimoriCredentials') as shikimori.ShikiCredentials | null
       if (creds) void sync.prefetchShikimoriDetails()
+      const session = sync.sessionDetails(malId)
+      if (session !== undefined) return session
+      void sync.readDetailsOnOpen(malId)
       return null
     }
     return entry.details

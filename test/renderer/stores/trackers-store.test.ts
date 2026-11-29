@@ -1669,6 +1669,85 @@ describe('useTrackersStore — a review finishing in the background (#774)', () 
     expect(store.reconcileBackground).toEqual([])
   })
 
+  it('a completion get that answers after the sheet reopened is dropped: no summary, and start’s seed stands (#780 review)', async () => {
+    const store = await inBackground()
+    const late = deferred<TrackerReconcileState | null>()
+    reconcileGet.mockImplementation(() => late.promise)
+    emit.reconcileProgress(applied(10, { final: true }))
+    await flush()
+    expect(reconcileGet).toHaveBeenCalledTimes(1)
+    // Open review while the get is in flight: start answers with its own, newer state.
+    reconcileStart.mockResolvedValue(
+      review({ rows: [row(7)], targets: [target({ sent: 10, settled: true })] })
+    )
+    await store.openReconcileSheet('anilist')
+    late.resolve(
+      review({
+        rows: [row(1, { returned: true })],
+        targets: [target({ sent: 3, failed: 7, settled: true })]
+      })
+    )
+    await flush()
+    expect(store.reconcileFinished.anilist).toBeUndefined()
+    expect(store.reconcileStates.anilist?.rows.map((r) => r.malId)).toEqual([7])
+    expect(store.reconcileTargets.anilist?.anilist).toMatchObject({ sent: 10, final: true })
+  })
+
+  it('a completion get that fails is retried a second later, and the summary still comes (#780 review)', async () => {
+    const store = await inBackground()
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      reconcileGet.mockRejectedValueOnce(new Error('ipc down'))
+      emit.reconcileProgress(applied(10, { final: true }))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(reconcileGet).toHaveBeenCalledTimes(1)
+      expect(store.reconcileFinished).toEqual({})
+      expect(warn).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(reconcileGet).toHaveBeenCalledTimes(2)
+      expect(store.reconcileFinished.anilist).toEqual({ sent: 10, notSent: 0, chooseAgain: 0 })
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a completion get that keeps failing gives up after its retries, with a warning, and leaves nothing stuck (#780 review)', async () => {
+    const store = await inBackground()
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      reconcileGet.mockRejectedValue(new Error('ipc down'))
+      emit.reconcileProgress(applied(10, { final: true }))
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(reconcileGet).toHaveBeenCalledTimes(3)
+      expect(warn).toHaveBeenCalledTimes(3)
+      expect(store.reconcileFinished).toEqual({})
+      expect(store.reconcileBackground).toEqual([])
+      expect(store.aggregateSyncState.label).toBe('Synced')
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('an apply event that lands while End review waits on main is cleared once it answers: no row, no chip lift (#780 review)', async () => {
+    const store = await inBackground()
+    const cancelled = deferred<undefined>()
+    reconcileCancel.mockImplementation(() => cancelled.promise)
+    const ending = store.cancelReconcile('anilist')
+    // Sent by main before it handled the cancel: `reconcileStates` is still there.
+    emit.reconcileProgress(applied(4, { queued: 6 }))
+    await flush()
+    expect(store.reconcileTargets.anilist?.anilist).toMatchObject({ sent: 4, final: false })
+    cancelled.resolve(undefined)
+    await ending
+    expect(store.reconcileTargets.anilist).toBeUndefined()
+    expect(store.reconcileBackground).toEqual([])
+    expect(store.aggregateSyncState.label).not.toMatch(/^Syncing… \d+ left$/)
+  })
+
   describe('the chip', () => {
     it('counts the live queues plus what each unfinished target has yet to queue: Syncing… 300 left', async () => {
       const store = await inBackground()

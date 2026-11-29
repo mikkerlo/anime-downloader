@@ -67,6 +67,9 @@ export type TrackerReconcilePick = TrackerReconcileChoice | 'skip'
 /** The least time between the starts of two reconcile gets for one tracker (#773). */
 export const RECONCILE_REFRESH_MIN_MS = 1000
 
+/** Retries of a background review's summary get after it fails (#774). */
+export const RECONCILE_FINISH_RETRIES = 2
+
 /** The Auto-download hint when an account is connected but nothing can be the `airing` source (#706). */
 export const AIRING_UNAVAILABLE_HINT =
   'MyAnimeList has no airing data — connect AniList or Shikimori to auto-download'
@@ -346,19 +349,23 @@ export const useTrackersStore = defineStore('trackers', () => {
   }
 
   // The one get a closed sheet makes (#773's rule, #774): once every target
-  // of a background review is `final`, never on its counts.
-  function finishReconcileInBackground(id: TrackerId): void {
+  // of a background review is `final`, never on its counts. Every target is
+  // already `final`, so no later event asks again: a get that fails is retried
+  // here, a second apart, before the summary is given up on.
+  function finishReconcileInBackground(id: TrackerId, attempt = 0): void {
     const targets = Object.values(reconcileTargets.value[id] ?? {})
     if (reconcileOpenFor.value === id || targets.length === 0) return
     if (targets.some((t) => !t.final)) return
     if (reconcileFinished.value[id] || reconcileFinishing.has(id)) return
     const gen = reconcileFinishGen.get(id) ?? 0
+    // Open, End review or a drop since: the answer belongs to a state that's gone.
     const current = (): boolean => (reconcileFinishGen.get(id) ?? 0) === gen
     reconcileFinishing.add(id)
     window.api
       .trackerReconcileGet(id)
       .then((state) => {
         if (!current()) return
+        reconcileFinishing.delete(id)
         if (!state) {
           reconcileStates.value = without(reconcileStates.value, id)
           clearReconcileBackground(id)
@@ -367,9 +374,19 @@ export const useTrackersStore = defineStore('trackers', () => {
         setReconcileState(id, state)
         reconcileFinished.value = { ...reconcileFinished.value, [id]: summaryOfReview(state) }
       })
-      .catch(() => {})
-      .finally(() => {
-        if (current()) reconcileFinishing.delete(id)
+      .catch((err) => {
+        if (!current()) return
+        if (attempt >= RECONCILE_FINISH_RETRIES) {
+          reconcileFinishing.delete(id)
+          console.warn(`[trackers] no summary for the ${id} review: its get failed`, err)
+          return
+        }
+        console.warn(`[trackers] the ${id} review's summary get failed; retrying`, err)
+        setTimeout(() => {
+          if (!current()) return
+          reconcileFinishing.delete(id)
+          finishReconcileInBackground(id, attempt + 1)
+        }, RECONCILE_REFRESH_MIN_MS)
       })
   }
 

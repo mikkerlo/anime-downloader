@@ -1425,9 +1425,12 @@ channels for them too. Home and Library read `primaryRates` and load through
   `reconcileFinished`: sent is Σ `sent`; not sent is Σ (`failed` +
   `max(0, total − sent − failed)`), the second term being what a rejected
   run left out; to choose again is the rows `returned` with no `error`. It
-  never latches on the counts. Opening the sheet, End review, the reviewed
-  tracker's drop, a primary change, a logout or switch on the primary, and
-  a `null` completion get each clear this state.
+  never latches on the counts. A completion get that fails is retried twice,
+  a second apart, then given up on with a warning; an answer that lands
+  after the state it was asked for was cleared is dropped. Opening the
+  sheet, End review, the reviewed tracker's drop, a primary change, a logout
+  or switch on the primary, and a `null` completion get each clear this
+  state.
   `TrackerAccountCard`'s sign-in calls `reviewAfterConnect` with the auth
   result; `tracker:accounts-changed` never opens the sheet.
 - **`accountsLoaded`** (#704) goes true in the same step that applies the

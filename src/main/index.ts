@@ -466,7 +466,8 @@ const anilistProvider = createAniListProvider({
     anilistSync.broadcastSyncStatus()
     trackerLifecycle.notifyAccountsChanged()
   },
-  // Each `anilistAnimeDetails` write goes out as `tracker:details-updated` (#706).
+  // Each details answer it emits goes out as `tracker:details-updated`: every
+  // `anilistAnimeDetails` write (#706) and an off-list title's read (#784).
   onDetailsWritten: (malId, details) => anilistSync.broadcastDetails(malId, details)
 })
 // For You from the resolved `forYou` source (#711): AniList's and MAL's

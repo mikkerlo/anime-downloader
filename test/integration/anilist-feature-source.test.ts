@@ -70,6 +70,8 @@ async function rig(
     seed?: Record<string, unknown>
     media?: Record<number, number[]>
     averageScore?: Record<number, number | null>
+    /** `createTestAniList`'s: `null` is a signed-out AniList (#784). */
+    user?: null
   } = {}
 ) {
   world = createAniListWorld({
@@ -84,6 +86,7 @@ async function rig(
   const late: { sync?: AniListSyncService } = {}
   const t = await createTestAniList({
     seed: opts.seed,
+    ...(opts.user === null ? { user: null, token: null } : {}),
     provider: {
       onDetailsWritten: (malId, details) => late.sync!.broadcastDetails(malId, details)
     }
@@ -239,11 +242,40 @@ describe('a tracker:get-details miss never restarts a running prefetch', () => {
     expect(r.prefetchFailed).not.toHaveBeenCalled()
   })
 
-  it('a miss for a title off the list starts no prefetch (it could never answer it)', async () => {
-    const r = await rig({ seed: { anilistUserRates: listRows(1) } })
+  // #784: the walk could never answer it, so the open reads it once itself.
+  it('a miss for a title off the list starts no walk and makes one background read, never stored', async () => {
+    const r = await rig({
+      seed: { anilistUserRates: listRows(1) },
+      media: { 2: [202] },
+      averageScore: { 202: 62 }
+    })
+    expect(await r.getDetails(2, 'anilist')).toBeNull()
+    await vi.waitFor(() => expect(r.detailsEvents()).toHaveLength(1))
+    expect(r.world.server.of('Details').map((c) => c.variables.ids)).toEqual([[2]])
+    expect(r.detailsEvents()[0]).toEqual({
+      trackerId: 'anilist',
+      malId: 2,
+      details: expect.objectContaining({ communityScore: 6.2 })
+    })
+    expect(Object.keys(r.t.store.get('anilistAnimeDetails') as object)).not.toContain('2')
+    // A reopen answers the memo, with no new request.
+    expect((await r.getDetails(2, 'anilist'))?.communityScore).toBe(6.2)
+    await new Promise((res) => setTimeout(res, 20))
+    expect(r.world.server.of('Details')).toHaveLength(1)
+    expect(r.prefetchFailed).not.toHaveBeenCalled()
+  })
+
+  it('signed out of AniList (no anilistUser), an off-list miss sends no Details request', async () => {
+    const r = await rig({
+      user: null,
+      seed: { anilistUserRates: listRows(1) },
+      media: { 2: [202] },
+      averageScore: { 202: 62 }
+    })
     expect(await r.getDetails(2, 'anilist')).toBeNull()
     await new Promise((res) => setTimeout(res, 20))
     expect(r.world.server.of('Details')).toHaveLength(0)
+    expect(r.detailsEvents()).toHaveLength(0)
   })
 })
 

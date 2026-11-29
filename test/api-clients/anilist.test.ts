@@ -1211,6 +1211,100 @@ describe('the details prefetch and getDetails', () => {
     await provider.prefetchDetails()
     expect(s.calls).toHaveLength(0)
   })
+
+  // #784: a detail open of a title off the list reads it once, at `background`,
+  // in memory only (ToU). The answer is the live one for MAL 62922 (2026-11-29).
+  const OFF_LIST = {
+    data: {
+      Page: {
+        media: [
+          {
+            id: 202250,
+            idMal: 62922,
+            description: 'Off the list.',
+            genres: ['Fantasy'],
+            format: 'TV',
+            episodes: 12,
+            status: 'RELEASING',
+            nextAiringEpisode: { episode: 10 },
+            averageScore: 62
+          }
+        ]
+      }
+    }
+  }
+  const priorities = (schedule: { mock: { calls: unknown[][] } }) =>
+    schedule.mock.calls.map(([o]) => (o as { priority: string }).priority)
+
+  it('an off-list requestPrefetch makes one background read, emitted and never stored', async () => {
+    const s = serve(() => ({ body: OFF_LIST }))
+    const onDetailsWritten = vi.fn()
+    const t = await createTestAniList({
+      seed: { anilistUserRates: listRows(1) },
+      provider: { onDetailsWritten }
+    })
+    const schedule = vi.spyOn(t.limiter, 'schedule')
+    await t.provider.requestPrefetch(62922)
+    expect(priorities(schedule)).toEqual(['background'])
+    expect(s.of('Details').map((c) => c.variables.ids)).toEqual([[62922]])
+    expect(s.calls[0].token).toBeNull()
+    expect(onDetailsWritten).toHaveBeenCalledWith(
+      62922,
+      expect.objectContaining({ communityScore: 6.2 })
+    )
+    expect(t.store.get('anilistAnimeDetails')).toEqual({})
+    expect(t.provider.cachedDetails!(62922)).toMatchObject({ communityScore: 6.2 })
+    expect(t.provider.detailsStale!(62922)).toBe(false)
+    // Memoized: a second miss schedules nothing.
+    await t.provider.requestPrefetch(62922)
+    expect(schedule).toHaveBeenCalledTimes(1)
+  })
+
+  it('guard: an on-list miss still runs the walk at prefetch', async () => {
+    serve(() => ({ body: anilistFixture('details') }))
+    const t = await createTestAniList({ seed: { anilistUserRates: listRows(1) } })
+    const schedule = vi.spyOn(t.limiter, 'schedule')
+    await t.provider.requestPrefetch(1)
+    expect(priorities(schedule)).toEqual(['prefetch'])
+  })
+
+  it('a chunk answered media: [] memoizes null, so a second requestPrefetch schedules nothing', async () => {
+    serve(() => ({ body: { data: { Page: { media: [] } } } }))
+    const onDetailsWritten = vi.fn()
+    const t = await createTestAniList({
+      seed: { anilistUserRates: listRows(1) },
+      provider: { onDetailsWritten }
+    })
+    const schedule = vi.spyOn(t.limiter, 'schedule')
+    await t.provider.requestPrefetch(62922)
+    expect(schedule).toHaveBeenCalledTimes(1)
+    expect(t.provider.cachedDetails!(62922)).toBeNull()
+    await t.provider.requestPrefetch(62922)
+    expect(schedule).toHaveBeenCalledTimes(1)
+    expect(onDetailsWritten).not.toHaveBeenCalled()
+  })
+
+  it('a read that threw memoizes nothing: the next requestPrefetch asks again', async () => {
+    let fail = true
+    serve(() =>
+      fail ? { status: 500, body: { errors: [{ message: 'down' }] } } : { body: OFF_LIST }
+    )
+    const t = await createTestAniList({ seed: { anilistUserRates: listRows(1) } })
+    await expect(t.provider.requestPrefetch(62922)).rejects.toBeTruthy()
+    expect(t.provider.cachedDetails!(62922)).toBeNull()
+    fail = false
+    await t.provider.requestPrefetch(62922)
+    expect(t.provider.cachedDetails!(62922)).toMatchObject({ communityScore: 6.2 })
+  })
+
+  it('signed out: an off-list requestPrefetch schedules nothing', async () => {
+    const s = serve(() => ({ body: OFF_LIST }))
+    const t = await createTestAniList({ user: null, token: null })
+    const schedule = vi.spyOn(t.limiter, 'schedule')
+    await t.provider.requestPrefetch(62922)
+    expect(schedule).not.toHaveBeenCalled()
+    expect(s.calls).toHaveLength(0)
+  })
 })
 
 describe('getAiringInfo is cache-first', () => {

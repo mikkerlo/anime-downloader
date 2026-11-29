@@ -1170,12 +1170,13 @@ MyAnimeList's `mean` as is; null when unscored, so a 0 is null too).
 `trackerId` defaults to the `details` source; for Shikimori it is null, since
 Shikimori's details stay on `shikimori:get-anime-details`. That handler's miss
 kicks Shikimori's walk as before, then answers the session's public read of
-the title, or starts it (#784: in memory only, signed in or not; see
-[Shikimori → The open's read](./shikimori.md#detail-prefetch-worker)). A miss kicks that
-instance's `prefetchDetails` (except offline), and the write arrives as
-`tracker:details-updated`. So does a stale hit (#744): the handler answers the
-cached entry and, when the instance's `detailsStale(malId)` is true, kicks the
-same `requestDetails`. The generic sync service carries both halves:
+the title, or starts it (#784: in memory only, signed in or not; see the
+open's read in [Shikimori](./shikimori.md#detail-prefetch-worker)). A miss
+kicks that instance's `prefetchDetails` (except offline), and the write
+arrives as `tracker:details-updated`. So does a stale hit (#744): the handler
+answers the cached entry and, when the instance's `detailsStale(malId)` is
+true, kicks the same `requestDetails`. The generic sync service carries both
+halves:
 
 - `cachedDetails(malId)` (the provider's member), `detailsStale(malId)` (the
   provider's optional member, `false` when absent: whether the entry should be
@@ -1195,15 +1196,16 @@ same `requestDetails`. The generic sync service carries both halves:
   broadcast on `detailsUpdatedChannel`, which a provider's details writer
   calls after its `store.set`. AniList's provider takes it as
   `onDetailsWritten`, called for each entry the prefetch or an on-list
-  `getDetails` writes;
+  `getDetails` writes, and for an off-list title's in-memory read (#784);
 - the deps `detailsUpdatedChannel` and `prefetchDetails`, which the AniList
-  construction in `index.ts` passes (`requestPrefetch(malId)`: nothing for a
-  title off the list, which the list prefetch never fetches; the running
-  prefetch if there is one, so a miss never restarts the one Prepare for
-  offline awaits; else a new one). MyAnimeList's construction passes them
-  when #702 wires its provider, and its `getDetails` write calls
-  `broadcastDetails`. The Shikimori construction doesn't get the channel, so
-  its details stay on `shikimori:anime-details-updated` alone.
+  construction in `index.ts` passes (`requestPrefetch(malId)`: for a title
+  off the list, which the list prefetch never fetches, one in-memory
+  `background` read while signed in (#784); the running prefetch if there is
+  one, so a miss never restarts the one Prepare for offline awaits; else a
+  new one). MyAnimeList's construction passes them when #702 wires its
+  provider, and its `getDetails` write calls `broadcastDetails`. The
+  Shikimori construction doesn't get the channel, so its details stay on
+  `shikimori:anime-details-updated` alone.
 
 **`tracker:accounts-changed`** carries the same `TrackerAccountsState` as
 `tracker:list-accounts`, built by the same `accountsState()`, so a field added
@@ -1923,6 +1925,19 @@ a title not on AniList throws; a mark-watched for one is null.
   `cachedDetails(malId)` maps an entry's AniList status (`FINISHED` →
   `released`, `RELEASING` / `HIATUS` → `ongoing`, `NOT_YET_RELEASED` →
   `anons`, `CANCELLED` → unknown) and strips the description's markup.
+- **An off-list title's read (#784).** A `tracker:get-details` miss for a
+  title not on the list makes one `fetchDetails([malId], 'background')`
+  instead of a walk, de-duplicated while in flight. It runs only while
+  signed in (`storedUser()`): nothing is sent for a user who hasn't connected
+  AniList, whatever the renderer asks. The answer is kept in the provider's
+  `offListDetails` map, never under `anilistAnimeDetails` (ToU), and goes out
+  through `onDetailsWritten`. `cachedDetails` answers from that map on a
+  store miss, so a reopen sends nothing (`detailsStale` reads the store only,
+  so a memo entry is never stale). A chunk that answered without the title
+  memoizes `null`, so it isn't asked again this session; a request that threw
+  memoizes nothing. `background` puts it under the user's reads and writes
+  and T10's paging, and above the walk and the id-map warmup, on the shared
+  30/min budget.
 - **`getCalendar`**: `Page.media(id_in)` with `nextAiringEpisode`, chunked by
   50, matched on `id`, adult titles filtered by `displayAdultContent`.
 - **`getRelated(ref)`** returns `Media.relations` edges with MANGA dropped,

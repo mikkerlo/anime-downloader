@@ -94,6 +94,96 @@ describe('useLibraryStore', () => {
   })
 })
 
+// #771: a fresh open arms one Recently viewed record, which the page takes at
+// its first paint; back, view switches and a re-click arm nothing.
+describe('useLibraryStore — pending Recently viewed record', () => {
+  it('openAnime(5) arms 5, and takePendingRecord(5) is true once, then false', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(5)
+    expect(store.pendingRecordId).toBe(5)
+    expect(store.takePendingRecord(5)).toBe(true)
+    expect(store.pendingRecordId).toBe(null)
+    expect(store.takePendingRecord(5)).toBe(false)
+  })
+
+  it('takePendingRecord(6) after openAnime(5) is false and keeps 5 pending', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(5)
+    expect(store.takePendingRecord(6)).toBe(false)
+    expect(store.pendingRecordId).toBe(5)
+    expect(store.takePendingRecord(5)).toBe(true)
+  })
+
+  it('re-opening the current id does not re-arm it once taken', () => {
+    const store = useLibraryStore()
+    store.navigate('home')
+    store.openAnime(5)
+    expect(store.takePendingRecord(5)).toBe(true)
+    store.openAnime(5)
+    expect(store.pendingRecordId).toBe(null)
+    expect(store.takePendingRecord(5)).toBe(false)
+  })
+
+  it('a newer open overwrites the pending id', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(5)
+    store.openAnime(6)
+    expect(store.pendingRecordId).toBe(6)
+  })
+
+  it('closeAnime and navigate never arm it', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(1)
+    store.openAnime(2)
+    expect(store.takePendingRecord(2)).toBe(true)
+    store.closeAnime()
+    expect(store.animeByView.search).toBe(1)
+    expect(store.pendingRecordId).toBe(null)
+    store.navigate('home')
+    store.navigate('search')
+    expect(store.pendingRecordId).toBe(null)
+    store.closeAnime()
+    expect(store.pendingRecordId).toBe(null)
+  })
+
+  it('closeAnime clears a pending id that is the title being closed', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(5)
+    store.closeAnime()
+    expect(store.pendingRecordId).toBe(null)
+    // A later mount of 5 on another stack (a view switch) is not a fresh open.
+    expect(store.takePendingRecord(5)).toBe(false)
+  })
+
+  it('closeAnime keeps a pending id that belongs to another title', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(5)
+    store.navigate('home')
+    store.openAnime(7)
+    store.openAnime(8)
+    expect(store.takePendingRecord(8)).toBe(true)
+    store.navigate('search')
+    store.openAnime(9)
+    store.navigate('home')
+    store.closeAnime()
+    expect(store.animeByView.home).toBe(7)
+    expect(store.pendingRecordId).toBe(9)
+  })
+
+  it('a non-stacked view arms nothing', () => {
+    const store = useLibraryStore()
+    store.navigate('settings')
+    store.openAnime(99)
+    expect(store.pendingRecordId).toBe(null)
+  })
+})
+
 // #570: one request per view load for the ids with a cached poster.
 describe('useLibraryStore — poster ids', () => {
   function stubApi(getCachedPosterIds: () => Promise<number[]>): void {

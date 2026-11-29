@@ -179,6 +179,8 @@ describe('AnimeCard — list status pill (#783)', () => {
     expect(
       pill(rate('watching', 5, null), { anime: { ...anime, numberOfEpisodes: 0 } }).text()
     ).toBe('Watching 5')
+    // A tracker total of 0 (Shikimori's airing shows) is unknown too.
+    expect(pill(rate('watching', 5, 0)).text()).toBe('Watching 5/24')
   })
 
   it('watching with no episode in reads "Watching"', () => {

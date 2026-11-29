@@ -378,6 +378,8 @@ describe('useTrackersStore — cardRateFor', () => {
       episodes: 3,
       total: 12
     })
+    // The MAL id path reads the overlaid row, keeping the tracker's total.
+    expect(store.cardRateFor(101, 9001)).toBe(store.cardRateFor(101))
   })
 
   it('a queued-only title is found by MAL id, not by smotret id, with no total', async () => {
@@ -460,7 +462,9 @@ describe('useTrackersStore — cardRateFor', () => {
           listed('shikimori', 9003, 102, 'dropped', { updatedAt: 100 }),
           listed('shikimori', 9004, 102, 'watching', { updatedAt: 300 }),
           listed('shikimori', 9005, 103, 'on_hold', { updatedAt: null }),
-          listed('shikimori', 9006, 103, 'planned', { updatedAt: 5 })
+          listed('shikimori', 9006, 103, 'planned', { updatedAt: 5 }),
+          listed('shikimori', 9007, 104, 'completed', { updatedAt: 50 }),
+          listed('shikimori', 9008, 104, 'dropped', { updatedAt: 50 })
         ])
       }
     })
@@ -470,6 +474,8 @@ describe('useTrackersStore — cardRateFor', () => {
     expect(store.cardRateFor(103)?.status).toBe('planned')
     // Each MAL id still reads its own row.
     expect(store.cardRateFor(101, 9002)?.status).toBe('planned')
+    // A tie keeps the first row in list order.
+    expect(store.cardRateFor(104)?.status).toBe('completed')
   })
 
   it('returns the stored object: repeated calls are identical until the index changes', async () => {

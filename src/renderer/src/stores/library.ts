@@ -6,7 +6,7 @@
 // view; the store collapses that into direct action calls.
 
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, markRaw } from 'vue'
 
 export type LibraryView =
   | 'home'
@@ -87,6 +87,10 @@ export const useLibraryStore = defineStore('library', () => {
   // page takes it at its first paint, so back, a view switch (a remount) and a
   // re-click of the title shown record nothing.
   const pendingRecordId = ref<number | null>(null)
+  // The card a title was opened from (#781), as a plain, raw copy: the detail
+  // page's fallback hero when `get-anime` fails before anything painted. The
+  // page clears it at its first paint, and `closeAnime` for the closed title.
+  const openedSnapshotForAnime = ref<Record<number, AnimeSearchResult>>({})
 
   function loadPosterIds(): Promise<void> {
     posterIdsInFlight ??= Promise.resolve()
@@ -141,7 +145,7 @@ export const useLibraryStore = defineStore('library', () => {
     return id
   }
 
-  function openAnime(id: number, focusEpisodeInt?: string): void {
+  function openAnime(id: number, focusEpisodeInt?: string, snapshot?: AnimeSearchResult): void {
     const view = currentView.value
     if (!isStackedView(view)) return
     const current = animeByView.value[view]
@@ -150,6 +154,9 @@ export const useLibraryStore = defineStore('library', () => {
     }
     if (focusEpisodeInt) {
       focusEpisodeIntForAnime.value[id] = focusEpisodeInt
+    }
+    if (snapshot) {
+      openedSnapshotForAnime.value[id] = markRaw(JSON.parse(JSON.stringify(snapshot)))
     }
     animeByView.value[view] = id
     if (current !== id) pendingRecordId.value = id
@@ -169,12 +176,24 @@ export const useLibraryStore = defineStore('library', () => {
     // A title closed before it painted (offline, no cache) was not viewed, and
     // a later mount of it on another stack is not a fresh open.
     if (pendingRecordId.value === animeByView.value[view]) pendingRecordId.value = null
+    const closing = animeByView.value[view]
+    if (closing != null) clearOpenedSnapshot(closing)
     animeByView.value[view] = stack.length > 0 ? stack.pop()! : null
   }
 
   function clearFocusEpisode(id: number): void {
     if (focusEpisodeIntForAnime.value[id] !== undefined) {
       delete focusEpisodeIntForAnime.value[id]
+    }
+  }
+
+  function openedSnapshot(id: number): AnimeSearchResult | undefined {
+    return openedSnapshotForAnime.value[id]
+  }
+
+  function clearOpenedSnapshot(id: number): void {
+    if (openedSnapshotForAnime.value[id] !== undefined) {
+      delete openedSnapshotForAnime.value[id]
     }
   }
 
@@ -197,6 +216,9 @@ export const useLibraryStore = defineStore('library', () => {
     consumePendingSettingsTrackerId,
     openAnime,
     closeAnime,
-    clearFocusEpisode
+    clearFocusEpisode,
+    openedSnapshotForAnime,
+    openedSnapshot,
+    clearOpenedSnapshot
   }
 })

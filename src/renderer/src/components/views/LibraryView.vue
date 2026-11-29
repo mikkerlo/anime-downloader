@@ -202,7 +202,7 @@ function toggleSelected(anime: AnimeSearchResult): void {
 
 function onCardClick(anime: AnimeSearchResult): void {
   if (selectMode.value) toggleSelected(anime);
-  else libraryStore.openAnime(anime.id);
+  else libraryStore.openAnime(anime.id, undefined, anime);
 }
 
 function openExport(): void {

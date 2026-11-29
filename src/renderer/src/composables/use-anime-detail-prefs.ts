@@ -27,7 +27,9 @@ export function useAnimeDetailPrefs(): {
       translationType.value = initialPrefsValue
       return
     }
-    translationType.value = ((await window.api.getSetting('translationType')) as string) || 'subRu'
+    // A failed read keeps the default, so the detail page can't hang on "Loading…" (#781).
+    const saved = await window.api.getSetting('translationType').catch(() => null)
+    translationType.value = (saved as string) || 'subRu'
   }
 
   function applyDownloadedTranslationDefault(snapshot: {

@@ -51,6 +51,31 @@ const recentlyViewed = useRecentlyViewedStore();
 
 const anime = ref<AnimeDetail | null>(null);
 const loading = ref(true);
+// A cold open whose `get-anime` failed with nothing painted (#781). Set until a
+// load paints the title; the fallback page shows it with Back and Retry.
+const loadError = ref<string | null>(null);
+
+function loadErrorText(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.replace(/^Error invoking remote method '[^']*': /, '');
+}
+
+// The fallback page's hero (#781): the card the title was opened from, else its
+// Recently viewed entry (Home loads that list at startup and stays mounted).
+const fallbackSnapshot = computed<AnimeSearchResult | null>(
+  () =>
+    libraryStore.openedSnapshot(props.animeId) ??
+    recentlyViewed.entries.find((e) => e.animeId === props.animeId)?.anime ??
+    null
+);
+const fallbackTitle = computed(() =>
+  fallbackSnapshot.value ? _getAnimeName(fallbackSnapshot.value) : `Title #${props.animeId}`
+);
+const fallbackPoster = computed(() =>
+  fallbackSnapshot.value?.posterUrlSmall
+    ? getPosterSrc(props.animeId, fallbackSnapshot.value.posterUrlSmall, libraryStore.posterIds)
+    : ''
+);
 
 // Attached Shared Libraries (#578). A title that is only on a drive renders in
 // the attached form, from the drive's snapshot, with no network and no
@@ -243,8 +268,9 @@ function onMouseBack(e: MouseEvent): void {
 
 onMounted(async () => {
   window.addEventListener('mouseup', onMouseBack);
-  playerMode.value =
-    ((await window.api.getSetting('playerMode')) as string as typeof playerMode.value) || 'system';
+  // A failed settings read keeps the default rather than hanging on "Loading…" (#781).
+  const savedPlayerMode = await window.api.getSetting('playerMode').catch(() => null);
+  playerMode.value = (savedPlayerMode as string as typeof playerMode.value) || 'system';
   await prefs.loadInitialTranslationType(props.initialPrefs?.translationType);
 
   window.api
@@ -322,11 +348,24 @@ watch(appOffline, (offline) => {
     return;
   }
   if (loading.value) return;
+  // As before #781: the online edge shows "Loading…", not the online error.
+  loadError.value = null;
+  reloadDetail();
+});
+
+// Loads a page that painted nothing: the back-online edge above, and Retry on
+// the fallback page (#781). `loadError` stays set until the load settles, so a
+// Retry keeps the fallback (Back, "Retrying…") on screen instead of "Loading…".
+function reloadDetail(): void {
+  if (loading.value || disposed) return;
   loading.value = true;
   void loadDetail().then((current) => {
-    if (current && anime.value) void trackerRate.loadTrackerData(chronology.loadRelated);
+    if (!current || !anime.value) return;
+    // The mount tail matched the queue against a page with no title.
+    updateDownloadGroups(downloadsStore.groups);
+    void trackerRate.loadTrackerData(chronology.loadRelated);
   });
-});
+}
 
 // Cache paint, then the network (#196). False when the mount was superseded.
 async function loadDetail(): Promise<boolean> {
@@ -344,8 +383,10 @@ async function loadDetail(): Promise<boolean> {
       cachedAt.value = cached.cachedAt;
       cacheStale.value = cached.stale;
       loading.value = false;
+      loadError.value = null;
       renderedFromCache = true;
       recordViewOnce(strippedAnime(), cached.data.myAnimeListId ?? null);
+      libraryStore.clearOpenedSnapshot(props.animeId);
       // Single file scan per open (#196) — the background getAnime refresh below
       // does NOT re-run it. Settled together, so a failed translations fetch
       // can't skip the scan that marks downloaded episodes (#781).
@@ -376,6 +417,7 @@ async function loadDetail(): Promise<boolean> {
       dataSource.value = res.source;
       // Also the back-online load of a page that painted nothing offline.
       recordViewOnce(strippedAnime(), res.data?.myAnimeListId ?? null);
+      libraryStore.clearOpenedSnapshot(props.animeId);
       // No setAnimeCache here: the get-anime handler already persisted the
       // fresh detail on an 'api' response, so a renderer echo would only
       // rewrite the store file a second time.
@@ -386,8 +428,13 @@ async function loadDetail(): Promise<boolean> {
       }
     } catch (err) {
       console.error('Failed to load anime detail view:', err);
+      // Nothing painted: the fallback page (Back, the error, Retry), not a blank one.
+      if (!disposed && gen === loadGeneration && !anime.value) loadError.value = loadErrorText(err);
     } finally {
-      if (!disposed && gen === loadGeneration) loading.value = false;
+      if (!disposed && gen === loadGeneration) {
+        loading.value = false;
+        if (anime.value) loadError.value = null;
+      }
     }
   }
   return true;
@@ -657,7 +704,7 @@ const ratings = computed(() =>
 
 <template>
   <main class="detail-view">
-    <div v-if="loading" class="status-text">Loading…</div>
+    <div v-if="loading && !loadError" class="status-text">Loading…</div>
 
     <div v-else-if="anime" class="body">
       <div class="detail-hero">
@@ -1044,7 +1091,64 @@ const ratings = computed(() =>
         </div>
       </div>
     </div>
-    <OfflineNotice v-else-if="appOffline" reason="This title needs an internet connection" />
+    <div
+      v-else-if="appOffline || loadError"
+      class="body load-fallback"
+      :data-testid="appOffline ? 'detail-offline' : 'detail-load-error'"
+    >
+      <div class="detail-hero">
+        <div class="detail-top">
+          <div v-if="fallbackPoster" class="detail-poster">
+            <img :src="fallbackPoster" :alt="fallbackTitle" />
+          </div>
+          <div class="detail-meta">
+            <button class="btn btn-ghost btn-sm back-btn" @click="libraryStore.closeAnime()">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                width="15"
+                height="15"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"
+                />
+              </svg>
+              Back
+            </button>
+            <h2 class="fallback-title" data-testid="detail-fallback-title">
+              {{ fallbackTitle }}
+            </h2>
+          </div>
+        </div>
+      </div>
+      <OfflineNotice v-if="appOffline" reason="This title needs an internet connection" />
+      <div v-else class="empty-state">
+        <div class="es-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"
+            />
+          </svg>
+        </div>
+        <p>Couldn't load this title from smotret-anime.</p>
+        <p class="load-error-text">{{ loadError }}</p>
+        <button
+          type="button"
+          class="retry-btn"
+          data-testid="detail-load-retry"
+          :disabled="loading"
+          @click="reloadDetail"
+        >
+          {{ loading ? 'Retrying…' : 'Retry' }}
+        </button>
+      </div>
+    </div>
     <CleanupModal
       v-if="cleanupModalOpen && anime"
       :anime-id="props.animeId"
@@ -1449,5 +1553,54 @@ const ratings = computed(() =>
 .attached-form.unplugged .detail-poster img {
   opacity: 0.45;
   filter: grayscale(0.8);
+}
+
+/* The fallback page (#781): the hero's h1 look, on an h2 (no title painted). */
+.detail-meta .fallback-title {
+  font-family: var(--font-display);
+  font-size: 2.1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+.load-fallback .empty-state {
+  padding: 48px 20px;
+}
+
+.load-fallback .empty-state p {
+  margin-bottom: 8px;
+}
+
+.load-fallback .load-error-text {
+  color: var(--text-faint);
+  font-size: 0.85rem;
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+
+.retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  padding: 8px 14px;
+  border-radius: var(--radius-btn);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.retry-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.retry-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 </style>

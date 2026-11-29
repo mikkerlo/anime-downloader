@@ -388,7 +388,7 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
               :on-drive="posterOnDrive(anime)"
               @toggle-star="toggleStar(plain(anime))"
               @toggle-priority="togglePriority(plain(anime))"
-              @click="libraryStore.openAnime(anime.id)"
+              @click="libraryStore.openAnime(anime.id, undefined, plain(anime))"
             />
             <div class="local-badges">
               <span
@@ -474,7 +474,7 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
             :prioritized="priorityIds.has(anime.id)"
             @toggle-star="toggleStar"
             @toggle-priority="togglePriority"
-            @click="libraryStore.openAnime(anime.id)"
+            @click="libraryStore.openAnime(anime.id, undefined, anime)"
           />
         </div>
         <div v-else-if="searched && shownLocal.length === 0" class="empty-state">

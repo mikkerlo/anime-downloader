@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { isProxy, reactive } from 'vue'
 import { useLibraryStore } from '../../src/renderer/src/stores/library'
 
 beforeEach(() => {
@@ -181,6 +182,56 @@ describe('useLibraryStore — pending Recently viewed record', () => {
     store.navigate('settings')
     store.openAnime(99)
     expect(store.pendingRecordId).toBe(null)
+  })
+})
+
+// #781: the card a title was opened from, for the detail page's fallback hero
+// when `get-anime` fails before anything painted.
+describe('useLibraryStore — opened snapshot', () => {
+  const card = (id: number, title = `Card ${id}`): AnimeSearchResult =>
+    ({ id, title, posterUrlSmall: `p${id}.jpg` }) as unknown as AnimeSearchResult
+
+  it('openAnime(id, undefined, snapshot) keeps a plain copy for openedSnapshot(id)', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    const source = reactive(card(5))
+    store.openAnime(5, undefined, source)
+    const got = store.openedSnapshot(5)
+    expect(got).toEqual(card(5))
+    expect(isProxy(got)).toBe(false)
+    expect(got).not.toBe(source)
+    expect(store.openedSnapshot(6)).toBeUndefined()
+  })
+
+  it('clearOpenedSnapshot(id), the first paint, clears only that id', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(5, undefined, card(5))
+    store.openAnime(6, undefined, card(6))
+    store.clearOpenedSnapshot(5)
+    expect(store.openedSnapshot(5)).toBeUndefined()
+    expect(store.openedSnapshot(6)).toEqual(card(6))
+  })
+
+  it('closeAnime clears the snapshot of the title being closed, and only that one', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(5, undefined, card(5))
+    store.openAnime(6, undefined, card(6))
+    store.closeAnime()
+    expect(store.openedSnapshot(6)).toBeUndefined()
+    expect(store.openedSnapshot(5)).toEqual(card(5))
+    expect(store.activeAnimeId).toBe(5)
+  })
+
+  it('an open without a snapshot leaves an earlier one for that id', () => {
+    const store = useLibraryStore()
+    store.navigate('home')
+    store.openAnime(5, undefined, card(5, 'First'))
+    store.openAnime(5)
+    expect(store.openedSnapshot(5)?.title).toBe('First')
+    store.openAnime(5, undefined, card(5, 'Second'))
+    expect(store.openedSnapshot(5)?.title).toBe('Second')
   })
 })
 

@@ -2,8 +2,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import AnimeDetailView from '../../../src/renderer/src/components/views/AnimeDetailView.vue'
+import HomeView from '../../../src/renderer/src/components/views/HomeView.vue'
 import { useTrackersStore } from '../../../src/renderer/src/stores/trackers'
+import { useLibraryStore } from '../../../src/renderer/src/stores/library'
+import { useDownloadsStore } from '../../../src/renderer/src/stores/downloads'
 import { offlineApi, type OfflineApi } from '../../helpers/offline-api'
 import { trackerAccounts } from '../../helpers/tracker-accounts'
 
@@ -814,5 +819,227 @@ describe('AnimeDetailView — a failed source renders the rest (#781)', () => {
     } finally {
       process.off('unhandledRejection', unhandled)
     }
+  })
+})
+
+describe('AnimeDetailView — the fallback page when get-anime fails (#781)', () => {
+  const card = (): AnimeSearchResult =>
+    ({
+      id: 1,
+      title: 'Card Title',
+      titles: { romaji: 'Kaado' },
+      posterUrlSmall: 'card-poster.jpg',
+      numberOfEpisodes: 1,
+      type: 'movie',
+      typeTitle: 'Movie',
+      year: 0,
+      season: ''
+    }) as unknown as AnimeSearchResult
+
+  const queuedGroup = (): EpisodeGroup =>
+    ({
+      translationId: 700,
+      animeName: 'Tesuto',
+      animeId: 1,
+      episodeInt: '1',
+      episodeLabel: 'Episode 1',
+      quality: 720,
+      translationType: 'subRu',
+      author: 'A',
+      video: null,
+      subtitle: null,
+      mergeStatus: 'pending',
+      hasMergeEntry: false
+    }) as EpisodeGroup
+
+  it('cold open, get-anime rejects, no cache, online: the snapshot hero, Back, the error and Retry; Retry paints the page', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let resolveRetry: (v: unknown) => void = () => {}
+    const getAnime = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          "Error invoking remote method 'get-anime': TypeError: json.data.episodes is not iterable"
+        )
+      )
+      .mockImplementationOnce(() => new Promise((r) => (resolveRetry = r)))
+    const recentlyViewedRecord = vi.fn().mockResolvedValue([])
+    installApi({ getAnime, extra: { recentlyViewedRecord } })
+    const library = useLibraryStore()
+    library.navigate('search')
+    library.openAnime(1, undefined, card())
+    // A paused download for the title is already queued when the page opens.
+    useDownloadsStore().groups = [queuedGroup()]
+
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+
+    const page = wrapper.find('[data-testid="detail-load-error"]')
+    expect(page.exists()).toBe(true)
+    expect(page.find('[data-testid="detail-fallback-title"]').text()).toBe('Kaado')
+    expect(page.find('.detail-poster img').attributes('src')).toBe('card-poster.jpg')
+    expect(page.find('.back-btn').exists()).toBe(true)
+    expect(page.text()).toContain("Couldn't load this title from smotret-anime.")
+    expect(page.text()).toContain('TypeError: json.data.episodes is not iterable')
+    expect(page.text()).not.toContain('Error invoking remote method')
+    const retry = page.find('[data-testid="detail-load-retry"]')
+    expect(retry.text()).toBe('Retry')
+    expect(wrapper.find('.body:not(.load-fallback)').exists()).toBe(false)
+    // Nothing painted, so nothing is recorded as viewed.
+    expect(recentlyViewedRecord).not.toHaveBeenCalled()
+
+    await retry.trigger('click')
+    await flushPromises()
+    // In flight: still the fallback, with Back, and "Retrying…" disabled.
+    expect(getAnime).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('Loading…')
+    expect(wrapper.find('[data-testid="detail-load-error"] .back-btn').exists()).toBe(true)
+    const inFlight = wrapper.find('[data-testid="detail-load-retry"]')
+    expect(inFlight.text()).toBe('Retrying…')
+    expect(inFlight.attributes('disabled')).toBeDefined()
+    // A second click while in flight loads nothing more.
+    await inFlight.trigger('click')
+    expect(getAnime).toHaveBeenCalledTimes(2)
+
+    resolveRetry({ source: 'api', data: detail() })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-load-error"]').exists()).toBe(false)
+    expect(wrapper.find('.body').exists()).toBe(true)
+    expect(wrapper.find('h1').text()).toBe('Tesuto')
+    expect(wrapper.findAll('.ep-row')).toHaveLength(1)
+    // The queued group shows without waiting for the queue to change.
+    expect(wrapper.find('.btn-outline.danger').text()).toBe('Cancel all')
+    expect(recentlyViewedRecord).toHaveBeenCalledTimes(1)
+    // First paint clears the snapshot.
+    expect(library.openedSnapshot(1)).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('a cache paint is a first paint too: it clears the opened snapshot', async () => {
+    installApi({
+      getAnimeCache: vi.fn().mockResolvedValue({ data: detail(), cachedAt: Date.now() }),
+      getAnime: vi.fn(() => new Promise(() => {}))
+    })
+    const library = useLibraryStore()
+    library.navigate('library')
+    library.openAnime(1, undefined, card())
+    library.openAnime(2, undefined, { ...card(), id: 2 })
+    library.closeAnime()
+    expect(library.openedSnapshot(1)).toEqual(card())
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('Tesuto')
+    expect(library.openedSnapshot(1)).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('a Retry that fails again keeps the fallback page with the new error', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const getAnime = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('first'))
+      .mockRejectedValueOnce(new Error('second'))
+    installApi({ getAnime })
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="detail-load-error"]').text()).toContain('first')
+    // No snapshot and no Recently viewed entry: the id.
+    expect(wrapper.find('[data-testid="detail-fallback-title"]').text()).toBe('Title #1')
+    expect(wrapper.find('[data-testid="detail-load-error"] .detail-poster').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="detail-load-retry"]').trigger('click')
+    await flushPromises()
+    expect(getAnime).toHaveBeenCalledTimes(2)
+    const page = wrapper.find('[data-testid="detail-load-error"]')
+    expect(page.text()).toContain('second')
+    expect(page.find('[data-testid="detail-load-retry"]').text()).toBe('Retry')
+    expect(page.find('[data-testid="detail-load-retry"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('with no snapshot, the hero comes from Recently viewed, which Home loads at startup without being visited', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const entry: RecentlyViewedEntry = {
+      animeId: 1,
+      malId: null,
+      anime: { ...card(), titles: { romaji: 'Rireki' } } as AnimeSearchResult,
+      viewedAt: 1
+    }
+    installApi({
+      getAnime: vi.fn().mockRejectedValue(new Error('smotret down')),
+      extra: {
+        recentlyViewedList: vi.fn().mockResolvedValue([entry]),
+        homeGetContinueWatching: vi.fn().mockResolvedValue([]),
+        libraryGet: vi.fn().mockResolvedValue([])
+      }
+    })
+    // App.vue mounts Home at startup and keeps it (`v-show`), so its
+    // Recently viewed load has run before any title opens. A lazy mount of Home
+    // would leave the list empty here.
+    const appSource = readFileSync(resolve(__dirname, '../../../src/renderer/src/App.vue'), 'utf8')
+    expect(appSource).toMatch(/<HomeView v-show="/)
+    const library = useLibraryStore()
+    library.navigate('calendar')
+    const home = mount(HomeView)
+    await flushPromises()
+    expect(library.currentView).toBe('calendar')
+    // A Calendar open passes no card.
+    library.openAnime(1)
+
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+    expect(library.openedSnapshot(1)).toBeUndefined()
+    expect(wrapper.find('[data-testid="detail-fallback-title"]').text()).toBe('Rireki')
+    expect(
+      wrapper.find('[data-testid="detail-load-error"] .detail-poster img').attributes('src')
+    ).toBe('card-poster.jpg')
+    wrapper.unmount()
+    home.unmount()
+  })
+
+  it('a failed settings read still paints the page, not "Loading…" forever', async () => {
+    // The two reads the mount awaits before anything else.
+    const getSetting = vi.fn(async (key: string) => {
+      if (key === 'playerMode' || key === 'translationType') throw new Error('store read failed')
+      return false
+    })
+    installApi({ extra: { getSetting } })
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Loading…')
+    expect(wrapper.find('.body').exists()).toBe(true)
+    expect(wrapper.find('h1').text()).toBe('Tesuto')
+    expect(getSetting).toHaveBeenCalledWith('playerMode')
+    expect(getSetting).toHaveBeenCalledWith('translationType')
+    // The defaults: Subtitles (RU) selected.
+    expect((wrapper.find('.ep-toolbar select').element as HTMLSelectElement).value).toBe('subRu')
+    wrapper.unmount()
+  })
+
+  it('offline, no cache: the offline notice keeps its wording and gains the hero and Back', async () => {
+    const offline = offlineApi('offline-manual')
+    installApi({
+      getAnimeCache: vi.fn().mockResolvedValue(null),
+      getAnime: vi.fn().mockRejectedValue(new Error('Offline: network access is turned off')),
+      offline
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const library = useLibraryStore()
+    library.navigate('library')
+    library.openAnime(1, undefined, card())
+    const wrapper = mount(AnimeDetailView, { props: { animeId: 1 } })
+    await flushPromises()
+    const page = wrapper.find('[data-testid="detail-offline"]')
+    expect(page.exists()).toBe(true)
+    expect(page.find('[data-testid="offline-notice"] p').text()).toBe(
+      'This title needs an internet connection'
+    )
+    expect(page.find('[data-testid="detail-fallback-title"]').text()).toBe('Kaado')
+    expect(page.find('[data-testid="detail-load-retry"]').exists()).toBe(false)
+    await page.find('.back-btn').trigger('click')
+    expect(library.activeAnimeId).toBe(null)
+    // closeAnime clears the closed title's snapshot.
+    expect(library.openedSnapshot(1)).toBeUndefined()
+    wrapper.unmount()
   })
 })

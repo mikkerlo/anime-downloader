@@ -30,6 +30,8 @@ defineExpose({ focusInput });
 const results = ref<AnimeSearchResult[]>([]);
 const loading = ref(false);
 const searched = ref(false);
+// The last submit's `searchAnime` failure (#781); cleared on each submit.
+const remoteError = ref<string | null>(null);
 const starredIds = reactive(new Set<number>());
 const priorityIds = reactive(new Set<number>());
 
@@ -205,6 +207,7 @@ async function search(): Promise<void> {
   tooShort.value = false;
   loading.value = true;
   searched.value = true;
+  remoteError.value = null;
   typeFilter.value = 'all';
   // The local query goes first, so its section paints while the remote loads.
   let localDone: Promise<void> = Promise.resolve();
@@ -213,19 +216,27 @@ async function search(): Promise<void> {
   try {
     const response = await window.api.searchAnime(q);
     results.value = response.data;
-    // One call for the whole result set — cheaper than the N sequential
-    // `libraryHas` round-trips below, which predate it.
-    await loadPriority();
-    for (const anime of results.value) {
-      if (await window.api.libraryHas(anime.id)) {
-        starredIds.add(anime.id);
-      } else {
-        starredIds.delete(anime.id);
-      }
-    }
   } catch (err) {
     console.error('Search failed:', err);
     results.value = [];
+    remoteError.value = err instanceof Error ? err.message : String(err);
+  }
+  // The star/priority overlay on its own (#781): its failure keeps the results.
+  try {
+    if (!remoteError.value) {
+      // One call for the whole result set — cheaper than the N sequential
+      // `libraryHas` round-trips below, which predate it.
+      await loadPriority();
+      for (const anime of results.value) {
+        if (await window.api.libraryHas(anime.id)) {
+          starredIds.add(anime.id);
+        } else {
+          starredIds.delete(anime.id);
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Search star overlay failed:', err);
   } finally {
     loading.value = false;
   }
@@ -476,6 +487,18 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
             @toggle-priority="togglePriority"
             @click="libraryStore.openAnime(anime.id, undefined, anime)"
           />
+        </div>
+        <div v-else-if="remoteError" class="empty-state" data-testid="search-remote-error">
+          <div class="es-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"
+              />
+            </svg>
+          </div>
+          <p>Couldn't search smotret-anime. {{ remoteError }}</p>
         </div>
         <div v-else-if="searched && shownLocal.length === 0" class="empty-state">
           <div class="es-icon">

@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import SearchView from '../../../src/renderer/src/components/views/SearchView.vue'
 import LibraryView from '../../../src/renderer/src/components/views/LibraryView.vue'
 import { offlineApi, type OfflineApi } from '../../helpers/offline-api'
+import { useLibraryStore } from '../../../src/renderer/src/stores/library'
 import {
   accountsState,
   trackerEntry,
@@ -114,6 +115,70 @@ describe('SearchView', () => {
 
     expect(wrapper.find('.poster-grid').exists()).toBe(false)
     expect(wrapper.find('.empty-state p').text()).toContain('No titles match')
+  })
+
+  // #781: the star/priority overlay shared the search's try, so its failure
+  // wiped results that had loaded, and a failed search read as no matches.
+  it('a failing star overlay keeps both result cards', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    stubApi({
+      searchAnime: vi.fn().mockResolvedValue({ data: [anime(1, 'TV'), anime(2, 'TV')] }),
+      libraryHas: vi.fn().mockRejectedValue(new Error('library read failed')),
+      libraryGetPriority: vi.fn().mockResolvedValue([])
+    })
+    const wrapper = mount(SearchView)
+    await wrapper.find('input.search-input').setValue('x')
+    await wrapper.find('form.search-wrap').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.findAll('.poster-grid .acard')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="search-remote-error"]').exists()).toBe(false)
+  })
+
+  it('a failed search shows the error, not "No titles match your search."; the next submit clears it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const searchAnime = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('smotret down'))
+      .mockResolvedValueOnce({ data: [] })
+    stubApi({
+      searchAnime,
+      libraryHas: vi.fn().mockResolvedValue(false),
+      libraryGetPriority: vi.fn().mockResolvedValue([])
+    })
+    const wrapper = mount(SearchView)
+    await wrapper.find('input.search-input').setValue('x')
+    await wrapper.find('form.search-wrap').trigger('submit')
+    await flushPromises()
+
+    const err = wrapper.find('[data-testid="search-remote-error"]')
+    expect(err.exists()).toBe(true)
+    expect(err.text()).toContain("Couldn't search smotret-anime.")
+    expect(err.text()).toContain('smotret down')
+    expect(wrapper.text()).not.toContain('No titles match your search.')
+
+    await wrapper.find('form.search-wrap').trigger('submit')
+    await flushPromises()
+    // The new answer is "no matches", not the stale error.
+    expect(wrapper.find('[data-testid="search-remote-error"]').exists()).toBe(false)
+    expect(wrapper.find('.empty-state p').text()).toContain('No titles match')
+  })
+
+  it('a remote card click passes the card as the detail page snapshot (#781)', async () => {
+    stubApi({
+      searchAnime: vi.fn().mockResolvedValue({ data: [anime(1, 'TV')] }),
+      libraryHas: vi.fn().mockResolvedValue(false),
+      libraryGetPriority: vi.fn().mockResolvedValue([])
+    })
+    const wrapper = mount(SearchView)
+    const library = useLibraryStore()
+    library.navigate('search')
+    await wrapper.find('input.search-input').setValue('x')
+    await wrapper.find('form.search-wrap').trigger('submit')
+    await flushPromises()
+    await wrapper.find('.poster-grid .acard').trigger('click')
+    expect(library.activeAnimeId).toBe(1)
+    expect(library.openedSnapshot(1)).toEqual(anime(1, 'TV'))
   })
 })
 

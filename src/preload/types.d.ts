@@ -129,6 +129,8 @@ interface Api {
     version: string
     path: string
     encoders: string[]
+    /** Installed but can't run without Rosetta 2 (#652); only on macOS, only when unavailable. */
+    needsRosetta?: true
   }>
   ffmpegDelete: () => Promise<void>
   downloadPickDir: () => Promise<StoragePickDirResult>

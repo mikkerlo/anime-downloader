@@ -54,7 +54,7 @@ function showFoundLibrary(): void {
   libraryStore.navigate('library');
 }
 const { currentView, activeAnimeId, activeFocusEpisodeInt } = storeToRefs(libraryStore);
-const { playerState, animePrefs } = storeToRefs(playerStore);
+const { playerState, openSeq, animePrefs } = storeToRefs(playerStore);
 const { shortcuts, ffmpegDownloading, ffmpegProgress, ffmpegError } = storeToRefs(settingsStore);
 
 const searchViewRef = ref<InstanceType<typeof SearchView> | null>(null);
@@ -174,8 +174,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="app">
-    <Sidebar />
-    <div class="app-main">
+    <!-- Out of the Tab order while the player covers them (#790). -->
+    <Sidebar :inert="!!playerState" />
+    <div class="app-main" :inert="!!playerState">
       <!-- Why this launch didn't start from its config.json (#648); above every view. -->
       <StartupNoticeBanner />
       <div class="app-views">
@@ -198,8 +199,10 @@ onBeforeUnmount(() => {
         <WatchTogetherView v-if="currentView === 'watch-together'" />
       </div>
     </div>
+    <!-- One instance per open request (#790): a second open while one plays remounts. -->
     <PlayerView
       v-if="playerState"
+      :key="openSeq"
       :file-path="playerState.filePath"
       :stream-url="playerState.streamUrl"
       :subtitle-content="playerState.subtitleContent"

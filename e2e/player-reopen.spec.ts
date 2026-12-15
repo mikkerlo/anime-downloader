@@ -221,6 +221,10 @@ test('Tab never lands behind an open player (#790)', async () => {
   await withApp('anime-dl-player-tab-', async (page, file) => {
     const fileA = file('tab-a-ep3')
     makeClip(fileA, CLIP_SECONDS)
+    // The opener: a control behind the player, focused by keyboard before the open.
+    const opener = page.locator('.sidebar').getByRole('button', { name: 'Library', exact: true })
+    await opener.focus()
+    await expect(opener).toBeFocused()
     await openTestPlayer(page, A, fileA)
     await playFrom(page, 0)
 
@@ -241,5 +245,7 @@ test('Tab never lands behind an open player (#790)', async () => {
     expect(behind, `Tab stops behind the player, first few: ${landed.join(' | ')}`).toBe(0)
     await page.locator('.close-btn').first().click()
     await expect(page.locator('video')).toHaveCount(0)
+    // Once the inert lifts, focus is handed back to the opener, not left on <body>.
+    await expect(opener).toBeFocused()
   })
 })

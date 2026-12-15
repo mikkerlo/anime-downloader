@@ -59,6 +59,21 @@ const { shortcuts, ffmpegDownloading, ffmpegProgress, ffmpegError } = storeToRef
 
 const searchViewRef = ref<InstanceType<typeof SearchView> | null>(null);
 
+// The views behind an open player are inert, which blurs the control that opened
+// it. Hand focus back to that control once the player closes and the inert has
+// lifted, so a keyboard user resumes where they were instead of at <body>.
+let playerOpener: HTMLElement | null = null;
+watch(playerState, (next, prev) => {
+  if (next && !prev) {
+    const el = document.activeElement;
+    playerOpener = el instanceof HTMLElement && el !== document.body ? el : null;
+  } else if (!next && prev) {
+    const el = playerOpener;
+    playerOpener = null;
+    if (el) void nextTick(() => el.isConnected && el.focus());
+  }
+});
+
 // Reload shortcuts when leaving the settings view in case the user rebound any.
 watch(currentView, (next, prev) => {
   if (prev === 'settings' && next !== 'settings') void settingsStore.loadShortcuts();

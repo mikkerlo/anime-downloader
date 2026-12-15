@@ -7,7 +7,7 @@
 // (`player-lifecycle-scope.test.ts`), so this pins the mount mechanism at the
 // App.vue seam with a recording stub in its place, and the focus half
 // (`inert` on the views behind the player) as attributes. happy-dom reflects
-// `inert` but does not apply its focus rules; `e2e/player-reopen.spec.ts`
+// `inert` but has no Tab order to take it out of; `e2e/player-reopen.spec.ts`
 // covers Tab.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { defineComponent, h, onBeforeUnmount } from 'vue'
@@ -182,6 +182,68 @@ describe('App.vue — the views behind an open player are inert (#790)', () => {
     player.closePlayer()
     await flushPromises()
     expect(wrapper.element.querySelectorAll('[inert]')).toHaveLength(0)
+    wrapper.unmount()
+  })
+})
+
+describe('App.vue — focus returns to the opener on close (#793 review)', () => {
+  // The opener (an episode's Play button) sits in `.app-main`, which goes inert
+  // while the player is open; a browser blurs it, so without a restore a
+  // keyboard user lands on <body> after closing. happy-dom refuses focus()
+  // inside an inert subtree (so a restore before the inert lifts stays on
+  // <body>) but does not blur an element whose ancestor turns inert, so the
+  // blur is done by hand.
+  function opener(wrapper: VueWrapper, label: string): HTMLButtonElement {
+    const button = document.createElement('button')
+    button.textContent = label
+    wrapper.find('.app-main').element.appendChild(button)
+    return button
+  }
+
+  it('puts focus back on the element that had it when the player opened', async () => {
+    const wrapper = shallowMount(App, {
+      attachTo: document.body,
+      global: { plugins: [pinia], stubs: { PlayerView: PlayerViewStub } }
+    })
+    await flushPromises()
+    const player = usePlayerStore()
+    const play = opener(wrapper, 'Play ep 3')
+    play.focus()
+    expect(document.activeElement).toBe(play)
+
+    player.openPlayer(payload(7201))
+    await flushPromises()
+    play.blur()
+    expect(document.activeElement).toBe(document.body)
+
+    // A second open while the player is up keeps the first opener.
+    player.openPlayer(payload(7202))
+    await flushPromises()
+
+    player.closePlayer()
+    await flushPromises()
+    expect(document.activeElement).toBe(play)
+    wrapper.unmount()
+  })
+
+  it('leaves focus alone when the opener is gone by the time the player closes', async () => {
+    const wrapper = shallowMount(App, {
+      attachTo: document.body,
+      global: { plugins: [pinia], stubs: { PlayerView: PlayerViewStub } }
+    })
+    await flushPromises()
+    const player = usePlayerStore()
+    const play = opener(wrapper, 'Play ep 3')
+    play.focus()
+
+    player.openPlayer(payload(7201))
+    await flushPromises()
+    play.remove()
+
+    player.closePlayer()
+    await flushPromises()
+    expect(play.isConnected).toBe(false)
+    expect(document.activeElement).toBe(document.body)
     wrapper.unmount()
   })
 })

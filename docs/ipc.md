@@ -156,7 +156,7 @@ Renderer composables that own broadcast subscriptions (e.g. `useTrackerRate`, `u
 | `download:pause-all` | invoke | Pause all downloading/queued items |
 | `download:resume-all` | invoke | Resume all paused items |
 | `download:restart-all-failed` | invoke | Restart all failed downloads (re-fetch URLs) |
-| `ffmpeg:check` | invoke | Detect ffmpeg version + encoders |
+| `ffmpeg:check` | invoke | Detect ffmpeg version + encoders: `FfmpegInfo` `{ available, version, path, encoders, needsRosetta? }`. `needsRosetta: true` (#652, macOS only) marks an installed ffmpeg that can't run without Rosetta 2; never rejects |
 | `ffmpeg:delete` | invoke | Delete downloaded ffmpeg/ffprobe binaries |
 | `ffmpeg:download-progress` | send | FFmpeg/ffprobe download progress on first launch. Payload `{ status, progress?, message? }` — `message` is set only on `status: 'failed'` and carries the user-facing reason the install failed (#469): the `ffmpeg:`-prefixed extractor wrap, the `!res.ok` text, the unsupported-platform throw, or a dressed-up transport error. `useSettingsStore` parks it in `ffmpegError`, which keeps the first-launch overlay up with a Dismiss button instead of hiding it as though the install had worked |
 | `fpcalc:download-progress` | send | Chromaprint fpcalc download progress on first launch. Both progress channels send `status: 'deferred'` when the app went offline mid-install (#567): the renderer drops the overlay without an error, and the online kick-off retries |

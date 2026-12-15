@@ -23,7 +23,6 @@ import {
 } from './auto-downloader'
 import * as fs from 'fs'
 import * as path from 'path'
-import { execFile } from 'child_process'
 import {
   ensureFfmpeg,
   getFfmpegPath,
@@ -31,7 +30,9 @@ import {
   clearFfmpegPaths,
   getFfmpegDir,
   ffmpegInstallPaths,
-  verifyBinary
+  verifyBinary,
+  checkFfmpegAt,
+  type FfmpegInfo
 } from './ffmpeg-binaries'
 import * as shikimori from './shikimori'
 import { SmotretApi } from './smotret-api'
@@ -933,46 +934,8 @@ prepareOffline.registerStep(
   })
 )
 
-interface FfmpegInfo {
-  available: boolean
-  version: string
-  path: string
-  encoders: string[]
-}
-
 function checkFfmpeg(): Promise<FfmpegInfo> {
-  const ffmpegPath = getFfmpegPath()
-  const result: FfmpegInfo = { available: false, version: '', path: ffmpegPath, encoders: [] }
-  if (!ffmpegPath || !fs.existsSync(ffmpegPath)) return Promise.resolve(result)
-
-  return verifyBinary(ffmpegPath).then((check) => {
-    if (!check.ok) {
-      console.error(`[ffmpeg] Not available at ${ffmpegPath}:`, check.error)
-      return result
-    }
-
-    const firstLine = check.version
-    const versionMatch = firstLine.match(/ffmpeg version (\S+)/)
-    result.available = true
-    result.version = versionMatch ? versionMatch[1] : firstLine
-    console.log(`[ffmpeg] Found: ${result.version} at ${ffmpegPath}`)
-
-    // Detect available HEVC encoders
-    return new Promise<FfmpegInfo>((resolve) => {
-      execFile(ffmpegPath, ['-encoders'], { timeout: 5000 }, (err2, stdout2) => {
-        if (!err2) {
-          const candidates = ['libx265', 'hevc_nvenc', 'hevc_amf', 'hevc_qsv', 'hevc_videotoolbox']
-          for (const enc of candidates) {
-            if (stdout2.includes(enc)) {
-              result.encoders.push(enc)
-            }
-          }
-          console.log(`[ffmpeg] Available HEVC encoders: ${result.encoders.join(', ') || 'none'}`)
-        }
-        resolve(result)
-      })
-    })
-  })
+  return checkFfmpegAt(getFfmpegPath())
 }
 
 function rememberAnimeMeta(detail: AnimeDetail): void {

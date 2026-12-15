@@ -440,8 +440,13 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
         }
         resolve(v)
       }
-      enc = spawn(ffmpegPath, ffmpegArgs, { stdio: ['ignore', 'pipe', 'ignore'] })
-      probe = spawn(ffprobePath, ffprobeArgs, { stdio: ['pipe', 'pipe', 'ignore'] })
+      // A spawn errno Node throws instead of emitting (#652) resolves '' too.
+      try {
+        enc = spawn(ffmpegPath, ffmpegArgs, { stdio: ['ignore', 'pipe', 'ignore'] })
+        probe = spawn(ffprobePath, ffprobeArgs, { stdio: ['pipe', 'pipe', 'ignore'] })
+      } catch {
+        return done('')
+      }
       enc.on('error', () => done(''))
       probe.on('error', () => done(''))
       // EPIPE is expected when ffprobe exits after the first packet while
@@ -595,12 +600,17 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
   ): Promise<{ video: number; audio: number; nextKeyframe: number }> {
     const run = (args: string[]): Promise<string> =>
       new Promise((resolve) => {
-        execFile(
-          getFfprobePath(),
-          ['-v', 'error', ...args, '-of', 'csv=p=0', filePath],
-          { timeout: 10_000 },
-          (err, stdout) => resolve(err ? '' : String(stdout))
-        )
+        try {
+          execFile(
+            getFfprobePath(),
+            ['-v', 'error', ...args, '-of', 'csv=p=0', filePath],
+            { timeout: 10_000 },
+            (err, stdout) => resolve(err ? '' : String(stdout))
+          )
+        } catch {
+          // A spawn errno Node throws instead of reporting (#652).
+          resolve('')
+        }
       })
     return Promise.all([
       run([
@@ -940,7 +950,7 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
 
     // A run settles once, on `close` (#631). Node doesn't order a child's
     // `exit` against its stdout `end`, which is also why `readFirstProbeLine`
-    // waits for `close` (src/main/streaming/index.ts:460), and only at `close`
+    // waits for `close` (src/main/streaming/index.ts:465), and only at `close`
     // are the exit code and all of this run's stdout and stderr in. A drive
     // gone under the open fd (#582) doesn't fail the run: ffmpeg logs "Error
     // during demuxing: Input/output error", treats it as the end of its input

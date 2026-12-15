@@ -325,7 +325,12 @@ interface AttachedLibraryInfo {
 }
 
 type SharedLibraryAttachResult =
-  | { ok: true; library: AttachedLibraryInfo; ffmpegMissing?: { mkvCount: number } }
+  | {
+      ok: true
+      library: AttachedLibraryInfo
+      /** `needsRosetta` (#652): installed, but can't run on this Mac without Rosetta 2. */
+      ffmpegMissing?: { mkvCount: number; needsRosetta?: true }
+    }
   | { ok: false; error: string }
 
 interface AttachedTitleItem {

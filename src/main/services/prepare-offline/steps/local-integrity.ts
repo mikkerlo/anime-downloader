@@ -3,7 +3,8 @@
 // player's record's (#660), then every record's the store holds, in the
 // chain's order (#674), then the auto-download subscription's, never the
 // first (#676)), larger than 0 bytes, with a duration ffprobe can
-// read; and `.part` files no download owns are
+// read (an ffprobe that needs Rosetta 2, #652, is one line, like a missing
+// one, and blames no episode); and `.part` files no download owns are
 // reported. Only a file under the first name, the one the player looks in,
 // counts as ok. An entry of a title with no `downloadedAnime` record whose file
 // isn't found is stale (#657): skipped and not counted. A file that goes away
@@ -16,6 +17,8 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { titleNames } from '../../../lib/anime-record'
 import { episodeVideoCandidates } from '../../../lib/episode-video-path'
+import type { ProbeDurationResult } from '../../../lib/probe-duration'
+import { NEEDS_ROSETTA } from '../../../lib/spawn-failure'
 import { errorText, type PrepareStep, type PrepareStepResult, worstStatus } from '../index'
 
 type EpisodeMeta = { author?: string; translationId?: number }
@@ -37,10 +40,7 @@ export interface LocalIntegrityStepDeps {
   /** Configured roots that aren't on disk, `ColdStorageService.missingConfiguredRoots()`. */
   missingRoots(): string[]
   /** The duration ffprobe reads, or an error; null when ffprobe isn't installed. */
-  probeDuration(
-    filePath: string,
-    signal: AbortSignal
-  ): Promise<{ duration: number } | { error: string } | null>
+  probeDuration(filePath: string, signal: AbortSignal): Promise<ProbeDurationResult | null>
   /** A `.part` some queue item still owns (`downloadManager.getActiveDownloadByPath`). */
   isActivePart(partPath: string): boolean
   concurrency?: number
@@ -73,6 +73,7 @@ export function createLocalIntegrityStep(deps: LocalIntegrityStepDeps): PrepareS
       let skipped = 0
       let done = 0
       let noProbe = false
+      let probeNeedsRosetta = false
       ctx.progress({ done, total: episodes.length })
 
       async function one([key, meta]: [string, EpisodeMeta]): Promise<void> {
@@ -130,6 +131,7 @@ export function createLocalIntegrityStep(deps: LocalIntegrityStepDeps): PrepareS
           if (size <= 0) return report('the video file is empty (0 bytes)')
           const probe = await deps.probeDuration(file, ctx.signal)
           if (probe === null) noProbe = true
+          else if ('error' in probe && probe.needsRosetta) probeNeedsRosetta = true
           else if ('error' in probe) return report(`ffprobe can't read it (${probe.error})`)
           else if (!(probe.duration > 0)) return report('ffprobe reads no duration')
           if (foundUnder !== names[0]) {
@@ -164,6 +166,12 @@ export function createLocalIntegrityStep(deps: LocalIntegrityStepDeps): PrepareS
       if (noProbe) {
         details.push({
           text: "ffprobe isn't installed, so durations weren't checked",
+          status: 'warning'
+        })
+      }
+      if (probeNeedsRosetta) {
+        details.push({
+          text: `ffprobe ${NEEDS_ROSETTA}, so durations weren't checked`,
           status: 'warning'
         })
       }

@@ -60,12 +60,8 @@ import type { SyncRunner } from '../services/sync-runner'
 import type { PrepareOfflineService } from '../services/prepare-offline'
 import type { FileCheckResult } from '../lib/episode-file-scan'
 
-export interface FfmpegInfo {
-  available: boolean
-  version: string
-  path: string
-  encoders: string[]
-}
+import type { FfmpegInfo } from '../ffmpeg-binaries'
+export type { FfmpegInfo }
 
 // The episode-file scan result type lives with the scanner (#196). Re-exported
 // here so the long-standing `import { FileCheckResult } from './ipc'` sites stay

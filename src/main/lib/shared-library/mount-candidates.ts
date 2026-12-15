@@ -16,7 +16,9 @@
 // `classifyMounts` marks them, and runs only when the set of candidates gains
 // a path it hasn't classified; each verdict is kept until its path disappears.
 // A path it can't classify is still a candidate. A failed run is retried after
-// `CLASSIFY_RETRY_MS`, not on every scan.
+// `CLASSIFY_RETRY_MS`, not on every scan. The verdict (`kindOf`) also gates
+// the poller's deep scan (#787): only a `local` candidate is scanned below
+// depth 1, so an unclassified one, possibly a mapped network letter, isn't.
 
 import { execFile } from 'child_process'
 import { promises as fsp } from 'fs'
@@ -202,7 +204,11 @@ export interface MountCandidateDeps {
   now: () => number
 }
 
-export type MountCandidates = () => Promise<string[]>
+export interface MountCandidates {
+  (): Promise<string[]>
+  /** The verdict on a path the last listing held; undefined when it has none. */
+  kindOf?(path: string): MountKind | undefined
+}
 
 const defaultUser = (): string => {
   try {
@@ -314,9 +320,11 @@ export function createMountCandidates(
   // tried again once `CLASSIFY_RETRY_MS` has passed.
   let lastSet: string | null = null
   let retryAt = 0
+  let listed = new Set<string>()
 
-  return async () => {
+  const list = async (): Promise<string[]> => {
     const all = await listAll()
+    listed = new Set(all)
     const key = all.join('\0')
     if (key !== lastSet && deps.now() >= retryAt) {
       const present = new Set(all)
@@ -340,4 +348,7 @@ export function createMountCandidates(
     }
     return all.filter((p) => kinds.get(p) !== 'network')
   }
+  return Object.assign(list, {
+    kindOf: (p: string): MountKind | undefined => (listed.has(p) ? kinds.get(p) : undefined)
+  })
 }

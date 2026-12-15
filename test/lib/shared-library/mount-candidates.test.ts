@@ -95,6 +95,57 @@ describe('mount candidates (#574)', () => {
   })
 })
 
+describe('kindOf (#787): the verdict that gates the deep scan', () => {
+  it('the verdict of a classified path, undefined for an unclassified one, and undefined once its path disappears', async () => {
+    let names = ['usb', 'nas', 'odd']
+    const list = createMountCandidates({
+      platform: 'linux',
+      user: 'u',
+      listDirs: async (dir) => (dir === '/mnt' ? names : []),
+      classifyMounts: async (ps) =>
+        new Map(
+          ps
+            .filter((p) => !p.endsWith('odd'))
+            .map((p) => [p, p.endsWith('nas') ? 'network' : 'local'] as const)
+        )
+    })
+    expect(list.kindOf?.('/mnt/usb')).toBeUndefined()
+    expect(await list()).toEqual(['/mnt/usb', '/mnt/odd'])
+    expect(list.kindOf?.('/mnt/usb')).toBe('local')
+    expect(list.kindOf?.('/mnt/nas')).toBe('network')
+    expect(list.kindOf?.('/mnt/odd')).toBeUndefined()
+    names = ['nas', 'odd']
+    await list()
+    expect(list.kindOf?.('/mnt/usb')).toBeUndefined()
+  })
+
+  it('undefined for a path that disappears while a failed classification waits for its retry', async () => {
+    let names = ['usb']
+    let fail = false
+    const list = createMountCandidates({
+      platform: 'linux',
+      user: 'u',
+      listDirs: async (dir) => (dir === '/mnt' ? names : []),
+      classifyMounts: async (ps) => {
+        if (fail) throw new Error('cold')
+        return new Map(ps.map((p) => [p, 'local'] as const))
+      },
+      log: { warn: () => {} },
+      now: () => 0
+    })
+    await list()
+    expect(list.kindOf?.('/mnt/usb')).toBe('local')
+    fail = true
+    names = ['usb', 'new']
+    await list()
+    // In the retry wait, the candidate set changes again without a classification.
+    names = ['new']
+    expect(await list()).toEqual(['/mnt/new'])
+    expect(list.kindOf?.('/mnt/new')).toBeUndefined()
+    expect(list.kindOf?.('/mnt/usb')).toBeUndefined()
+  })
+})
+
 describe('mountParents (#620): the folders whose children are the candidates', () => {
   it.each([
     ['Linux', 'linux', 'u', undefined, ['/media/u', '/run/media/u', '/mnt']],

@@ -5,11 +5,15 @@
 //    and a re-read (the service's `reopenAt`) only when it changed or the
 //    library was unavailable. Gone means unavailable, with `lastSeenAt` kept.
 // 2. the mount candidates (`mount-candidates.ts`, network mounts dropped) are
-//    scanned with `discoverLibraries`, at their root and one level below: a
-//    newly mounted one once, to offer the unknown libraries on it, and every
-//    one while an attached library is unavailable. A known `libraryId` found
-//    at a new path moves there and becomes available. Matching is by
-//    `libraryId`, never by path.
+//    scanned: a newly mounted one once, to offer the unknown libraries on it,
+//    and every one while an attached library is unavailable. A newly mounted
+//    `local` one gets `discoverLibrariesDeep` (#787), down to three folders
+//    below it, once per mount: its roots are kept in `deepRoots`, so a scan
+//    that ran past the budget isn't walked again. Every other scan is
+//    `discoverLibraries`, at the root and one level below, plus the mount's
+//    kept deep roots. An unavailable known `libraryId` found at a new path
+//    moves there and becomes available. Matching is by `libraryId`, never by
+//    path.
 // 3. for each unavailable library at least two folders below its old mount
 //    (`relativeToOldMount`), each candidate's job also checks that relative
 //    path under the candidate: one `stat` of its manifest, then `identify`
@@ -26,7 +30,11 @@
 
 import { promises as fsp } from 'fs'
 import * as path from 'path'
-import { discoverLibraries } from '../../lib/shared-library/discover'
+import {
+  discoverLibraries,
+  discoverLibrariesDeep,
+  type DeepScan
+} from '../../lib/shared-library/discover'
 import {
   CANDIDATE_BUDGET_MS,
   mountParents,
@@ -68,6 +76,8 @@ export interface AvailabilityPollerDeps {
   /** A change signature of `<root>/.anime-dl/manifest.json`, or null when it isn't there. */
   statManifest?: (root: string) => Promise<string | null>
   discover?: (dir: string) => Promise<string[]>
+  /** A newly mounted local candidate's first scan; the default is `discoverLibrariesDeep`. */
+  discoverDeep?: (dir: string) => Promise<DeepScan>
   budgetMs?: number
   intervalMs?: number
   log?: Pick<Console, 'warn'>
@@ -108,6 +118,7 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
   const { target } = deps
   const statManifest = deps.statManifest ?? defaultStatManifest
   const discover = deps.discover ?? discoverLibraries
+  const discoverDeep = deps.discoverDeep ?? ((dir: string) => discoverLibrariesDeep(dir))
   const parents = deps.mountParents ?? mountParents()
   const budgetMs = deps.budgetMs ?? CANDIDATE_BUDGET_MS
   const intervalMs = deps.intervalMs ?? POLL_INTERVAL_MS
@@ -121,6 +132,12 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
   const refused = new Map<string, string>()
   // Mounts already offered, until they disappear: one toast per mount.
   const offered = new Set<string>()
+  // Each mount's deep-scan roots, until it disappears: one deep scan per mount,
+  // kept even when its job ran past the budget, so the retry doesn't walk again.
+  const deepRoots = new Map<string, string[]>()
+  // Each mount's deep scan in progress. Dropped when the mount disappears, so
+  // a scan that outlives its drive keeps nothing for the next drive at that path.
+  const scanning = new Map<string, object>()
   // Each library root found on a mount: its manifest signature and what it held.
   const identified = new Map<string, { sig: string; found: SharedLibraryCandidate | null }>()
 
@@ -204,12 +221,29 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
     return identifyBySig(root, (await statManifest(root)) ?? '')
   }
 
+  async function rootsOn(dir: string): Promise<string[]> {
+    if (!offered.has(dir) && !deepRoots.has(dir) && deps.candidates.kindOf?.(dir) === 'local') {
+      const token = {}
+      scanning.set(dir, token)
+      const scan = await discoverDeep(dir)
+      // The mount went away mid-scan (the job is late anyway): nothing is kept.
+      if (scanning.get(dir) !== token) return []
+      scanning.delete(dir)
+      deepRoots.set(dir, scan.roots)
+      if (scan.stoppedBy) log.warn(`[shared-library] scan of ${dir} stopped at ${scan.stoppedBy}`)
+      return scan.roots
+    }
+    const roots = [...(await discover(dir))]
+    for (const r of deepRoots.get(dir) ?? []) if (!roots.includes(r)) roots.push(r)
+    return roots
+  }
+
   function candidateJob(dir: string): Job {
     return {
       key: dir,
       run: async (late) => {
         const found: SharedLibraryCandidate[] = []
-        for (const root of await discover(dir)) {
+        for (const root of await rootsOn(dir)) {
           if (late()) return
           const c = await identifyAt(root)
           if (c?.libraryId) found.push(c)
@@ -267,6 +301,8 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
     }
     const present = new Set(mounts)
     for (const dir of offered) if (!present.has(dir)) offered.delete(dir)
+    for (const dir of deepRoots.keys()) if (!present.has(dir)) deepRoots.delete(dir)
+    for (const dir of scanning.keys()) if (!present.has(dir)) scanning.delete(dir)
     const under = (root: string, dir: string): boolean =>
       root === dir || root.startsWith(/[\\/]$/.test(dir) ? dir : dir + path.sep)
     for (const root of identified.keys()) {

@@ -1,7 +1,8 @@
 // The availability poller (#581): known roots by `libraryId`, mount candidates
 // one level deep, the relative-path probe for an unavailable library in a
 // subfolder (#620), the found-on-a-drive event once per mount, the async budget
-// with its in-flight set and 2-call cap, network mounts dropped, and no sync fs.
+// with its in-flight set and 2-call cap, network mounts dropped, no sync fs,
+// and the one deep scan of a newly mounted local drive (#787).
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -19,8 +20,11 @@ import {
 import {
   createClassifyMounts,
   createMountCandidates,
-  mountParents
+  mountParents,
+  type MountCandidates,
+  type MountKind
 } from '../../src/main/lib/shared-library/mount-candidates'
+import type { DeepScan } from '../../src/main/lib/shared-library/discover'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 import { cleanup, tempRoot } from '../helpers/shared-library'
 import { FIXTURE_LIBRARY_ID, copyFixtureLibrary } from '../helpers/attached-library'
@@ -73,10 +77,27 @@ function world(known: Record<string, { root: string; available: boolean }>) {
       [...drive.keys()].filter(
         (r) => r === dir || (r.startsWith(sep(dir)) && !/[\\/]/.test(r.slice(sep(dir).length)))
       )
+    ),
+    // Up to three folders below `dir`, as `discoverLibrariesDeep` reads the disk.
+    discoverDeep: vi.fn(
+      async (dir: string): Promise<DeepScan> => ({
+        roots: [...drive.keys()].filter(
+          (r) =>
+            r === dir ||
+            (r.startsWith(sep(dir)) && r.slice(sep(dir).length).split(/[\\/]/).length <= 3)
+        ),
+        stoppedBy: null
+      })
     )
   }
   return { drive, state, dismissed, target, deps }
 }
+
+/** A candidates list that also gives a verdict, as `createMountCandidates` does. */
+const classified = (
+  mounts: () => string[],
+  kindOf: (dir: string) => MountKind | undefined = () => 'local'
+): MountCandidates => Object.assign(async () => mounts(), { kindOf })
 
 function poller(
   w: ReturnType<typeof world>,
@@ -475,6 +496,164 @@ describe('the async budget', () => {
   })
 })
 
+describe('the deep scan of a newly mounted local drive (#787)', () => {
+  const STICK = '/media/u/STICK'
+  const DEEP = '/media/u/STICK/anime/X'
+
+  it("a local mount's first scan is deep; while an unplugged library keeps searching on, the next 3 ticks are shallow", async () => {
+    const w = world({ [L]: { root: '/mnt/gone/Anime', available: false } })
+    w.drive.set(DEEP, U)
+    const { p, onFound } = poller(w, () => [], { candidates: classified(() => [STICK]) })
+    for (let i = 0; i < 4; i++) await p.tick()
+    expect(w.deps.discoverDeep.mock.calls).toEqual([[STICK]])
+    expect(w.deps.discover).toHaveBeenCalledTimes(3)
+    expect(onFound).toHaveBeenCalledTimes(1)
+    expect(onFound.mock.calls[0][0]).toMatchObject({
+      volume: 'STICK',
+      dir: STICK,
+      candidates: [{ libraryId: U, root: DEEP }]
+    })
+  })
+
+  it.each([
+    ['no verdict (kindOf undefined)', () => undefined],
+    ["a 'network' verdict (synthetic: candidates() never lists one)", () => 'network' as const]
+  ])('%s: never deep, only the shallow scan', async (_, kindOf) => {
+    const w = world({})
+    w.drive.set(DEEP, U)
+    const { p, onFound } = poller(w, () => [], { candidates: classified(() => [STICK], kindOf) })
+    await p.tick()
+    expect(w.deps.discoverDeep).not.toHaveBeenCalled()
+    expect(w.deps.discover.mock.calls).toEqual([[STICK]])
+    expect(onFound).not.toHaveBeenCalled()
+  })
+
+  it('candidates without kindOf (export and import resume, the fake worlds) stay shallow', async () => {
+    const w = world({})
+    w.drive.set(DEEP, U)
+    const { p } = poller(w, () => [STICK])
+    await p.tick()
+    expect(w.deps.discoverDeep).not.toHaveBeenCalled()
+  })
+
+  it('unmounted and mounted again: deep again, once', async () => {
+    const w = world({})
+    w.drive.set(DEEP, U)
+    let mounts = [STICK]
+    const { p, onFound } = poller(w, () => [], { candidates: classified(() => mounts) })
+    await p.tick()
+    await p.tick()
+    mounts = []
+    await p.tick()
+    mounts = [STICK]
+    await p.tick()
+    await p.tick()
+    expect(w.deps.discoverDeep).toHaveBeenCalledTimes(2)
+    expect(onFound).toHaveBeenCalledTimes(2)
+  })
+
+  it('a deep scan that runs past the budget is not walked again: the next tick offers its finds from the kept roots, and logs the stop once', async () => {
+    vi.useFakeTimers()
+    const w = world({})
+    w.drive.set(DEEP, U)
+    w.deps.discoverDeep.mockImplementation(
+      (dir: string) =>
+        new Promise<DeepScan>((resolve) =>
+          setTimeout(() => resolve({ roots: [`${dir}/anime/X`], stoppedBy: 'deadline' }), 1500)
+        )
+    )
+    const warn = vi.fn()
+    const { p, onFound } = poller(w, () => [], {
+      candidates: classified(() => [STICK]),
+      log: { warn }
+    })
+    const ticked = async (): Promise<void> => {
+      const t = p.tick()
+      await vi.advanceTimersByTimeAsync(2000)
+      await t
+    }
+
+    // Late: the budget fires at 1 s, the walk resolves at 1.5 s; no offer.
+    await ticked()
+    expect(w.deps.discoverDeep).toHaveBeenCalledTimes(1)
+    expect(onFound).not.toHaveBeenCalled()
+
+    await ticked()
+    expect(w.deps.discoverDeep).toHaveBeenCalledTimes(1)
+    expect(w.deps.discover.mock.calls).toEqual([[STICK]])
+    expect(onFound).toHaveBeenCalledTimes(1)
+    expect(onFound.mock.calls[0][0]).toMatchObject({ candidates: [{ libraryId: U, root: DEEP }] })
+
+    await ticked()
+    const stops = warn.mock.calls.filter(([m]) => String(m).includes('stopped at'))
+    expect(stops).toEqual([[`[shared-library] scan of ${STICK} stopped at deadline`]])
+  })
+
+  it('a deep scan that outlives its drive keeps nothing: another drive at the same path gets its own deep scan', async () => {
+    vi.useFakeTimers()
+    const w = world({})
+    w.drive.set(DEEP, U)
+    // The first drive's walk resolves at 15 s; later walks read the drive at once.
+    w.deps.discoverDeep.mockImplementationOnce(
+      () =>
+        new Promise<DeepScan>((resolve) =>
+          setTimeout(() => resolve({ roots: [DEEP], stoppedBy: null }), 15_000)
+        )
+    )
+    let mounts = [STICK]
+    const { p, onFound } = poller(w, () => [], { candidates: classified(() => mounts) })
+    const ticked = async (): Promise<void> => {
+      const t = p.tick()
+      await vi.advanceTimersByTimeAsync(2000)
+      await t
+    }
+
+    await ticked()
+    // Unplugged while the walk is still running, then another drive at the same path.
+    mounts = []
+    await ticked()
+    w.drive.delete(DEEP)
+    const other = `${STICK}/media/Y`
+    w.drive.set(other, U2)
+    mounts = [STICK]
+    // Skipped while the first walk holds the in-flight slot, until it settles at 15 s
+    // (two ticks of 2 s so far, six more reach 16 s).
+    for (let i = 0; i < 6; i++) await ticked()
+    expect(w.deps.discoverDeep).toHaveBeenCalledTimes(1)
+    await ticked()
+    expect(w.deps.discoverDeep).toHaveBeenCalledTimes(2)
+    expect(onFound).toHaveBeenCalledTimes(1)
+    expect(onFound.mock.calls[0][0]).toMatchObject({ candidates: [{ libraryId: U2, root: other }] })
+  })
+
+  it('a mount offered before it was classified gets no deep scan until a re-plug, even while searching', async () => {
+    const w = world({ [L]: { root: '/mnt/gone/Anime', available: false } })
+    w.drive.set(DEEP, U)
+    const verdict: { kind?: MountKind } = {}
+    let mounts = [STICK]
+    const { p, onFound } = poller(w, () => [], {
+      candidates: classified(
+        () => mounts,
+        () => verdict.kind
+      )
+    })
+    await p.tick()
+    // The 60 s retry classifies it; the mount was already offered.
+    verdict.kind = 'local'
+    for (let i = 0; i < 3; i++) await p.tick()
+    expect(w.deps.discoverDeep).not.toHaveBeenCalled()
+    expect(w.deps.discover).toHaveBeenCalledTimes(4)
+    expect(onFound).not.toHaveBeenCalled()
+
+    mounts = []
+    await p.tick()
+    mounts = [STICK]
+    await p.tick()
+    expect(w.deps.discoverDeep).toHaveBeenCalledTimes(1)
+    expect(onFound).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('network mounts are never probed', () => {
   it('cifs and nfs4 under /mnt: no discover call there; classifyMounts runs once per candidate-set change', async () => {
     const w = world({})
@@ -497,7 +676,9 @@ describe('network mounts are never probed', () => {
     })
     const { p, onFound } = poller(w, () => [], { candidates })
     for (let i = 0; i < 3; i++) await p.tick()
-    expect(w.deps.discover.mock.calls.map(([d]) => d)).toEqual(['/mnt/usb'])
+    // The vfat stick is `local`, so its one scan is the deep one (#787).
+    expect(w.deps.discover).not.toHaveBeenCalled()
+    expect(w.deps.discoverDeep.mock.calls.map(([d]) => d)).toEqual(['/mnt/usb'])
     expect(onFound).toHaveBeenCalledTimes(1)
     expect(classify).toHaveBeenCalledTimes(1)
     names = ['nas', 'nfs', 'usb', 'usb2']
@@ -742,5 +923,71 @@ describe('with the real service (the behaviour difference)', () => {
     m.svc.dismissPrompt([U])
     expect(m.svc.isDismissed(U)).toBe(true)
     expect(m.store.get('sharedLibraryPromptDismissed')).toEqual([U])
+  })
+
+  const allLocal = async (ps: string[]): Promise<Map<string, MountKind>> =>
+    new Map(ps.map((p) => [p, 'local']))
+
+  it('an unknown library two folders below a newly mounted local drive raises the found toast (#787)', async () => {
+    const m = make()
+    const mounts = path.join(tempRoot(), 'mounts')
+    const deep = path.join(mounts, 'STICK', 'anime', 'Fixture library')
+    fs.mkdirSync(path.dirname(deep), { recursive: true })
+    fs.cpSync(copyFixtureLibrary(), deep, { recursive: true })
+    const onFound = vi.fn()
+    const p = createAvailabilityPoller({
+      target: m.svc,
+      candidates: createMountCandidates({ parents: [mounts], classifyMounts: allLocal }),
+      mountParents: mountParents({ parents: [mounts] }),
+      onFound
+    })
+    await p.tick()
+    expect(onFound).toHaveBeenCalledTimes(1)
+    const found = onFound.mock.calls[0][0] as SharedLibraryFound
+    expect(found.volume).toBe('STICK')
+    expect(found.candidates.map((c) => [c.libraryId, c.root])).toEqual([[FIXTURE_LIBRARY_ID, deep]])
+    const res = await m.svc.attach(FIXTURE_LIBRARY_ID, 'videos', 'found')
+    expect(res.ok && res.library.root).toBe(deep)
+  })
+
+  it('a known library opened by hand outside every mount parent is re-found two folders deep on a newly mounted stick (#787)', async () => {
+    const m = make()
+    const home = path.join(tempRoot(), 'home', 'Anime', 'Lib')
+    fs.mkdirSync(path.dirname(home), { recursive: true })
+    fs.cpSync(copyFixtureLibrary(), home, { recursive: true })
+    const [c] = await m.svc.discover(home)
+    const res = await m.svc.attach(c.libraryId!, 'videos')
+    if (!res.ok) throw new Error(res.error)
+
+    const mounts = path.join(tempRoot(), 'mounts')
+    fs.mkdirSync(mounts)
+    const overrides = { parents: [mounts] }
+    const p = createAvailabilityPoller({
+      target: m.svc,
+      candidates: createMountCandidates({ ...overrides, classifyMounts: allLocal }),
+      mountParents: mountParents(overrides),
+      onFound: vi.fn()
+    })
+    await p.tick()
+    expect(m.svc.get(FIXTURE_LIBRARY_ID)!.available).toBe(true)
+
+    // Unplugged: no probe for it, as it was under no mount parent (#620).
+    const away = path.join(tempRoot(), 'unplugged')
+    fs.renameSync(home, away)
+    await p.tick()
+    expect(m.svc.get(FIXTURE_LIBRARY_ID)!.available).toBe(false)
+
+    const moved = path.join(mounts, 'STICK', 'anime', 'Lib')
+    fs.mkdirSync(path.dirname(moved), { recursive: true })
+    fs.renameSync(away, moved)
+    await p.tick()
+    const info = m.svc.get(FIXTURE_LIBRARY_ID)!
+    expect(info.available).toBe(true)
+    expect(info.root).toBe(moved)
+    expect(
+      (m.store.get('attachedLibraries') as Record<string, AttachedLibraryRecord>)[
+        FIXTURE_LIBRARY_ID
+      ].root
+    ).toBe(moved)
   })
 })

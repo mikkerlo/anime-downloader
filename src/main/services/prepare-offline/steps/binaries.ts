@@ -101,7 +101,8 @@ export function createBinariesStep(deps: BinariesStepDeps): PrepareStep {
             failing.push({ name: n, error: check.error, needsRosetta: check.needsRosetta })
         }
         // A binary that needs Rosetta 2 (#652) gets the same x86_64 build from a
-        // fresh download, so it's reported and never deleted or downloaded again.
+        // fresh download, so it's reported and never deleted. (In a mixed ffmpeg
+        // group, repairing the other one still re-fetches both components.)
         const rosetta = failing.filter((f) => f.needsRosetta)
         const names = failing.filter((f) => !f.needsRosetta).map((f) => f.name)
         if (names.length === 0) {

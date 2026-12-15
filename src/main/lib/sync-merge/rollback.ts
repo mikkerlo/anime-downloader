@@ -11,6 +11,10 @@
 // replica's: an equal value with an older clock is replaced but not behind.
 // The runner heals those on the drive. `dismissed` is compared by value, so a
 // replaced `dismissed` is always behind.
+//
+// `takeDismissed` (#794 review): the runner also adjusts on a root change
+// alone, where a drive newer by generation may carry another PC's dismissals.
+// It passes false there, and `dismissed` is left to the 3-way merge.
 
 import { RATE_FIELDS } from '../sync-state/project'
 import { sameValue } from '../sync-state/field-table'
@@ -38,7 +42,8 @@ function olderStone(
 /** `replica` with every field that predates the base's clock for it replaced by the base's. */
 export function rollbackAdjust(
   replica: SyncDoc,
-  base: SyncDoc
+  base: SyncDoc,
+  takeDismissed = true
 ): { doc: SyncDoc; replaced: string[]; behind: string[] } {
   const doc = structuredClone(replica)
   const replaced: string[] = []
@@ -81,7 +86,7 @@ export function rollbackAdjust(
         )
       }
     }
-    if (b.dismissed !== undefined || title.dismissed !== undefined) {
+    if (takeDismissed && (b.dismissed !== undefined || title.dismissed !== undefined)) {
       const next = b.dismissed
       if (JSON.stringify(next ?? []) !== JSON.stringify(title.dismissed ?? [])) {
         replaced.push(`titles.${id}.dismissed`)

@@ -46,6 +46,7 @@ import { consolidateQueue } from '../../src/main/lib/shikimori-queue'
 import { NO_RATE_BEFORE } from '../../src/main/lib/shikimori-rate'
 import { ANILIST_KEYS, MYANIMELIST_KEYS } from '../../src/main/trackers/keys'
 import { conflictsFileOf } from '../../src/main/services/sync-runner/conflicts'
+import { sameRoot } from '../../src/main/services/sync-runner'
 import { overlay, pendingFileOf } from '../../src/main/services/sync-runner/pending'
 import type { SyncLogRecord } from '../../src/main/services/sync-runner/log'
 import type { TrackerItemSettled } from '../../src/main/services/trackers/sync'
@@ -744,6 +745,97 @@ describe('an older replica never rolls this PC back (#789)', () => {
     expect(here(pc, B)).toBe(600)
     expect(here(pc, ANIME)).toBe(600)
     expect(await onDrive(root, B)).toBe(600)
+  })
+
+  // `dismissed` has no clock: the base's is taken only when the drive is not
+  // newer by generation (#794 review).
+  const dismissedHere = (pc: Pc) => pc.store.get('dismissedContinueWatching') as string[]
+  const dismissedOnDrive = async (root: string) =>
+    (await driveDoc(root))!.titles![ID].dismissed ?? []
+
+  it("the stick back at a new root after another PC's edits keeps that PC's dismissal and position", async () => {
+    const { root, libraryId } = await makeLibrary({ doc: titles([ANIME], 600, T0 + 200) })
+    const pc = makePc({ store: { watchProgress: { [`${ID}:1`]: row(600, T0 + 200) } } })
+    pc.offline.value = true
+    await pc.attach(root)
+    await pc.runner.runLibrary(libraryId, 'manual')
+    // PC B: a later position, and episode 3 dismissed from Continue Watching.
+    await writeDrive(root, titles([ANIME], 900, T0 + 400, { dismissed: ['3'] }))
+    const moved = path.join(path.dirname(root), 'F')
+    fs.renameSync(root, moved)
+    expect(await pc.attached.reopenAt(libraryId, moved)).toBe(true)
+    const res = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(here(pc, ANIME)).toBe(900)
+    expect(await onDrive(moved, ANIME)).toBe(900)
+    expect(await dismissedOnDrive(moved)).toEqual(['3'])
+    expect(dismissedHere(pc)).toEqual([`${ID}:3`])
+    expect(res.libraries[0].olderReplica).toEqual({ behind: 0, written: false })
+  })
+
+  /** T2's stick (3) and copy (1); this PC dismisses episode 3 while on the copy. */
+  async function dismissOnCopy() {
+    const d0 = titles([ANIME], 100, T0 + 100)
+    const { root, libraryId } = await makeLibrary({ doc: d0 })
+    const copyRoot = path.join(path.dirname(root), 'Copy')
+    fs.cpSync(root, copyRoot, { recursive: true })
+    await writeDrive(root, d0)
+    await writeDrive(root, d0)
+    const pc = makePc({ store: { watchProgress: { [`${ID}:1`]: row(100, T0 + 100) } } })
+    pc.offline.value = true
+    await pc.attach(root)
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(await pc.attached.reopenAt(libraryId, copyRoot)).toBe(true)
+    pc.store.set('dismissedContinueWatching', [`${ID}:3`])
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(await dismissedOnDrive(copyRoot)).toEqual(['3'])
+    expect(await baseOf(pc, libraryId)).toMatchObject({ stateGeneration: 3 })
+    return { pc, root, libraryId, d0 }
+  }
+
+  it('the switch back to the original at an equal generation keeps a copy-era dismissal and writes it there', async () => {
+    const { pc, root, libraryId } = await dismissOnCopy()
+    expect(await driveGeneration(root)).toBe(3)
+    expect(await pc.attached.reopenAt(libraryId, root)).toBe(true)
+    const res = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(dismissedHere(pc)).toEqual([`${ID}:3`])
+    expect(await dismissedOnDrive(root)).toEqual(['3'])
+    expect(res.libraries[0].olderReplica).toEqual({ behind: 1, written: true })
+  })
+
+  it('the fork that remains: once another PC takes the original past the base, its dismissed set merges as a newer side', async () => {
+    const { pc, root, libraryId, d0 } = await dismissOnCopy()
+    await writeDrive(root, d0)
+    expect(await driveGeneration(root)).toBe(4)
+    expect(await pc.attached.reopenAt(libraryId, root)).toBe(true)
+    await pc.runner.runLibrary(libraryId, 'manual')
+    // The documented trade-off: the original lacks the copy-era dismissal, which reads as its removal.
+    expect(dismissedHere(pc)).toEqual([])
+    expect(await dismissedOnDrive(root)).toEqual([])
+  })
+
+  it('a base root spelled with a trailing separator is the same root: no root rule', async () => {
+    const d = titles([ANIME], 100, T0 + 100)
+    const { root, libraryId } = await makeLibrary({ doc: d })
+    await writeDrive(root, d)
+    const pc = makePc({ store: { watchProgress: { [`${ID}:1`]: row(600, T0 + 200) } } })
+    pc.offline.value = true
+    await pc.attach(root)
+    await pc.bases.write(`library-${libraryId}`, {
+      stateGeneration: 1,
+      root: `${root}${path.sep}`,
+      doc: titles([ANIME], 600, T0 + 200)
+    })
+    const res = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(here(pc, ANIME)).toBe(100)
+    expect(res.libraries[0].olderReplica).toBeUndefined()
+  })
+
+  it('sameRoot: resolved, and case-insensitive on Windows only', () => {
+    expect(sameRoot('/media/u/STICK/Lib/', '/media/u/STICK/Lib', 'linux')).toBe(true)
+    expect(sameRoot('/media/u/STICK/./Lib', '/media/u/STICK/Lib', 'linux')).toBe(true)
+    expect(sameRoot('/media/u/stick/Lib', '/media/u/STICK/Lib', 'linux')).toBe(false)
+    expect(sameRoot('E:\\Anime\\Lib\\', 'e:\\anime\\lib', 'win32')).toBe(true)
+    expect(sameRoot('E:\\Anime\\Lib', 'F:\\Anime\\Lib', 'win32')).toBe(false)
   })
 })
 

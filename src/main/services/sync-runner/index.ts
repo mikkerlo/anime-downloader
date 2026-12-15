@@ -313,6 +313,20 @@ function errCode(err: unknown): string | undefined {
   return (err as NodeJS.ErrnoException | null)?.code
 }
 
+/**
+ * Whether two library roots name the same folder for the root rule (#789):
+ * resolved (no trailing separator, no `.` segments), and case-insensitive on
+ * Windows, so a root that never moved never reads as a root change.
+ */
+export function sameRoot(a: string, b: string, platform = process.platform): boolean {
+  const p = platform === 'win32' ? path.win32 : path.posix
+  const norm = (r: string): string => {
+    const n = p.resolve(r)
+    return platform === 'win32' ? n.toLowerCase() : n
+  }
+  return norm(a) === norm(b)
+}
+
 const WATCHED_PATH = /^titles\.([^.]+)\.watch\.(.+)\.watched$/
 
 /**
@@ -813,10 +827,18 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
     // The rollback check (#789): a lower generation, or a root other than the
     // one the base was formed against. `behind` is healed by the drive write.
     let behind: string[] = []
-    const lower = !!base && isRollback(read.state?.generation ?? null, base.stateGeneration)
-    const moved = !!base && base.root !== undefined && base.root !== lib.root
+    const driveGeneration = read.state?.generation ?? null
+    const lower = !!base && isRollback(driveGeneration, base.stateGeneration)
+    const moved = !!base && base.root !== undefined && !sameRoot(base.root, lib.root)
     if (base && (lower || moved)) {
-      const r = rollbackAdjust(libDoc, normalizeDoc(base.doc))
+      // `dismissed` has no clock: the base's is taken only when the drive isn't
+      // newer by generation (#794 review). A drive above the base carries
+      // another PC's writes, and its dismissals merge as that side's.
+      const notNewer =
+        driveGeneration !== null &&
+        base.stateGeneration !== null &&
+        driveGeneration <= base.stateGeneration
+      const r = rollbackAdjust(libDoc, normalizeDoc(base.doc), notNewer)
       libDoc = r.doc
       behind = r.behind.filter((p) => {
         const mm = /^(?:titles|tombstones)\.([^.]+)\./.exec(p)

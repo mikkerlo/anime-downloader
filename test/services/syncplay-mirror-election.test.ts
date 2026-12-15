@@ -935,7 +935,8 @@ describe('SyncplayClient — the room speaking back through our own mirror (#277
   // B's ordering, direction two — a **characterisation**, not a requirement.
   // Delivered after the reopen's push, the clear does de-adopt a live player.
   // That is precisely why the design argues the renderer's unmount ordering
-  // (`PlayerView` is `v-if`-gated, no `key`, no `<KeepAlive>`, one mount site)
+  // (`PlayerView` is `v-if`-gated, keyed by the per-open `openSeq` (#790), no
+  // `<KeepAlive>`, one mount site)
   // rather than testing for it at runtime — the channel is payload-free and has
   // nothing to feed a guard with. Nobody should "fix" this case.
   it('de-adopts a live player if a player-closed clear arrives after its first push', () => {

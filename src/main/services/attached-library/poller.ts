@@ -135,6 +135,9 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
   // Each mount's deep-scan roots, until it disappears: one deep scan per mount,
   // kept even when its job ran past the budget, so the retry doesn't walk again.
   const deepRoots = new Map<string, string[]>()
+  // Each mount's deep scan in progress. Dropped when the mount disappears, so
+  // a scan that outlives its drive keeps nothing for the next drive at that path.
+  const scanning = new Map<string, object>()
   // Each library root found on a mount: its manifest signature and what it held.
   const identified = new Map<string, { sig: string; found: SharedLibraryCandidate | null }>()
 
@@ -220,7 +223,12 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
 
   async function rootsOn(dir: string): Promise<string[]> {
     if (!offered.has(dir) && !deepRoots.has(dir) && deps.candidates.kindOf?.(dir) === 'local') {
+      const token = {}
+      scanning.set(dir, token)
       const scan = await discoverDeep(dir)
+      // The mount went away mid-scan (the job is late anyway): nothing is kept.
+      if (scanning.get(dir) !== token) return []
+      scanning.delete(dir)
       deepRoots.set(dir, scan.roots)
       if (scan.stoppedBy) log.warn(`[shared-library] scan of ${dir} stopped at ${scan.stoppedBy}`)
       return scan.roots
@@ -294,6 +302,7 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
     const present = new Set(mounts)
     for (const dir of offered) if (!present.has(dir)) offered.delete(dir)
     for (const dir of deepRoots.keys()) if (!present.has(dir)) deepRoots.delete(dir)
+    for (const dir of scanning.keys()) if (!present.has(dir)) scanning.delete(dir)
     const under = (root: string, dir: string): boolean =>
       root === dir || root.startsWith(/[\\/]$/.test(dir) ? dir : dir + path.sep)
     for (const root of identified.keys()) {

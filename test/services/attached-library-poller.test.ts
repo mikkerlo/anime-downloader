@@ -589,6 +589,43 @@ describe('the deep scan of a newly mounted local drive (#787)', () => {
     expect(stops).toEqual([[`[shared-library] scan of ${STICK} stopped at deadline`]])
   })
 
+  it('a deep scan that outlives its drive keeps nothing: another drive at the same path gets its own deep scan', async () => {
+    vi.useFakeTimers()
+    const w = world({})
+    w.drive.set(DEEP, U)
+    // The first drive's walk resolves at 15 s; later walks read the drive at once.
+    w.deps.discoverDeep.mockImplementationOnce(
+      () =>
+        new Promise<DeepScan>((resolve) =>
+          setTimeout(() => resolve({ roots: [DEEP], stoppedBy: null }), 15_000)
+        )
+    )
+    let mounts = [STICK]
+    const { p, onFound } = poller(w, () => [], { candidates: classified(() => mounts) })
+    const ticked = async (): Promise<void> => {
+      const t = p.tick()
+      await vi.advanceTimersByTimeAsync(2000)
+      await t
+    }
+
+    await ticked()
+    // Unplugged while the walk is still running, then another drive at the same path.
+    mounts = []
+    await ticked()
+    w.drive.delete(DEEP)
+    const other = `${STICK}/media/Y`
+    w.drive.set(other, U2)
+    mounts = [STICK]
+    // Skipped while the first walk holds the in-flight slot, until it settles at 15 s
+    // (two ticks of 2 s so far, six more reach 16 s).
+    for (let i = 0; i < 6; i++) await ticked()
+    expect(w.deps.discoverDeep).toHaveBeenCalledTimes(1)
+    await ticked()
+    expect(w.deps.discoverDeep).toHaveBeenCalledTimes(2)
+    expect(onFound).toHaveBeenCalledTimes(1)
+    expect(onFound.mock.calls[0][0]).toMatchObject({ candidates: [{ libraryId: U2, root: other }] })
+  })
+
   it('a mount offered before it was classified gets no deep scan until a re-plug, even while searching', async () => {
     const w = world({ [L]: { root: '/mnt/gone/Anime', available: false } })
     w.drive.set(DEEP, U)

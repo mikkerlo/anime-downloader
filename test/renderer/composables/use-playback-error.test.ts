@@ -278,6 +278,63 @@ describe('usePlaybackError: nothing happens (e)', () => {
   })
 })
 
+describe("usePlaybackError: a successor's error during a predecessor's wait (#788 review)", () => {
+  it('ep1 errors, the user moves to ep2, ep2 errors, the library stays available: ep2 gets its overlay', async () => {
+    const r = rig({ libraryId: 'lib-1', exists: true })
+    const ep1 = r.pe.onElementError(DECODE)
+    await flushPromises()
+    r.state.token = 'ep2'
+    const ep2 = r.pe.onElementError(DECODE)
+    await flushPromises()
+    r.wait.resolve(false)
+    await Promise.all([ep1, ep2])
+    expect(r.pe.kind.value).toBe('decode')
+    expect(r.checkFile).toHaveBeenCalledTimes(1)
+    expect(r.calls).toEqual(['save', 'pause', 'teardown'])
+  })
+
+  it('the same, with the library gone: one #582 overlay, ep2 torn down once', async () => {
+    const r = rig({ libraryId: 'lib-1' })
+    const ep1 = r.pe.onElementError(DECODE)
+    await flushPromises()
+    r.state.token = 'ep2'
+    const ep2 = r.pe.onElementError(DECODE)
+    await flushPromises()
+    r.wait.resolve(true)
+    await Promise.all([ep1, ep2])
+    expect(r.driveDisconnect.disconnected.value).toBe(true)
+    expect(r.pe.kind.value).toBeNull()
+    expect(r.calls).toEqual(['save', 'pause', 'teardown'])
+  })
+
+  it('a successor on a file not on an attached drive: its own check while ep1 still waits', async () => {
+    const r = rig({ libraryId: 'lib-1', exists: false })
+    const ep1 = r.pe.onElementError(DECODE)
+    await flushPromises()
+    r.state.token = 'ep2'
+    r.state.libraryId = ''
+    await r.pe.onElementError(DECODE)
+    expect(r.pe.kind.value).toBe('gone')
+    r.wait.resolve(true)
+    await ep1
+    expect(r.driveDisconnect.disconnected.value).toBe(false)
+    expect(r.savePosition).toHaveBeenCalledTimes(1)
+  })
+
+  it('a second error on the same source during the wait is the same check', async () => {
+    const r = rig({ libraryId: 'lib-1', exists: true })
+    const first = r.pe.onElementError(DECODE)
+    await flushPromises()
+    const second = r.pe.onElementError(DECODE)
+    await flushPromises()
+    expect(r.waitForUnavailable).toHaveBeenCalledTimes(1)
+    r.wait.resolve(false)
+    await Promise.all([first, second])
+    expect(r.checkFile).toHaveBeenCalledTimes(1)
+    expect(r.savePosition).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('usePlaybackError: Retry (f)', () => {
   it('a reopen that plays clears the overlay', async () => {
     const r = rig({ exists: false })

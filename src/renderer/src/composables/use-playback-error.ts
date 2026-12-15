@@ -63,7 +63,10 @@ export function usePlaybackError(deps: {
   const kind = ref<PlaybackErrorKind | null>(null)
   const retrying = ref(false)
   const retryError = ref('')
-  let checking = false
+  // The source a check is running for. A second error on that same source is
+  // the same failure; a successor's error, arriving while a predecessor's
+  // check still waits, starts its own.
+  let checkingToken: string | null = null
 
   function overlayUp(): boolean {
     return !!kind.value || deps.driveDisconnect.disconnected.value || deps.isOverlayUp()
@@ -72,11 +75,12 @@ export function usePlaybackError(deps: {
   async function onElementError(err: { code: number } | null): Promise<void> {
     const filePath = deps.getFilePath()
     if (!filePath || !err || err.code === MEDIA_ERR_ABORTED || deps.isPartial()) return
-    if (checking || overlayUp() || deps.isSourceSwapInFlight() || deps.isUnmounted()) return
+    if (overlayUp() || deps.isSourceSwapInFlight() || deps.isUnmounted()) return
     const token = deps.getSourceToken()
+    if (checkingToken === token) return
     const stale = (): boolean =>
       deps.isUnmounted() || deps.isSourceSwapInFlight() || deps.getSourceToken() !== token
-    checking = true
+    checkingToken = token
     try {
       const drive = await deps.driveDisconnect.onVideoError(stale)
       if (drive === 'overlay') {
@@ -98,7 +102,7 @@ export function usePlaybackError(deps: {
       retryError.value = ''
       kind.value = check.exists ? 'decode' : 'gone'
     } finally {
-      checking = false
+      if (checkingToken === token) checkingToken = null
     }
   }
 

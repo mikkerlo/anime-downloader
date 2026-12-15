@@ -76,35 +76,40 @@ export function useDriveDisconnect(deps: {
     show(deps.getLibraryId())
   }
 
-  // One check at a time: a stall followed by its `error` is one disconnect.
-  // A joining caller's staleness test is added to the running check's (#788).
+  // One check per library at a time: a stall followed by its `error` is one
+  // disconnect. Every caller is kept with its staleness test (#788); a caller
+  // that passed none, such as a stall, is fresh for good.
   let checking: {
+    libraryId: string
     run: Promise<'overlay' | 'generic' | 'ignored'>
-    stale: (() => boolean)[]
+    callers: ((() => boolean) | null)[]
   } | null = null
 
   /**
-   * `isStale` is asked after the wait: true (the source changed meanwhile)
-   * means no save and no overlay. So does an overlay main raised during the
-   * wait (`onMseDisconnected`), which already saved before its reset (#788).
+   * `isStale` is asked after the wait. Only when every caller's source has
+   * changed meanwhile is nothing saved or shown, so a successor's error that
+   * joins a predecessor's wait still gets its overlay; each caller re-checks
+   * its own source before acting on the result. An overlay main raised during
+   * the wait (`onMseDisconnected`, which already saved before its reset) also
+   * means no second save (#788).
    */
   function onVideoError(isStale?: () => boolean): Promise<'overlay' | 'generic' | 'ignored'> {
     const id = deps.getLibraryId()
     if (!id || disconnected.value) return Promise.resolve('ignored')
-    if (checking) {
-      if (isStale) checking.stale.push(isStale)
+    if (checking && checking.libraryId === id) {
+      checking.callers.push(isStale ?? null)
       return checking.run
     }
-    const stale: (() => boolean)[] = isStale ? [isStale] : []
+    const callers: ((() => boolean) | null)[] = [isStale ?? null]
     const run = (async (): Promise<'overlay' | 'generic' | 'ignored'> => {
       if (!(await deps.waitForUnavailable(id, deps.waitMs ?? DISCONNECT_WAIT_MS))) return 'generic'
-      if (disconnected.value || stale.some((s) => s())) return 'ignored'
+      if (disconnected.value || callers.every((s) => s !== null && s())) return 'ignored'
       // The source has errored or stalled but still holds its clock.
       deps.savePosition()
       show(id)
       return 'overlay'
     })()
-    const entry = { run, stale }
+    const entry = { libraryId: id, run, callers }
     checking = entry
     void run.finally(() => {
       if (checking === entry) checking = null

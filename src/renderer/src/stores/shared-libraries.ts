@@ -4,17 +4,25 @@
 // subscription for the app's lifetime (Pinia singleton, created by App.vue).
 // The ffmpeg availability is read through the existing `ffmpeg:check` once a
 // library is listed, again on window focus and before each `.mkv` Play, so the
-// missing-ffmpeg banner clears once ffmpeg is installed.
+// missing-ffmpeg banner clears once ffmpeg is installed. An ffmpeg that is
+// installed but needs Rosetta 2 (#652, `needsRosetta` on the check) gets its
+// own text, and the banner clears the same way once Rosetta is installed.
 
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { ROSETTA_INSTALL_COMMAND } from '@shared/rosetta'
 import { formatAgo } from '../utils'
 
 export const FFMPEG_MISSING_REASON =
   "ffmpeg isn't installed on this PC, so MKV episodes can't play. Connect to the internet once to download it, or use Prepare for offline."
 
-export function ffmpegMissingText(mkvCount: number): string {
+export const FFMPEG_NEEDS_ROSETTA_REASON = `ffmpeg needs Rosetta 2 to run on this Mac, so MKV episodes can't play. Install it by running ${ROSETTA_INSTALL_COMMAND} in Terminal.`
+
+export function ffmpegMissingText(mkvCount: number, needsRosetta = false): string {
   const n = `${mkvCount} MKV episode${mkvCount === 1 ? '' : 's'}`
+  if (needsRosetta) {
+    return `ffmpeg needs Rosetta 2 to run on this Mac, so ${n} can't play. MP4 episodes with .ass subtitles still play. Install it by running ${ROSETTA_INSTALL_COMMAND} in Terminal.`
+  }
   return `ffmpeg isn't installed on this PC, so ${n} can't play. MP4 episodes with .ass subtitles still play. Connect to the internet once to download it, or use Prepare for offline.`
 }
 
@@ -133,7 +141,13 @@ export const useSharedLibrariesStore = defineStore('shared-libraries', () => {
   const openingFound = ref<SharedLibraryFound | null>(null)
   // Optimistic until the first check answers, so nothing flashes disabled.
   const ffmpegAvailable = ref(true)
+  // Installed but can't run without Rosetta 2 (#652); false while available.
+  const ffmpegNeedsRosetta = ref(false)
   let ffmpegChecked = false
+  /** The `.mkv` Play tooltip and error while ffmpeg can't run here. */
+  const ffmpegMissingReason = computed(() =>
+    ffmpegNeedsRosetta.value ? FFMPEG_NEEDS_ROSETTA_REASON : FFMPEG_MISSING_REASON
+  )
   // Set by "Show in Library" after an open; LibraryView selects the tab and clears it.
   const focusTab = ref(false)
 
@@ -189,9 +203,12 @@ export const useSharedLibrariesStore = defineStore('shared-libraries', () => {
   async function checkFfmpeg(): Promise<boolean> {
     ffmpegChecked = true
     try {
-      ffmpegAvailable.value = (await window.api.ffmpegCheck())?.available === true
+      const info = await window.api.ffmpegCheck()
+      ffmpegAvailable.value = info?.available === true
+      ffmpegNeedsRosetta.value = !ffmpegAvailable.value && info?.needsRosetta === true
     } catch {
       ffmpegAvailable.value = false
+      ffmpegNeedsRosetta.value = false
     }
     return ffmpegAvailable.value
   }
@@ -296,6 +313,8 @@ export const useSharedLibrariesStore = defineStore('shared-libraries', () => {
     found,
     openingFound,
     ffmpegAvailable,
+    ffmpegNeedsRosetta,
+    ffmpegMissingReason,
     focusTab,
     attachedCount,
     librariesByAnimeId,

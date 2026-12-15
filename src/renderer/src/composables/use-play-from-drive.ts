@@ -5,7 +5,7 @@
 // / previous resolve on the drive the same way.
 
 import { usePlayerStore } from '../stores/player'
-import { FFMPEG_MISSING_REASON, useSharedLibrariesStore } from '../stores/shared-libraries'
+import { useSharedLibrariesStore } from '../stores/shared-libraries'
 
 function translationsOf(ep: AttachedTitleEpisode): {
   id: number
@@ -57,7 +57,7 @@ export function usePlayFromDrive(): {
     const item = ep?.items.find((i) => i.translationId === target.translationId)
     if (!ep || !item) return { message: 'This episode is no longer on the drive.' }
     if (item.container === 'mkv' && !(await shared.checkFfmpeg())) {
-      return { message: FFMPEG_MISSING_REASON }
+      return { message: shared.ffmpegMissingReason }
     }
     const animeName = title.anime.title
     const found = await window.api.playerFindLocalFile(

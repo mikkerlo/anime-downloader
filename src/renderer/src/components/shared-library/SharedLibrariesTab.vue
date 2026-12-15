@@ -9,7 +9,6 @@ import LibraryActionsMenu from './LibraryActionsMenu.vue';
 import { useLibraryStore } from '../../stores/library';
 import {
   DRIVE_NOT_CONNECTED,
-  FFMPEG_MISSING_REASON,
   READ_ONLY_BADGE,
   ROLE_BADGE,
   lastSyncWhen,
@@ -38,7 +37,7 @@ const emit = defineEmits<{ toggleStar: [anime: AnimeSearchResult] }>();
 
 const libraryStore = useLibraryStore();
 const shared = useSharedLibrariesStore();
-const { libraries, ffmpegAvailable, syncStatus, syncing } = storeToRefs(shared);
+const { libraries, ffmpegAvailable, ffmpegNeedsRosetta, syncStatus, syncing } = storeToRefs(shared);
 const sync = useSyncStore();
 const { conflictCount } = storeToRefs(sync);
 const { play } = usePlayFromDrive();
@@ -74,7 +73,7 @@ function playBlockedTitle(
   title: AttachedLibraryTitle
 ): string | undefined {
   if (!lib.available) return notConnectedTitle(lib);
-  return shared.playTarget(title) ? undefined : FFMPEG_MISSING_REASON;
+  return shared.playTarget(title) ? undefined : shared.ffmpegMissingReason;
 }
 </script>
 
@@ -173,7 +172,11 @@ function playBlockedTitle(
       <p v-if="lib.pathOverflow > 0" class="sl-warn" data-testid="path-overflow">
         {{ pathOverflowText(lib.pathOverflow) }}
       </p>
-      <FfmpegMissingBanner v-if="!ffmpegAvailable && lib.mkvCount > 0" :mkv-count="lib.mkvCount" />
+      <FfmpegMissingBanner
+        v-if="!ffmpegAvailable && lib.mkvCount > 0"
+        :mkv-count="lib.mkvCount"
+        :needs-rosetta="ffmpegNeedsRosetta"
+      />
       <p v-if="!lib.available" class="sl-muted" data-testid="not-connected-note">
         {{ DRIVE_NOT_CONNECTED }}: this library's folder can't be read right now.
       </p>

@@ -10,6 +10,7 @@ import { Readable } from 'stream'
 import { extractZip } from './lib/unzip'
 import { fetchWithTimeout, OfflineError } from './lib/net'
 import { isTransportError } from './lib/errors'
+import { NEEDS_ROSETTA, needsRosetta, spawnErrorMessage } from './lib/spawn-failure'
 
 const FFMPEG_VERSION = '6.1'
 const RELEASE_BASE = `https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v${FFMPEG_VERSION}`
@@ -214,23 +215,92 @@ async function fetchComponent(
   }
 }
 
-export type BinaryCheck = { ok: true; version: string } | { ok: false; error: string }
+export type BinaryCheck =
+  | { ok: true; version: string }
+  | { ok: false; error: string; needsRosetta?: true }
+
+function spawnFailed(err: unknown): BinaryCheck {
+  return needsRosetta(err)
+    ? { ok: false, error: NEEDS_ROSETTA, needsRosetta: true }
+    : { ok: false, error: spawnErrorMessage(err) }
+}
 
 /**
  * Runs `<bin> -version` (#592): `ensureFfmpeg` only checks that the files
- * exist, so a truncated or wrong-arch binary passes it. Never rejects.
+ * exist, so a truncated or wrong-arch binary passes it. Never rejects, also
+ * when `execFile` throws (#652); `needsRosetta` marks an x86_64 binary on an
+ * Apple Silicon Mac without Rosetta 2.
  */
 export function verifyBinary(binPath: string, timeoutMs = 5000): Promise<BinaryCheck> {
   if (!binPath || !fs.existsSync(binPath)) {
     return Promise.resolve({ ok: false, error: `not found: ${binPath || '(no path)'}` })
   }
   return new Promise((resolve) => {
-    execFile(binPath, ['-version'], { timeout: timeoutMs }, (error, stdout) => {
-      if (error) {
-        resolve({ ok: false, error: error.message })
-        return
+    try {
+      execFile(binPath, ['-version'], { timeout: timeoutMs }, (error, stdout) => {
+        if (error) {
+          resolve(spawnFailed(error))
+          return
+        }
+        resolve({ ok: true, version: String(stdout).split('\n')[0] ?? '' })
+      })
+    } catch (err) {
+      resolve(spawnFailed(err))
+    }
+  })
+}
+
+export interface FfmpegInfo {
+  available: boolean
+  version: string
+  path: string
+  encoders: string[]
+  /** Installed but can't run without Rosetta 2 (#652); only on macOS, only when unavailable. */
+  needsRosetta?: true
+}
+
+/** What `ffmpeg:check` answers (`checkFfmpeg` in `index.ts`): `-version`, then the HEVC encoders. */
+export function checkFfmpegAt(ffmpegPath: string): Promise<FfmpegInfo> {
+  const result: FfmpegInfo = { available: false, version: '', path: ffmpegPath, encoders: [] }
+  if (!ffmpegPath || !fs.existsSync(ffmpegPath)) return Promise.resolve(result)
+
+  return verifyBinary(ffmpegPath).then((check) => {
+    if (!check.ok) {
+      console.error(`[ffmpeg] Not available at ${ffmpegPath}:`, check.error)
+      if (check.needsRosetta) result.needsRosetta = true
+      return result
+    }
+
+    const firstLine = check.version
+    const versionMatch = firstLine.match(/ffmpeg version (\S+)/)
+    result.available = true
+    result.version = versionMatch ? versionMatch[1] : firstLine
+    console.log(`[ffmpeg] Found: ${result.version} at ${ffmpegPath}`)
+
+    // Detect available HEVC encoders
+    return new Promise<FfmpegInfo>((resolve) => {
+      try {
+        execFile(ffmpegPath, ['-encoders'], { timeout: 5000 }, (err2, stdout2) => {
+          if (!err2) {
+            const candidates = [
+              'libx265',
+              'hevc_nvenc',
+              'hevc_amf',
+              'hevc_qsv',
+              'hevc_videotoolbox'
+            ]
+            for (const enc of candidates) {
+              if (stdout2.includes(enc)) {
+                result.encoders.push(enc)
+              }
+            }
+            console.log(`[ffmpeg] Available HEVC encoders: ${result.encoders.join(', ') || 'none'}`)
+          }
+          resolve(result)
+        })
+      } catch {
+        resolve(result)
       }
-      resolve({ ok: true, version: String(stdout).split('\n')[0] ?? '' })
     })
   })
 }

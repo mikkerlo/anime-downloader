@@ -92,6 +92,8 @@ function mountLibrary(opts: {
   downloaded?: number[]
   libraries: AttachedLibraryInfo[]
   ffmpeg?: boolean
+  /** The whole `ffmpeg:check` answer, over `ffmpeg`. */
+  ffmpegInfo?: Record<string, unknown>
 }) {
   list = opts.libraries
   stubApi({
@@ -105,7 +107,7 @@ function mountLibrary(opts: {
       ),
     libraryGetPriority: vi.fn().mockResolvedValue([]),
     sharedLibraryList: vi.fn().mockImplementation(async () => list),
-    ffmpegCheck: vi.fn().mockResolvedValue({ available: opts.ffmpeg ?? true }),
+    ffmpegCheck: vi.fn().mockResolvedValue(opts.ffmpegInfo ?? { available: opts.ffmpeg ?? true }),
     // The import dialog (#579) stays on "Loading…".
     importPlan: vi.fn(() => new Promise(() => {})),
     importListJobs: vi.fn().mockResolvedValue([]),
@@ -200,10 +202,11 @@ describe('a title both local and attached', () => {
 })
 
 describe('missing ffmpeg', () => {
-  async function shared(ffmpeg: boolean) {
+  async function shared(ffmpeg: boolean, ffmpegInfo?: Record<string, unknown>) {
     const w = mountLibrary({
       libraries: [library([title(101, 'Frieren', 'mp4'), title(202, 'Dungeon Meshi', 'mkv')])],
-      ffmpeg
+      ffmpeg,
+      ffmpegInfo
     })
     await flushPromises()
     await selectShared(w)
@@ -222,6 +225,26 @@ describe('missing ffmpeg', () => {
     )
     expect(play('Dungeon Meshi').attributes('disabled')).toBeDefined()
     expect(play('Dungeon Meshi').attributes('title')).toContain("ffmpeg isn't installed")
+    expect(play('Frieren').attributes('disabled')).toBeUndefined()
+  })
+
+  it('an ffmpeg that needs Rosetta 2 (#652) says so, not "isn\'t installed", and offers no download', async () => {
+    const { w, play } = await shared(false, {
+      available: false,
+      version: '',
+      path: '/u/ffmpeg/ffmpeg',
+      encoders: [],
+      needsRosetta: true
+    })
+    const banner = w.find('[data-testid="ffmpeg-missing-banner"]')
+    expect(banner.text()).toBe(
+      "ffmpeg needs Rosetta 2 to run on this Mac, so 1 MKV episode can't play. MP4 episodes with .ass subtitles still play. Install it by running softwareupdate --install-rosetta in Terminal."
+    )
+    expect(banner.find('[data-testid="ffmpeg-missing-prepare"]').exists()).toBe(false)
+    expect(play('Dungeon Meshi').attributes('disabled')).toBeDefined()
+    expect(play('Dungeon Meshi').attributes('title')).toBe(
+      "ffmpeg needs Rosetta 2 to run on this Mac, so MKV episodes can't play. Install it by running softwareupdate --install-rosetta in Terminal."
+    )
     expect(play('Frieren').attributes('disabled')).toBeUndefined()
   })
 
@@ -251,8 +274,11 @@ describe('OpenLibraryDialog', () => {
     }
   }
 
-  function mountDialog(candidates: SharedLibraryCandidate[]) {
-    const attach = vi.fn().mockResolvedValue({ ok: true, library: library([]) })
+  function mountDialog(
+    candidates: SharedLibraryCandidate[],
+    result: SharedLibraryAttachResult = { ok: true, library: library([]) }
+  ) {
+    const attach = vi.fn().mockResolvedValue(result)
     stubApi({
       sharedLibraryPickAndDiscover: vi.fn().mockResolvedValue({ dir: '/media/usb', candidates }),
       sharedLibraryAttach: attach,
@@ -274,6 +300,18 @@ describe('OpenLibraryDialog', () => {
     await rows[1].trigger('click')
     await flushPromises()
     expect(attach).toHaveBeenCalledWith('bbbbbbbb-0000-4000-8000-000000000002', undefined)
+  })
+
+  it('an open whose ffmpeg needs Rosetta 2 (#652) shows that warning, not "isn\'t installed"', async () => {
+    const { w } = mountDialog([candidate('A', 'aaaaaaaa-0000-4000-8000-000000000001', 'videos')], {
+      ok: true,
+      library: library([title(202, 'Dungeon Meshi', 'mkv')]),
+      ffmpegMissing: { mkvCount: 1, needsRosetta: true }
+    })
+    await flushPromises()
+    expect(w.find('[data-testid="ffmpeg-missing-banner"]').text()).toBe(
+      "ffmpeg needs Rosetta 2 to run on this Mac, so 1 MKV episode can't play. MP4 episodes with .ass subtitles still play. Install it by running softwareupdate --install-rosetta in Terminal."
+    )
   })
 
   it('no account: the claim needs an explicit confirmation', async () => {

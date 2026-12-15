@@ -331,6 +331,49 @@ test('a library found on a drive, unplugged, re-plugged at a new path, then forg
 })
 
 /**
+ * The bounded deep scan (#787): an unknown library two folders below a newly
+ * mounted local drive (`<mount>/anime/<name>`, as an export into a subfolder
+ * leaves it) raises the found toast. The candidates are classified for real
+ * from `/proc/self/mountinfo`, so the temp profile's mount is `local`.
+ */
+test('an unknown library two folders below a newly mounted drive raises the found toast', async () => {
+  const profile = makeProfile({ prefix: 'anime-dl-shared-deep-', config: { workOffline: true } })
+  const mounts = path.join(profile.root, 'mounts')
+  const lib = path.join(mounts, 'STICK', 'anime', 'Fixture library')
+  fs.mkdirSync(path.dirname(lib), { recursive: true })
+  fs.cpSync(FIXTURE, lib, { recursive: true })
+  const before = tree(lib)
+
+  let launched: LaunchedApp | undefined
+  try {
+    launched = await launchApp(profile, { env: { ANIME_DL_MOUNT_PARENTS: mounts } })
+    const { app } = launched
+    await assertUserData(app, profile)
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+
+    const toast = page.getByTestId('library-found-toast')
+    await expect(toast).toContainText("Shared Library 'Fixture library' (owner) found on STICK", {
+      timeout: 20_000
+    })
+    await toast.getByTestId('found-open').click()
+    await expect(page.getByTestId('identity-warning')).toContainText('belongs to owner')
+    await page.getByTestId('use-videos').click()
+    await page.getByTestId('show-library').click()
+    const section = page.getByTestId('shared-library-section')
+    await expect(section.getByTestId('availability-dot')).toHaveAttribute('data-available', 'true')
+    expect(tree(lib)).toEqual(before)
+  } finally {
+    try {
+      if (launched) assertNoDownloads(launched)
+    } finally {
+      await launched?.app.close()
+      profile.cleanup()
+    }
+  }
+})
+
+/**
  * A drive pulled mid-episode (#582). Renaming the library dir doesn't break the
  * ffmpeg run that is already reading (its fd stays open), so the spec seeks
  * past what the player has buffered: the respawn on the gone file fails, main

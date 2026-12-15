@@ -528,6 +528,205 @@ describe('rollback: a drive older than the base', () => {
   })
 })
 
+// --- an older replica never rolls this PC back (#789) ------------------------------------------
+
+describe('an older replica never rolls this PC back (#789)', () => {
+  const B = ANIME + 1
+  const pos = (p: number, at: number) => watch(false, at, p, 'pc-x')
+  const row = (p: number, at: number) => ({
+    position: p,
+    duration: 1440,
+    updatedAt: at,
+    watched: false,
+    sync: { position: { at, origin: 'pc-x' }, watched: { at, origin: 'pc-x' } }
+  })
+  const titles = (ids: number[], p: number, at: number, extra: SyncTitleState = {}) =>
+    doc(Object.fromEntries(ids.map((id) => [String(id), { watch: { '1': pos(p, at) }, ...extra }])))
+  const here = (pc: Pc, id: number) =>
+    (pc.store.get('watchProgress') as Record<string, { position: number }>)[`${id}:1`].position
+  const onDrive = async (root: string, id: number) =>
+    (await driveDoc(root))?.titles?.[String(id)]?.watch?.['1']?.position.value.position
+  const baseOf = (pc: Pc, libraryId: string) => pc.bases.read(`library-${libraryId}`)
+  const olderLogs = (pc: Pc) =>
+    pc.log.log.mock.calls.filter(([m]) => String(m).includes('an older replica')).length
+
+  /**
+   * A copy at state generation 1 holding `ids` at 100 @T0+100; this PC and a
+   * base at generation 10 hold them at 600 @T0+200 (`baseRoot`: the base's `root`).
+   */
+  async function olderCopy(
+    o: {
+      ids?: number[]
+      baseRoot?: (root: string) => string
+      runner?: NonNullable<Parameters<typeof makePc>[0]>['runner']
+    } = {}
+  ) {
+    const ids = o.ids ?? [ANIME]
+    const { root, libraryId } = await makeLibrary({ titles: ids, doc: titles(ids, 100, T0 + 100) })
+    const pc = makePc({
+      store: {
+        watchProgress: Object.fromEntries(ids.map((id) => [`${id}:1`, row(600, T0 + 200)]))
+      },
+      ...(o.runner ? { runner: o.runner } : {})
+    })
+    pc.offline.value = true
+    await pc.attach(root)
+    await pc.bases.write(`library-${libraryId}`, {
+      stateGeneration: 10,
+      ...(o.baseRoot ? { root: o.baseRoot(root) } : {}),
+      doc: titles(ids, 600, T0 + 200)
+    })
+    return { pc, root, libraryId }
+  }
+
+  it('(T1) an older replica synced twice keeps this PC’s values', async () => {
+    const { pc, libraryId } = await olderCopy()
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(here(pc, ANIME)).toBe(600)
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(here(pc, ANIME)).toBe(600)
+  })
+
+  it('(T2) an edit made on an older copy survives the switch back to the original, and reaches it', async () => {
+    const d0 = titles([ANIME], 100, T0 + 100)
+    const { root, libraryId } = await makeLibrary({ doc: d0 })
+    const copyRoot = path.join(path.dirname(root), 'Copy')
+    fs.cpSync(root, copyRoot, { recursive: true })
+    await writeDrive(root, d0)
+    await writeDrive(root, d0)
+    expect(await driveGeneration(root)).toBe(3)
+    expect(await driveGeneration(copyRoot)).toBe(1)
+    const pc = makePc({ store: { watchProgress: { [`${ID}:1`]: row(100, T0 + 100) } } })
+    pc.offline.value = true
+    await pc.attach(root)
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(await pc.attached.reopenAt(libraryId, copyRoot)).toBe(true)
+    pc.store.set('watchProgress', { [`${ID}:1`]: row(700, T0 + 300) })
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(await onDrive(copyRoot, ANIME)).toBe(700)
+    expect(await pc.attached.reopenAt(libraryId, root)).toBe(true)
+    const res = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(here(pc, ANIME)).toBe(700)
+    expect(await onDrive(root, ANIME)).toBe(700)
+    expect(await driveGeneration(root)).toBe(4)
+    expect(res.libraries[0].olderReplica).toEqual({ behind: 1, written: true })
+  })
+
+  it('(T3) an older replica’s stale values are written back on the first run', async () => {
+    const { pc, root, libraryId } = await olderCopy()
+    const res = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(res.libraries[0].olderReplica).toEqual({ behind: 1, written: true })
+    expect(await onDrive(root, ANIME)).toBe(600)
+    expect(await driveGeneration(root)).toBe(2)
+    expect(here(pc, ANIME)).toBe(600)
+    expect(olderLogs(pc)).toBe(1)
+    expect(pc.log.log.mock.calls.flat().join('\n')).toContain('1 behind')
+  })
+
+  it('(T3) a dismissed set the copy lacks counts as behind and is written back', async () => {
+    const { root, libraryId } = await makeLibrary({ doc: titles([ANIME], 600, T0 + 200) })
+    const pc = makePc({
+      store: {
+        watchProgress: { [`${ID}:1`]: row(600, T0 + 200) },
+        dismissedContinueWatching: [`${ID}:2`]
+      }
+    })
+    pc.offline.value = true
+    await pc.attach(root)
+    await pc.bases.write(`library-${libraryId}`, {
+      stateGeneration: 10,
+      doc: titles([ANIME], 600, T0 + 200, { dismissed: ['2'] })
+    })
+    const res = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(res.libraries[0].olderReplica).toEqual({ behind: 1, written: true })
+    expect((await driveDoc(root))!.titles![ID].dismissed).toEqual(['2'])
+    expect(pc.store.get('dismissedContinueWatching')).toEqual([`${ID}:2`])
+  })
+
+  it('(T4, guard) the same drive at a new path, with no other writes, writes nothing', async () => {
+    const { root, libraryId } = await makeLibrary({ doc: titles([ANIME], 600, T0 + 200) })
+    const pc = makePc({ store: { watchProgress: { [`${ID}:1`]: row(600, T0 + 200) } } })
+    pc.offline.value = true
+    await pc.attach(root)
+    await pc.runner.runLibrary(libraryId, 'manual')
+    const gen = await driveGeneration(root)
+    const moved = path.join(path.dirname(root), 'Moved')
+    fs.renameSync(root, moved)
+    expect(await pc.attached.reopenAt(libraryId, moved)).toBe(true)
+    const res = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(res.libraries[0]).toMatchObject({ drive: 'ok', counts: { applied: 0 } })
+    expect(await driveGeneration(moved)).toBe(gen)
+    expect(here(pc, ANIME)).toBe(600)
+    expect(olderLogs(pc)).toBe(0)
+  })
+
+  for (const code of ['EROFS', 'EIO']) {
+    it(`(T5) a write failure (${code}) on an older replica reports written: false and keeps the guard armed`, async () => {
+      const writeState = vi.fn(async () => {
+        throw errno(code)
+      })
+      const { pc, libraryId } = await olderCopy({ runner: { writeState } })
+      const res = await pc.runner.runLibrary(libraryId, 'manual')
+      expect(res.libraries[0]).toMatchObject({
+        drive: 'error',
+        olderReplica: { behind: 1, written: false }
+      })
+      expect((await baseOf(pc, libraryId))!.stateGeneration).toBe(10)
+      await pc.runner.runLibrary(libraryId, 'manual')
+      expect(here(pc, ANIME)).toBe(600)
+      expect((await baseOf(pc, libraryId))!.stateGeneration).toBe(10)
+    })
+  }
+
+  it('(T6, guard) a base without root keeps today’s rollback check: a newer drive’s older clock is still taken', async () => {
+    const d = titles([ANIME], 100, T0 + 100)
+    const { root, libraryId } = await makeLibrary({ doc: d })
+    await writeDrive(root, d)
+    await writeDrive(root, d)
+    const pc = makePc({ store: { watchProgress: { [`${ID}:1`]: row(600, T0 + 200) } } })
+    pc.offline.value = true
+    await pc.attach(root)
+    await pc.bases.write(`library-${libraryId}`, {
+      stateGeneration: 1,
+      doc: titles([ANIME], 600, T0 + 200)
+    })
+    const res = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(here(pc, ANIME)).toBe(100)
+    expect(res.libraries[0].olderReplica).toBeUndefined()
+  })
+
+  it('(T14) per-title Sync now on an older copy does not disarm the guard for the other titles', async () => {
+    const { pc, root, libraryId } = await olderCopy({ ids: [ANIME, B], baseRoot: (r) => r })
+    await pc.runner.runTitle(ANIME, 'manual')
+    expect((await baseOf(pc, libraryId))!.stateGeneration).toBe(10)
+    expect(olderLogs(pc)).toBe(1)
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(here(pc, ANIME)).toBe(600)
+    expect(here(pc, B)).toBe(600)
+    expect(await onDrive(root, ANIME)).toBe(600)
+    expect(await onDrive(root, B)).toBe(600)
+    expect(olderLogs(pc)).toBe(2)
+    // Both healed, the floor holds the base: a rollback run with nothing behind logs nothing.
+    const res = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(res.libraries[0].olderReplica).toEqual({ behind: 0, written: false })
+    expect(olderLogs(pc)).toBe(2)
+  })
+
+  it('(T17) after a root change, a scoped first run keeps the floor, so the next full run still heals the other titles', async () => {
+    // The base was formed on the stick; the root is now a copy at generation 1.
+    const { pc, root, libraryId } = await olderCopy({
+      ids: [ANIME, B],
+      baseRoot: (r) => path.join(path.dirname(r), 'Stick')
+    })
+    await pc.runner.runTitle(ANIME, 'manual')
+    expect(await baseOf(pc, libraryId)).toMatchObject({ stateGeneration: 10, root })
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(here(pc, B)).toBe(600)
+    expect(here(pc, ANIME)).toBe(600)
+    expect(await onDrive(root, B)).toBe(600)
+  })
+})
+
 // --- the raise (owner decision 5) --------------------------------------------------------------
 
 const W = (eps: number[], at: number, origin = 'pc-claim'): Record<string, SyncWatchEntry> =>

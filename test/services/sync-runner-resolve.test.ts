@@ -1273,3 +1273,57 @@ describe('conflictLibraries filters to the record’s owner (#715)', () => {
     expect(base!.doc.titles[ID].watch!['1'].watched.value).toBe(true)
   })
 })
+
+describe('resolving while the root is an older copy (#789)', () => {
+  it('(T15) the resolution’s base write keeps the floor, so the copy’s other stale fields never reach this PC', async () => {
+    const B = String(ANIME + 1)
+    const pos = (p: number, at: number) => ({ watch: { '1': watch(false, at, p, 'pc-x') } })
+    const row = (p: number, at: number) => ({
+      position: p,
+      duration: 1440,
+      updatedAt: at,
+      watched: false,
+      sync: { position: { at, origin: 'pc-x' }, watched: { at, origin: 'pc-x' } }
+    })
+    // The copy at state generation 1, both titles at 100; this PC and the base (10) at 600.
+    const { root, libraryId } = await makeLibrary({
+      titles: [ANIME, ANIME + 1],
+      doc: doc({ [ID]: pos(100, T0 + 100), [B]: pos(100, T0 + 100) })
+    })
+    const pc = makePc({
+      user: null,
+      installId: 'pc-claim',
+      store: { watchProgress: { [`${ID}:1`]: row(600, T0 + 200), [`${B}:1`]: row(600, T0 + 200) } }
+    })
+    await pc.attach(root, { claim: true })
+    await pc.bases.write(`library-${libraryId}`, {
+      stateGeneration: 10,
+      root,
+      doc: doc({ [ID]: pos(600, T0 + 200), [B]: pos(600, T0 + 200) })
+    })
+    seedConflicts(pc, [
+      {
+        id: 'c-old',
+        ownerScope: OWNER.id,
+        animeId: ID,
+        fieldPath: 'watch.1.watched',
+        parties: { local: false, [`library:${libraryId}`]: true },
+        bases: { [`library:${libraryId}`]: false },
+        at: {},
+        suggestion: null,
+        reason: 'changed on both sides, to different values',
+        firstSeenRunId: 'r1',
+        lastSeenRunId: 'r1'
+      }
+    ])
+    const res = await pc.runner.resolve(['c-old'], { 'c-old': keep('local') })
+    expect(res.resolved).toEqual(['c-old'])
+    expect(await driveGeneration(root)).toBe(2)
+    expect((await pc.bases.read(`library-${libraryId}`))!.stateGeneration).toBe(10)
+    await pc.runner.runLibrary(libraryId, 'manual')
+    const wp = pc.store.get('watchProgress') as Record<string, { position: number }>
+    expect(wp[`${B}:1`].position).toBe(600)
+    expect(wp[`${ID}:1`].position).toBe(600)
+    expect((await driveDoc(root))!.titles![B].watch!['1'].position.value.position).toBe(600)
+  })
+})

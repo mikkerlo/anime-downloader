@@ -55,6 +55,31 @@ describe('SyncBaseStore', () => {
     expect(fs.readdirSync(dir).sort()).toEqual(['library-abc.json', 'shikimori-7.json'])
   })
 
+  it('(#789 T7) a base with root round-trips, and one without it reads as before', async () => {
+    const bases = createSyncBaseStore(dir, realFs)
+    await bases.write('library-abc', {
+      stateGeneration: 4,
+      root: '/media/u/STICK/anime/Lib',
+      doc: doc('one')
+    })
+    await bases.write('library-def', { stateGeneration: 2, doc: doc('two') })
+    expect(await bases.read('library-abc')).toEqual({
+      baseVersion: 1,
+      party: 'library-abc',
+      stateGeneration: 4,
+      root: '/media/u/STICK/anime/Lib',
+      doc: doc('one')
+    })
+    const plain = await bases.read('library-def')
+    expect(plain).toEqual({
+      baseVersion: 1,
+      party: 'library-def',
+      stateGeneration: 2,
+      doc: doc('two')
+    })
+    expect(Object.keys(plain!)).not.toContain('root')
+  })
+
   it('a crash between the temp write and the rename leaves the old base intact', async () => {
     await createSyncBaseStore(dir, realFs).write('library-abc', {
       stateGeneration: 1,

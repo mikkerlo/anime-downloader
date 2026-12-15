@@ -49,7 +49,7 @@ export function useDriveDisconnect(deps: {
   retryEnabled: ComputedRef<boolean>
   onMseDisconnected: () => void
   /** A `<video>` `error` or stall (`waiting`) on a file from an attached drive. */
-  onVideoError: () => Promise<'overlay' | 'generic' | 'ignored'>
+  onVideoError: (isStale?: () => boolean) => Promise<'overlay' | 'generic' | 'ignored'>
   retry: () => Promise<void>
 } {
   const disconnected = ref(false)
@@ -77,22 +77,37 @@ export function useDriveDisconnect(deps: {
   }
 
   // One check at a time: a stall followed by its `error` is one disconnect.
-  let checking: Promise<'overlay' | 'generic' | 'ignored'> | null = null
+  // A joining caller's staleness test is added to the running check's (#788).
+  let checking: {
+    run: Promise<'overlay' | 'generic' | 'ignored'>
+    stale: (() => boolean)[]
+  } | null = null
 
-  function onVideoError(): Promise<'overlay' | 'generic' | 'ignored'> {
+  /**
+   * `isStale` is asked after the wait: true (the source changed meanwhile)
+   * means no save and no overlay. So does an overlay main raised during the
+   * wait (`onMseDisconnected`), which already saved before its reset (#788).
+   */
+  function onVideoError(isStale?: () => boolean): Promise<'overlay' | 'generic' | 'ignored'> {
     const id = deps.getLibraryId()
     if (!id || disconnected.value) return Promise.resolve('ignored')
-    if (checking) return checking
-    const run = (async (): Promise<'overlay' | 'generic'> => {
+    if (checking) {
+      if (isStale) checking.stale.push(isStale)
+      return checking.run
+    }
+    const stale: (() => boolean)[] = isStale ? [isStale] : []
+    const run = (async (): Promise<'overlay' | 'generic' | 'ignored'> => {
       if (!(await deps.waitForUnavailable(id, deps.waitMs ?? DISCONNECT_WAIT_MS))) return 'generic'
+      if (disconnected.value || stale.some((s) => s())) return 'ignored'
       // The source has errored or stalled but still holds its clock.
       deps.savePosition()
       show(id)
       return 'overlay'
     })()
-    checking = run
+    const entry = { run, stale }
+    checking = entry
     void run.finally(() => {
-      if (checking === run) checking = null
+      if (checking === entry) checking = null
     })
     return run
   }

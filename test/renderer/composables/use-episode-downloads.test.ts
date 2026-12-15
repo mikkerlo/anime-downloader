@@ -36,6 +36,7 @@ type Api = {
   downloadEnqueue: (requests: DownloadRequest[]) => Promise<void>
   downloadCancelByEpisode: (animeName: string, episodeLabel?: string) => Promise<void>
   fileOpen: (path: string) => Promise<string | null>
+  fileOpenInSystemPlayer: (path: string) => Promise<SystemOpenResult>
   fileShowInFolder: (path: string) => Promise<void>
   fileDeleteEpisode: (...args: unknown[]) => Promise<void>
   playerGetLocalSubtitles: (path: string) => Promise<string | null>
@@ -654,6 +655,87 @@ describe('useEpisodeDownloads — actions', () => {
     await dl.playStream(row)
     expect(openPlayerSpy).not.toHaveBeenCalled()
     expect(dl.errorMessage.value).toMatch(/Settings/i)
+  })
+
+  describe('openFile in system mode (#788)', () => {
+    const MAC_NO_APP =
+      'No app on this Mac opens .mkv files; switch to the built-in player in Settings → Player'
+
+    function rigOpen(result: SystemOpenResult) {
+      const fileOpenInSystemPlayer = vi.fn().mockResolvedValue(result)
+      const fileCheckEpisodes = vi.fn().mockResolvedValue({})
+      setApi({
+        // main's raw string, which the old path showed as-is
+        fileOpen: vi.fn().mockResolvedValue('Failed to open path'),
+        fileOpenInSystemPlayer,
+        fileCheckEpisodes,
+        downloadedEpisodesGet: vi.fn().mockResolvedValue({}),
+        playerGetLocalSubtitles: vi.fn().mockResolvedValue(null)
+      })
+      const row = mkRow({ episodeId: 1, episodeInt: '1', selectedTrId: 100 })
+      const deps = makeDeps({
+        anime: ref({ id: 1 } as unknown as AnimeDetail),
+        filteredEpisodes: computed(() => [row.episode]),
+        episodeRows: computed(() => [row])
+      })
+      deps.fileStatus.value = { '1': [{ type: 'mkv', filePath: '/a/ep1.mkv', author: 'A' }] }
+      deps.episodeMeta.value = { '1': [{ translationId: 100, author: 'A' } as EpisodeMeta] }
+      const dl = useEpisodeDownloads(deps)
+      const openPlayer = vi.spyOn(deps.playerStore, 'openPlayer')
+      return { dl, deps, row, openPlayer, fileOpenInSystemPlayer, fileCheckEpisodes }
+    }
+
+    it('no-app: errorMessage is the mapped text and systemOpenFailed is set', async () => {
+      const r = rigOpen({ ok: false, kind: 'no-app', message: MAC_NO_APP })
+      await r.dl.openFile(r.row)
+      expect(r.fileOpenInSystemPlayer).toHaveBeenCalledWith('/a/ep1.mkv')
+      expect(r.dl.errorMessage.value).toBe(MAC_NO_APP)
+      expect(r.dl.systemOpenFailed.value).toBe(true)
+      expect(r.openPlayer).not.toHaveBeenCalled()
+    })
+
+    it("the notice's Play in built-in player opens the player store in system mode", async () => {
+      const r = rigOpen({ ok: false, kind: 'no-app', message: MAC_NO_APP })
+      await r.dl.openFile(r.row)
+      await r.dl.openFailedInBuiltin()
+      expect(r.openPlayer).toHaveBeenCalledTimes(1)
+      expect(r.openPlayer.mock.calls[0][0]).toMatchObject({ filePath: '/a/ep1.mkv' })
+      expect(r.deps.playerMode.value).toBe('system')
+      expect(r.fileOpenInSystemPlayer).toHaveBeenCalledTimes(1)
+      // The notice stays until the next Play.
+      expect(r.dl.systemOpenFailed.value).toBe(false)
+      expect(r.dl.errorMessage.value).toBe('')
+    })
+
+    it('openFile(row, { builtin: true }) opens the player store in system mode', async () => {
+      const r = rigOpen({ ok: true })
+      await r.dl.openFile(r.row, { builtin: true })
+      expect(r.openPlayer).toHaveBeenCalledTimes(1)
+      expect(r.fileOpenInSystemPlayer).not.toHaveBeenCalled()
+    })
+
+    it('not-found: plain text, no notice, and the file status is refreshed', async () => {
+      const r = rigOpen({ ok: false, kind: 'not-found', message: 'File not found' })
+      await r.dl.openFile(r.row)
+      expect(r.dl.errorMessage.value).toBe('File not found')
+      expect(r.dl.systemOpenFailed.value).toBe(false)
+      expect(r.fileCheckEpisodes).toHaveBeenCalled()
+    })
+
+    it('another message replacing it drops the notice', async () => {
+      const r = rigOpen({ ok: false, kind: 'failed', message: "Couldn't open the file: x" })
+      await r.dl.openFile(r.row)
+      expect(r.dl.systemOpenFailed.value).toBe(true)
+      r.dl.errorMessage.value = 'API token is required for downloads. Set it in Settings.'
+      expect(r.dl.systemOpenFailed.value).toBe(false)
+    })
+
+    it('a system open that took the file shows nothing', async () => {
+      const r = rigOpen({ ok: true })
+      await r.dl.openFile(r.row)
+      expect(r.dl.errorMessage.value).toBe('')
+      expect(r.dl.systemOpenFailed.value).toBe(false)
+    })
   })
 
   it('cancelEpisodeDownload + cancelAllDownloads route to IPC', async () => {

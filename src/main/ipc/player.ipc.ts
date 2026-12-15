@@ -176,6 +176,23 @@ export function register({
     }
   }
 
+  // After a `<video>` error (#788): gone (with main's drive reason when it is on
+  // an attached library that went away) or still there.
+  ipcMain.handle(
+    CHANNELS.PLAYER_CHECK_FILE,
+    async (_event, filePath: string): Promise<PlayerFileCheck> => {
+      if (typeof filePath !== 'string' || !filePath) return { exists: false }
+      const { reason } = await driveReason(filePath)
+      if (reason) return { exists: false, reason }
+      try {
+        await fs.promises.stat(filePath)
+        return { exists: true }
+      } catch {
+        return { exists: false }
+      }
+    }
+  )
+
   // Watch-while-downloading (#63): the renderer reports which local file it
   // has open so DownloadManager defers the .part rename + merge meanwhile.
   ipcMain.handle(CHANNELS.PLAYER_OPENED, (_event, filePath: string) => {

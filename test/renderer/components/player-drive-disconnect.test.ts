@@ -85,14 +85,101 @@ describe('PlayerView: a drive-disconnected result raises the overlay', () => {
   })
 
   it('an anime-video:// stall starts the check too: a 404 after the drive went away never errors', () => {
+    // MSE stalls stay with the #653 watchdog, so the stall half keeps the guard.
     const waiting = slice('function onWaiting(): void {', '\n}')
     expect(waiting).toContain(
       'if (activeFilePath.value && !isMkv.value) void driveDisconnect.onVideoError();'
     )
+  })
+})
+
+describe('PlayerView: the playback-error overlay (#788)', () => {
+  it('a <video> error on any local file, MSE included, goes to usePlaybackError', () => {
     const error = slice('function onVideoElementError(): void {', '\n}')
     expect(error).toContain(
-      'if (activeFilePath.value && !isMkv.value) void driveDisconnect.onVideoError();'
+      'if (activeFilePath.value) void playbackError.onElementError(videoRef.value?.error ?? null);'
     )
+    // The guard that kept an MSE element error away from every check.
+    expect(error).not.toContain('isMkv')
+  })
+
+  it('the save forces past the throttle, and the teardown is the guarded switch triple', () => {
+    const deps = slice('const playbackError = usePlaybackError({', '\n});')
+    expect(deps).toContain('savePosition: () => void saveProgress(true)')
+    expect(deps).toContain('pause: () => videoRef.value?.pause()')
+    expect(deps).toContain('reopen: () => reopenAfterDisconnect()')
+    expect(deps).toContain('driveDisconnect,')
+    const teardown = deps.slice(deps.indexOf('teardownMse: () => {'))
+    const guard = teardown.indexOf('if (unmounted) return;')
+    const kill = teardown.indexOf('window.api.playerCleanupRemux()')
+    const clear = teardown.indexOf('clearRemux();')
+    const reset = teardown.indexOf('msePlayer.resetMseState();')
+    expect(guard).toBeGreaterThan(-1)
+    expect(kill).toBeGreaterThan(guard)
+    expect(clear).toBeGreaterThan(kill)
+    expect(reset).toBeGreaterThan(clear)
+    // Synchronous: no await between the guard and the resets.
+    expect(teardown.slice(0, reset)).not.toContain('await')
+  })
+
+  it('the guards read every source swap, both other overlays, and unmount', () => {
+    const deps = slice('const playbackError = usePlaybackError({', '\n});')
+    expect(deps).toContain(
+      'navigating.value || switchingTranslation.value || mkvPreparesInFlight > 0 || remuxing.value'
+    )
+    expect(deps).toContain('isOverlayUp: () => !!remuxError.value || hevcPromptOpen.value')
+    expect(deps).toContain('isUnmounted: () => unmounted')
+    const token = deps.slice(deps.indexOf('getSourceToken:'), deps.indexOf('driveDisconnect,'))
+    for (const term of [
+      'activeFilePath.value',
+      'prepareEpoch',
+      'translationEpoch',
+      'navigationEpoch',
+      'streamSessionId.value'
+    ]) {
+      expect(token).toContain(term)
+    }
+  })
+
+  it('the overlay: both texts, Retry and Close', () => {
+    expect(SOURCE).toContain(
+      '<div v-if="playbackErrorKind" class="remux-overlay" data-testid="playback-error">'
+    )
+    const tpl = slice('data-testid="playback-error"', '<!-- Auto-advance countdown -->')
+    expect(tpl).toContain(
+      "playbackErrorKind === 'gone' ? PLAYBACK_GONE_TEXT : PLAYBACK_DECODE_TEXT"
+    )
+    expect(tpl).toContain('{{ playbackRetryError }}')
+    expect(tpl).toContain('data-testid="playback-retry"')
+    expect(tpl).toContain('@click="playbackError.retry()"')
+    expect(tpl).toContain('data-testid="playback-close"')
+    expect(tpl).toContain(`@click="emit('close')"`)
+  })
+})
+
+describe("PlayerView: the HEVC prompt's external player failing (#788)", () => {
+  function hevcText() {
+    const js = transformSync(`${slice('function hevcExternalFailedText(', '\n}\n')}\n}`, {
+      loader: 'ts'
+    }).code
+    return new Function(`${js}\nreturn hevcExternalFailedText;`)() as (kind?: string) => string
+  }
+
+  it('never tells someone already in the built-in player to switch to it, and offers Transcode', () => {
+    const fn = hevcText()
+    for (const kind of ['no-app', 'failed', undefined]) {
+      expect(fn(kind)).not.toContain('switch to the built-in player')
+      expect(fn(kind)).toContain('Transcode this file')
+    }
+    expect(fn('no-app')).toContain('No app on this computer opens this file.')
+  })
+
+  it("the external branch returns that text, not main's message", () => {
+    const prepare = slice('async function prepareMkvForPlayback(', '\nasync function prepareHevc')
+    const branch = prepare.slice(prepare.indexOf("if (choice === 'external') {"))
+    const external = branch.slice(0, branch.indexOf("if (choice === 'cancel')"))
+    expect(external).toContain('return { ok: false, error: hevcExternalFailedText(res.kind) };')
+    expect(external).not.toContain('res.error')
   })
 })
 

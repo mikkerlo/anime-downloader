@@ -143,6 +143,47 @@ describe('a <video> error on an attached title (anime-video://)', () => {
     expect(pause).toHaveBeenCalledTimes(1)
   })
 
+  it("main's overlay raised during the wait: the wait saves nothing and shows nothing more (#788)", async () => {
+    const { d, savePosition, pause } = await rig()
+    vi.useFakeTimers()
+    const outcome = d.onVideoError()
+    await vi.advanceTimersByTimeAsync(3_000)
+    // `use-mse-player` saved before its reset, then raised the overlay.
+    d.onMseDisconnected()
+    await poll(false)
+    expect(await outcome).toBe('ignored')
+    expect(savePosition).not.toHaveBeenCalled()
+    expect(pause).toHaveBeenCalledTimes(1)
+  })
+
+  it('a staleness test that holds after the wait: no save, no overlay (#788)', async () => {
+    const { d, savePosition, pause } = await rig()
+    vi.useFakeTimers()
+    let stale = false
+    const outcome = d.onVideoError(() => stale)
+    await vi.advanceTimersByTimeAsync(3_000)
+    stale = true
+    await poll(false)
+    expect(await outcome).toBe('ignored')
+    expect(d.disconnected.value).toBe(false)
+    expect(savePosition).not.toHaveBeenCalled()
+    expect(pause).not.toHaveBeenCalled()
+  })
+
+  it("a caller joining a running check adds its staleness test to the check's", async () => {
+    const { d, savePosition } = await rig()
+    vi.useFakeTimers()
+    let stale = false
+    const stall = d.onVideoError()
+    await vi.advanceTimersByTimeAsync(1_000)
+    const error = d.onVideoError(() => stale)
+    expect(error).toBe(stall)
+    stale = true
+    await poll(false)
+    expect(await stall).toBe('ignored')
+    expect(savePosition).not.toHaveBeenCalled()
+  })
+
   it('the wait covers a whole poll interval and the tick after it', () => {
     expect(DISCONNECT_WAIT_MS).toBeGreaterThan(10_000)
   })

@@ -175,6 +175,8 @@ const api = {
   fileCheckEpisodes: (animeName: string, episodeInts: string[]) =>
     ipcRenderer.invoke(CHANNELS.FILE_CHECK_EPISODES, animeName, episodeInts),
   fileOpen: (filePath: string) => ipcRenderer.invoke(CHANNELS.FILE_OPEN, filePath),
+  fileOpenInSystemPlayer: (filePath: string) =>
+    ipcRenderer.invoke(CHANNELS.FILE_OPEN_IN_SYSTEM_PLAYER, filePath) as Promise<SystemOpenResult>,
   fileShowInFolder: (filePath: string) =>
     ipcRenderer.invoke(CHANNELS.FILE_SHOW_IN_FOLDER, filePath),
   fileDeleteEpisode: (
@@ -326,6 +328,8 @@ const api = {
       episodeLabel,
       animeId
     ) as Promise<PlayerLocalFileResult | null>,
+  playerCheckFile: (filePath: string) =>
+    ipcRenderer.invoke(CHANNELS.PLAYER_CHECK_FILE, filePath) as Promise<PlayerFileCheck>,
   playerOpened: (filePath: string) =>
     ipcRenderer.invoke(CHANNELS.PLAYER_OPENED, filePath) as Promise<void>,
   playerClosed: (filePath: string) =>
@@ -348,6 +352,7 @@ const api = {
     ipcRenderer.invoke(CHANNELS.SHELL_OPEN_EXTERNAL_FILE, filePath) as Promise<{
       ok: boolean
       error?: string
+      kind?: SystemOpenFailureKind
     }>,
   playerStreamStart: (sessionId: string) =>
     ipcRenderer.invoke(CHANNELS.PLAYER_STREAM_START, sessionId) as Promise<void>,

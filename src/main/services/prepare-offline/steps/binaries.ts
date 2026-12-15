@@ -1,6 +1,7 @@
 // Step 1 (#592): ffmpeg + ffprobe through `ensureFfmpeg`, fpcalc through
 // `ensureFpcalc`, then `-version` on each. A binary that fails it is deleted
-// and downloaded once more; a second failure is `failed`, never a loop.
+// and downloaded once more; a second failure is `failed`, never a loop. One
+// that needs Rosetta 2 (#652) is `failed` with that reason and left alone.
 //
 // The repair deletes only while nothing uses the binaries (a merge or another
 // ffmpeg task, the player, skip analysis), checked immediately before the
@@ -93,17 +94,30 @@ export function createBinariesStep(deps: BinariesStepDeps): PrepareStep {
           continue
         }
 
-        const failing: { name: Name; error: string }[] = []
+        const failing: { name: Name; error: string; needsRosetta?: true }[] = []
         for (const n of group.names) {
           const check = await deps.verify(pathOf(n))
-          if (!check.ok) failing.push({ name: n, error: check.error })
+          if (!check.ok)
+            failing.push({ name: n, error: check.error, needsRosetta: check.needsRosetta })
         }
-        if (failing.length === 0) {
-          for (const n of group.names) details.push({ text: `${n}: ok`, status: 'ok' })
+        // A binary that needs Rosetta 2 (#652) gets the same x86_64 build from a
+        // fresh download, so it's reported and never deleted. (In a mixed ffmpeg
+        // group, repairing the other one still re-fetches both components.)
+        const rosetta = failing.filter((f) => f.needsRosetta)
+        const names = failing.filter((f) => !f.needsRosetta).map((f) => f.name)
+        if (names.length === 0) {
+          for (const n of group.names) {
+            const r = rosetta.find((f) => f.name === n)
+            details.push(
+              r
+                ? { text: `${n}: ${r.error}`, status: 'failed' }
+                : { text: `${n}: ok`, status: 'ok' }
+            )
+          }
           done += group.names.length
           continue
         }
-        const names = failing.map((f) => f.name)
+        for (const r of rosetta) details.push({ text: `${r.name}: ${r.error}`, status: 'failed' })
         if (ctx.isOffline()) {
           details.push({
             text: `${names.join(' and ')} failed the check; connect and run Prepare for offline again to repair it`,
@@ -148,6 +162,7 @@ export function createBinariesStep(deps: BinariesStepDeps): PrepareStep {
           continue
         }
         for (const n of group.names) {
+          if (rosetta.some((f) => f.name === n)) continue
           const check = deps.exists(pathOf(n))
             ? await deps.verify(pathOf(n))
             : ({ ok: false, error: 'not installed' } as BinaryCheck)

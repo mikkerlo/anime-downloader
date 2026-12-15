@@ -3,7 +3,6 @@ import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import {
   DRIVE_NOT_CONNECTED,
-  FFMPEG_MISSING_REASON,
   notConnectedTitle,
   useSharedLibrariesStore
 } from '../../stores/shared-libraries';
@@ -17,7 +16,7 @@ import ImportDialog from './ImportDialog.vue';
 const props = defineProps<{ title: AttachedTitleDetail; exclude?: ReadonlySet<string> }>();
 
 const shared = useSharedLibrariesStore();
-const { ffmpegAvailable } = storeToRefs(shared);
+const { ffmpegAvailable, ffmpegMissingReason } = storeToRefs(shared);
 const { play } = usePlayFromDrive();
 const error = ref('');
 const copying = ref(false);
@@ -31,7 +30,7 @@ const unplugged = computed(() => library.value?.available === false);
 
 function blockedTitle(item: AttachedTitleItem): string | undefined {
   if (unplugged.value && library.value) return notConnectedTitle(library.value);
-  return item.container === 'mkv' && !ffmpegAvailable.value ? FFMPEG_MISSING_REASON : undefined;
+  return item.container === 'mkv' && !ffmpegAvailable.value ? ffmpegMissingReason.value : undefined;
 }
 
 async function playItem(ep: AttachedTitleEpisode, item: AttachedTitleItem): Promise<void> {

@@ -139,6 +139,7 @@ async function attach(choice?: SharedLibraryAttachChoice): Promise<void> {
         <FfmpegMissingBanner
           v-if="result.ffmpegMissing"
           :mkv-count="result.ffmpegMissing.mkvCount"
+          :needs-rosetta="result.ffmpegMissing.needsRosetta"
         />
       </template>
 

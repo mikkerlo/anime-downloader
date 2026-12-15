@@ -50,7 +50,7 @@ export { checkWritable } from './writable'
 export interface AttachedLibraryServiceDeps {
   store: Pick<StorageService, 'get' | 'set'>
   /** `ffmpeg -version` (`checkFfmpeg` in `index.ts`). */
-  checkFfmpeg: () => Promise<{ available: boolean }>
+  checkFfmpeg: () => Promise<{ available: boolean; needsRosetta?: true }>
   /** Called after the attached set or a library's role changes. */
   onChanged?: () => void
   checkWritable?: (root: string) => Promise<WritableVerdict>
@@ -762,10 +762,16 @@ export function createAttachedLibraryService(
       })
     }
     const library = infoOf(libraryId, rec)
-    let ffmpegMissing: { mkvCount: number } | undefined
+    let ffmpegMissing: { mkvCount: number; needsRosetta?: true } | undefined
     if (library.mkvCount > 0) {
-      const ff = await deps.checkFfmpeg().catch(() => ({ available: false }))
-      if (!ff.available) ffmpegMissing = { mkvCount: library.mkvCount }
+      const ff: { available: boolean; needsRosetta?: true } = await deps
+        .checkFfmpeg()
+        .catch(() => ({ available: false }))
+      if (!ff.available) {
+        ffmpegMissing = ff.needsRosetta
+          ? { mkvCount: library.mkvCount, needsRosetta: true }
+          : { mkvCount: library.mkvCount }
+      }
     }
     deps.onChanged?.()
     return { ok: true, library, ...(ffmpegMissing ? { ffmpegMissing } : {}) }

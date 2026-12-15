@@ -665,6 +665,15 @@ describe('ffmpeg warning', () => {
     })
   })
 
+  it('an ffmpeg that needs Rosetta 2 (#652) carries needsRosetta on the warning', async () => {
+    const m = make(
+      { shikimoriUser: OWNER },
+      { checkFfmpeg: async () => ({ available: false, needsRosetta: true }) }
+    )
+    const { res } = await attachAt(m, copyFixtureLibrary())
+    expect(res.ffmpegMissing).toEqual({ mkvCount: 1, needsRosetta: true })
+  })
+
   it('with ffmpeg available there is no warning', async () => {
     const m = make({ shikimoriUser: OWNER })
     const { res } = await attachAt(m, copyFixtureLibrary())

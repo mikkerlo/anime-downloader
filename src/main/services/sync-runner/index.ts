@@ -242,7 +242,7 @@ export const DEFAULT_SKIP_ALGORITHM: ShowSkipDetections['algorithm'] = {
   refineSustainHashes: 5
 }
 
-type Outcome = Pick<SyncLibraryResult, 'drive' | 'driveReason' | 'counts'> & {
+type Outcome = Pick<SyncLibraryResult, 'drive' | 'driveReason' | 'counts' | 'olderReplica'> & {
   changes: string[]
   details?: SyncLogDetail[]
   conflicts: { animeId: string; fieldPath: string; reason: string }[]
@@ -388,7 +388,29 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
   const work = createMutex()
   const inflight = new Map<string, Promise<SyncLibraryResult>>()
   const lastResults = new Map<string, SyncLibraryResult>()
+  // Libraries whose base generation the floor kept on an earlier write (#789
+  // C4), in memory only: their next rollback run is the floor's, not news.
+  const floorHeld = new Set<string>()
   const unsubscribe: (() => void)[] = []
+
+  /**
+   * The generation floor (#789 C3): a `library-` base's `stateGeneration`
+   * never goes down, at any root, so an older copy's counter never disarms
+   * the rollback check. `written` is what the run wrote, or the drive's own.
+   */
+  function flooredGeneration(
+    libraryId: string,
+    base: SyncBase | null,
+    written: number | null
+  ): number | null {
+    const prev = base?.stateGeneration ?? null
+    if (prev !== null && (written === null || written < prev)) {
+      floorHeld.add(libraryId)
+      return prev
+    }
+    floorHeld.delete(libraryId)
+    return written
+  }
   const trackers: RunnerTracker[] = deps.trackers ?? [
     {
       trackerId: 'shikimori',
@@ -788,12 +810,27 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
     // never changed, and the library's rates pass through to the base (§4).
 
     let libDoc = normalizeDoc(read.state?.doc)
-    if (base && isRollback(read.state?.generation ?? null, base.stateGeneration)) {
+    // The rollback check (#789): a lower generation, or a root other than the
+    // one the base was formed against. `behind` is healed by the drive write.
+    let behind: string[] = []
+    const lower = !!base && isRollback(read.state?.generation ?? null, base.stateGeneration)
+    const moved = !!base && base.root !== undefined && base.root !== lib.root
+    if (base && (lower || moved)) {
       const r = rollbackAdjust(libDoc, normalizeDoc(base.doc))
       libDoc = r.doc
-      log.log(
-        `[sync] ${lib.name}: the drive's state generation ${read.state?.generation} is below the base's ${base.stateGeneration}: an older replica (${r.replaced.length} fields predate the base)`
-      )
+      behind = r.behind.filter((p) => {
+        const mm = /^(?:titles|tombstones)\.([^.]+)\./.exec(p)
+        return mm ? inScope.has(mm[1]) : animeId === null
+      })
+      out.olderReplica = { behind: behind.length, written: false }
+      if (behind.length > 0 || (lower && !floorHeld.has(libraryId))) {
+        const why = lower
+          ? `the drive's state generation ${read.state?.generation} is below the base's ${base.stateGeneration}`
+          : `the library's root changed since its last sync`
+        log.log(
+          `[sync] ${lib.name}: ${why}: an older replica (${r.replaced.length} fields predate the base, ${behind.length} behind)`
+        )
+      }
     }
 
     const skipContext = (id: string): SkipContext => ({
@@ -964,11 +1001,12 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
       doc.priorityOrder = read.state.doc.priorityOrder
     const prunedStones = !sameValue(doc.tombstones, { ...driveStones })
     let stateGeneration = manifest.stateGeneration
-    if (m.changesB.length > 0 || prunedStones || force) {
+    if (m.changesB.length > 0 || prunedStones || force || behind.length > 0) {
       try {
         const actor = buildActor(store, libraryId, deps.appVersion)
         const w = await writeState(lib.root, doc as SharedSyncDoc, actor, manifest.stateGeneration)
         stateGeneration = w.stateGeneration
+        if (out.olderReplica) out.olderReplica = { ...out.olderReplica, written: true }
         void attached.refresh(libraryId, lib.root).catch(() => {})
       } catch (err) {
         if (READ_ONLY_CODES.has(errCode(err) ?? '')) {
@@ -995,7 +1033,11 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
       else delete nextBase.tombstones[id]
     }
     if (animeId === null || !base) nextBase.priorityOrder = m.nextBase.priorityOrder
-    await bases.write(`library-${libraryId}`, { stateGeneration, doc: nextBase })
+    await bases.write(`library-${libraryId}`, {
+      stateGeneration: flooredGeneration(libraryId, base, stateGeneration),
+      root: lib.root,
+      doc: nextBase
+    })
 
     const legConflicts: LegConflict[] = m.conflicts.map((c) => ({
       animeId: c.animeId,
@@ -1900,6 +1942,9 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
       if (putField(doc, animeId!, rec, rec.parties[party], rec.at[party] ?? clock, undefined)) {
         await bases.write(`library-${lib.libraryId}`, {
           stateGeneration: base.stateGeneration,
+          // Not formed against `lib.root` here: keep the base's, so a root
+          // change still reaches the next run's root rule (#789).
+          ...(base.root !== undefined ? { root: base.root } : {}),
           doc
         })
       }
@@ -1967,7 +2012,11 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
       if (base) {
         const nextBase = normalizeDoc(base.doc)
         putField(nextBase, animeId!, rec, value, clock, doc.titles[animeId!])
-        await bases.write(`library-${lib.libraryId}`, { stateGeneration, doc: nextBase })
+        await bases.write(`library-${lib.libraryId}`, {
+          stateGeneration: flooredGeneration(lib.libraryId, base, stateGeneration),
+          root: lib.root,
+          doc: nextBase
+        })
       }
     }
 
@@ -2234,6 +2283,7 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
           libraryId: lib.libraryId,
           drive: o.drive,
           ...(o.driveReason ? { driveReason: o.driveReason } : {}),
+          ...(o.olderReplica ? { olderReplica: o.olderReplica } : {}),
           ...part,
           counts: {
             applied: o.counts.applied + (s?.counts.applied ?? 0),
@@ -2345,6 +2395,7 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
         libraryId,
         drive: o.drive,
         ...(o.driveReason ? { driveReason: o.driveReason } : {}),
+        ...(o.olderReplica ? { olderReplica: o.olderReplica } : {}),
         ...skippedPart(lib, { reason: false }),
         counts: o.counts,
         waitingMalIds: [],

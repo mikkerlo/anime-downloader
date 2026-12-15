@@ -14,6 +14,11 @@ export interface SyncBase {
   party: string
   /** The drive state's `generation` this base was taken at (null for the Shikimori leg). */
   stateGeneration: number | null
+  /**
+   * The library root this `library-` base was last formed against (#789); a
+   * base written before it has none. Never set on a tracker's base.
+   */
+  root?: string
   doc: SyncDoc
 }
 

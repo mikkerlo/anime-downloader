@@ -32,6 +32,7 @@ import {
   refreshCache,
   server,
   vals,
+  writeDrive,
   type Pc
 } from '../helpers/sync-runner'
 import { projectRate } from '../../src/main/lib/sync-state/project'
@@ -1325,5 +1326,65 @@ describe('resolving while the root is an older copy (#789)', () => {
     expect(wp[`${B}:1`].position).toBe(600)
     expect(wp[`${ID}:1`].position).toBe(600)
     expect((await driveDoc(root))!.titles![B].watch!['1'].position.value.position).toBe(600)
+  })
+
+  it('a held resolution after a root change keeps the base’s root, so the next run at the new root still sees the change', async () => {
+    const B = String(ANIME + 1)
+    const pos = (p: number, at: number) => ({ watch: { '1': watch(false, at, p, 'pc-x') } })
+    const row = (p: number, at: number) => ({
+      position: p,
+      duration: 1440,
+      updatedAt: at,
+      watched: false,
+      sync: { position: { at, origin: 'pc-x' }, watched: { at, origin: 'pc-x' } }
+    })
+    const d0 = doc({ [ID]: pos(100, T0 + 100), [B]: pos(100, T0 + 100) })
+    const { root: stick, libraryId } = await makeLibrary({ titles: [ANIME, ANIME + 1], doc: d0 })
+    // The fork: a hand copy another PC has since taken to generation 4.
+    const copy = path.join(path.dirname(stick), 'Copy')
+    fs.cpSync(stick, copy, { recursive: true })
+    for (let i = 0; i < 3; i++) await writeDrive(copy, d0)
+    const pc = makePc({
+      store: { watchProgress: { [`${ID}:1`]: row(700, T0 + 300), [`${B}:1`]: row(100, T0 + 100) } }
+    })
+    pc.offline.value = true
+    await pc.attach(stick)
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(await pc.bases.read(`library-${libraryId}`)).toMatchObject({
+      stateGeneration: 2,
+      root: stick
+    })
+    expect(await driveGeneration(copy)).toBe(4)
+    expect(await pc.attached.reopenAt(libraryId, copy)).toBe(true)
+    seedConflicts(pc, [
+      {
+        id: 'c-held',
+        ownerScope: OWNER.id,
+        animeId: B,
+        fieldPath: 'watch.1.watched',
+        parties: { local: false, [`library:${libraryId}`]: true },
+        bases: { [`library:${libraryId}`]: false },
+        at: {},
+        suggestion: null,
+        reason: 'changed on both sides, to different values',
+        firstSeenRunId: 'r1',
+        lastSeenRunId: 'r1'
+      }
+    ])
+    // Unreadable at resolve time: holdForNextRun writes the base.
+    const away = `${copy}-away`
+    fs.renameSync(copy, away)
+    const res = await pc.runner.resolve(['c-held'], { 'c-held': keep('local') })
+    expect(res.notes.map((n) => n.text)).toEqual([expect.stringContaining("couldn't be read")])
+    expect(await pc.bases.read(`library-${libraryId}`)).toMatchObject({
+      stateGeneration: 2,
+      root: stick
+    })
+    fs.renameSync(away, copy)
+    const run = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(run.libraries[0].olderReplica).toMatchObject({ written: true })
+    const wp = pc.store.get('watchProgress') as Record<string, { position: number }>
+    expect(wp[`${ID}:1`].position).toBe(700)
+    expect((await driveDoc(copy))!.titles![ID].watch!['1'].position.value.position).toBe(700)
   })
 })

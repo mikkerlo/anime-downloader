@@ -712,6 +712,26 @@ describe('an older replica never rolls this PC back (#789)', () => {
     expect(olderLogs(pc)).toBe(2)
   })
 
+  it('(T14, log gate) a lower generation nothing is behind on is logged once per process, then the floor keeps it quiet', async () => {
+    // A healed copy, as after a restart: the floor kept the base at 10 on an earlier run.
+    const { root, libraryId } = await makeLibrary({ doc: titles([ANIME], 600, T0 + 200) })
+    const pc = makePc({ store: { watchProgress: { [`${ID}:1`]: row(600, T0 + 200) } } })
+    pc.offline.value = true
+    await pc.attach(root)
+    await pc.bases.write(`library-${libraryId}`, {
+      stateGeneration: 10,
+      root,
+      doc: titles([ANIME], 600, T0 + 200)
+    })
+    const first = await pc.runner.runLibrary(libraryId, 'manual')
+    expect(first.libraries[0].olderReplica).toEqual({ behind: 0, written: false })
+    expect(olderLogs(pc)).toBe(1)
+    expect(pc.log.log.mock.calls.flat().join('\n')).toContain('0 behind')
+    await pc.runner.runLibrary(libraryId, 'manual')
+    expect(olderLogs(pc)).toBe(1)
+    expect(await driveGeneration(root)).toBe(1)
+  })
+
   it('(T17) after a root change, a scoped first run keeps the floor, so the next full run still heals the other titles', async () => {
     // The base was formed on the stick; the root is now a copy at generation 1.
     const { pc, root, libraryId } = await olderCopy({

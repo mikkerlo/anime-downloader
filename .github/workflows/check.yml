@@ -108,10 +108,22 @@ jobs:
       - run: node scripts/check-packaged-icon.mjs
 
       - name: Extract zip for single-layer artifact
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           mkdir -p dist/extracted
           for f in dist/*.zip; do unzip -q "$f" -d dist/extracted/; done
+
+      # The windows-latest Git Bash no longer ships `unzip`; Expand-Archive is
+      # built into PowerShell and gives the same dist/extracted/<contents> layout.
+      - name: Extract zip for single-layer artifact (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/extracted | Out-Null
+          $zips = @(Get-ChildItem -Path dist -Filter *.zip)
+          if ($zips.Count -eq 0) { throw 'no dist/*.zip to extract' }
+          $zips | ForEach-Object { Expand-Archive -LiteralPath $_.FullName -DestinationPath dist/extracted }
 
       - uses: actions/upload-artifact@v7
         with:

@@ -70,7 +70,12 @@ watch(playerState, (next, prev) => {
   } else if (!next && prev) {
     const el = playerOpener;
     playerOpener = null;
-    if (el) void nextTick(() => el.isConnected && el.focus());
+    // Only from <body>: a dialog painted above the player that holds focus
+    // keeps it.
+    if (el)
+      void nextTick(() => {
+        if (el.isConnected && document.activeElement === document.body) el.focus();
+      });
   }
 });
 

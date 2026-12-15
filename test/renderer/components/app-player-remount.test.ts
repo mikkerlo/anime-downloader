@@ -15,6 +15,7 @@ import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import App from '../../../src/renderer/src/App.vue'
 import { usePlayerStore, type PlayerPayload } from '../../../src/renderer/src/stores/player'
+import { useSettingsStore } from '../../../src/renderer/src/stores/settings'
 import { trackerAccounts } from '../../helpers/tracker-accounts'
 
 type CallableThenable = {
@@ -244,6 +245,35 @@ describe('App.vue — focus returns to the opener on close (#793 review)', () =>
     await flushPromises()
     expect(play.isConnected).toBe(false)
     expect(document.activeElement).toBe(document.body)
+    wrapper.unmount()
+  })
+
+  // A dialog painted above the player (here App's own ffmpeg modal) sits
+  // outside the inert subtree; if it holds focus when the player closes from
+  // elsewhere, the restore must not pull focus behind it to the opener.
+  it('leaves focus on a dialog above the player that holds it at close', async () => {
+    const wrapper = shallowMount(App, {
+      attachTo: document.body,
+      global: { plugins: [pinia], stubs: { PlayerView: PlayerViewStub } }
+    })
+    await flushPromises()
+    const player = usePlayerStore()
+    const play = opener(wrapper, 'Play ep 3')
+    play.focus()
+
+    player.openPlayer(payload(7201))
+    await flushPromises()
+    play.blur()
+    useSettingsStore().ffmpegError = 'install failed'
+    await flushPromises()
+    const dismiss = wrapper.find('.ffmpeg-dismiss').element as HTMLButtonElement
+    expect(dismiss.closest('[inert]')).toBeNull()
+    dismiss.focus()
+    expect(document.activeElement).toBe(dismiss)
+
+    player.closePlayer()
+    await flushPromises()
+    expect(document.activeElement).toBe(dismiss)
     wrapper.unmount()
   })
 })

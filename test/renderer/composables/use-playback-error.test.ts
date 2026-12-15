@@ -307,6 +307,28 @@ describe("usePlaybackError: a successor's error during a predecessor's wait (#78
     expect(r.calls).toEqual(['save', 'pause', 'teardown'])
   })
 
+  it("ep1's check ending first doesn't clear ep2's: a second ep2 error is still the same check", async () => {
+    const r = rig({ libraryId: 'lib-1' })
+    const ep1 = r.pe.onElementError(DECODE)
+    await flushPromises()
+    r.state.token = 'ep2'
+    const ep2 = r.pe.onElementError(DECODE)
+    await flushPromises()
+    // ep1 sees itself stale and finishes; ep2 goes on to checkFile, still out.
+    r.wait.resolve(false)
+    await ep1
+    await flushPromises()
+    expect(r.checkFile).toHaveBeenCalledTimes(1)
+    await r.pe.onElementError(DECODE)
+    await flushPromises()
+    expect(r.waitForUnavailable).toHaveBeenCalledTimes(1)
+    expect(r.checkFile).toHaveBeenCalledTimes(1)
+    r.check.resolve({ exists: true })
+    await ep2
+    expect(r.pe.kind.value).toBe('decode')
+    expect(r.savePosition).toHaveBeenCalledTimes(1)
+  })
+
   it('a successor on a file not on an attached drive: its own check while ep1 still waits', async () => {
     const r = rig({ libraryId: 'lib-1', exists: false })
     const ep1 = r.pe.onElementError(DECODE)

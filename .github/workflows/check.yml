@@ -121,7 +121,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/extracted | Out-Null
-          Get-ChildItem -Path dist -Filter *.zip | ForEach-Object { Expand-Archive -LiteralPath $_.FullName -DestinationPath dist/extracted }
+          $zips = @(Get-ChildItem -Path dist -Filter *.zip)
+          if ($zips.Count -eq 0) { throw 'no dist/*.zip to extract' }
+          $zips | ForEach-Object { Expand-Archive -LiteralPath $_.FullName -DestinationPath dist/extracted }
 
       - uses: actions/upload-artifact@v7
         with:

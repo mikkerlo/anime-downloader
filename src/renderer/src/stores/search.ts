@@ -109,8 +109,9 @@ export const useSearchStore = defineStore('search', () => {
       delete f.yearTo
     }
     if (!empty && (key === 'yearFrom' || key === 'yearTo')) delete f.season
-    // `genreMatch` only means something next to included genres.
-    if (!f.genres?.length) delete f.genreMatch
+    // `genreMatch` stays without included genres, so "Any of" picked before
+    // the first genre (or kept past the last one) sticks; the URL builder and
+    // the chips ignore it until a genre is included.
     filters.value = f
   }
 

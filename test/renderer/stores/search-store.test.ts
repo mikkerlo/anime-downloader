@@ -114,6 +114,21 @@ describe('useSearchStore', () => {
     expect(s.filters).toEqual({})
   })
 
+  // PR #799 review: the match mode is kept without included genres.
+  it('genreMatch set before any genre, or kept past the last one, stays; it makes no chip', async () => {
+    const api = stubApi(vi.fn().mockResolvedValue(page([])))
+    const s = useSearchStore()
+    s.setFilter('genreMatch', 'any')
+    expect(s.filters).toEqual({ genreMatch: 'any' })
+    expect(s.activeChips).toEqual([])
+    expect(s.isActive).toBe(false)
+    s.setFilter('genres', [2])
+    await s.run()
+    expect(api.mock.calls[0][0]).toEqual({ genreMatch: 'any', genres: [2] })
+    s.clearFilter('genre:2')
+    expect(s.filters).toEqual({ genreMatch: 'any' })
+  })
+
   it('clearFilter and clearAll reset the chips, and the next run sends what is left', async () => {
     const api = stubApi(vi.fn().mockResolvedValue(page([])))
     const s = useSearchStore()

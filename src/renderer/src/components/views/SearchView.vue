@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, watch } from 'vue';
+import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import AnimeCard from '../shared/AnimeCard.vue';
 import OfflineNotice from '../shared/OfflineNotice.vue';
@@ -75,6 +75,8 @@ watch(
   },
   { deep: true }
 );
+// A change made just before an unmount must not run against the torn-down view.
+onBeforeUnmount(cancelFilterRun);
 
 function onFiltersChanged(): void {
   if (!searchStore.query && !filtersActive.value) {

@@ -976,6 +976,51 @@ describe('SearchView — filters and paging (#798)', () => {
     expect(wrapper.find('[data-testid="search-more-error"]').exists()).toBe(false)
   })
 
+  // PR #799 review: "Any of" picked before any genre used to snap back to All of.
+  it('"Any of" picked before the first genre sticks, and survives removing the last genre', async () => {
+    const api = stubWith({ searchAdvanced: vi.fn().mockResolvedValue(reply([1])) })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="genre-match-any"]').trigger('click')
+    await debounce()
+    // No genre and no query: nothing to search yet.
+    expect(api.searchAdvanced).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="genre-match-any"]').classes()).toContain('active')
+
+    await wrapper.find('.gp-chip[data-genre-id="2"]').trigger('click')
+    await wrapper.find('.gp-chip[data-genre-id="10"]').trigger('click')
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(1)
+    expect(api.searchAdvanced).toHaveBeenLastCalledWith({ genreMatch: 'any', genres: [2, 10] })
+
+    // Two clicks each: include → exclude → off.
+    for (const id of [2, 10]) {
+      await wrapper.find(`.gp-chip[data-genre-id="${id}"]`).trigger('click')
+      await wrapper.find(`.gp-chip[data-genre-id="${id}"]`).trigger('click')
+    }
+    await debounce()
+    expect(wrapper.find('[data-testid="genre-match-any"]').classes()).toContain('active')
+    await wrapper.find('.gp-chip[data-genre-id="4"]').trigger('click')
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenLastCalledWith({ genreMatch: 'any', genres: [4] })
+  })
+
+  // PR #799 review: a pending debounced run must not fire after the view is gone.
+  it('a filter change within 400 ms of an unmount runs nothing', async () => {
+    const api = stubWith({ searchAdvanced: vi.fn().mockResolvedValue(reply([1])) })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="type-movie"]').setValue(true)
+    vi.advanceTimersByTime(200)
+    wrapper.unmount()
+    await debounce()
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(api.searchAdvanced).not.toHaveBeenCalled()
+  })
+
   it('offline: the panel is disabled with its note; a filter change runs once on the online edge', async () => {
     const offline = offlineApi('online')
     const api = stubWith({ searchAdvanced: vi.fn().mockResolvedValue(reply([1])) }, offline)

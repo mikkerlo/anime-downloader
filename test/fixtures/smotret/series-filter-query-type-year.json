@@ -1,0 +1,116 @@
+{
+  "_request": "GET /api/series/?query=gintama&type[]=movie&type[]=tv&year[]=2015&year[]=2021&limit=5&fields=…",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 9815,
+      "isAiring": 0,
+      "myAnimeListId": 28977,
+      "myAnimeListScore": 9.05,
+      "numberOfEpisodes": 51,
+      "season": "Весна 2015",
+      "year": 2015,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Gintama°",
+        "ru": "Гинтама 4 сезон",
+        "ja": "銀魂゜",
+        "en": "Gintama: Season 3"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/9815.35700322134.200x600.0.jpg",
+      "title": "Гинтама 4 сезон / Gintama°",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 13,
+          "title": "Исторический"
+        },
+        {
+          "id": 20,
+          "title": "Пародия"
+        },
+        {
+          "id": 21,
+          "title": "Самураи"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 57,
+          "title": "Гэг юмор"
+        }
+      ]
+    },
+    {
+      "id": 21432,
+      "isAiring": 0,
+      "myAnimeListId": 39486,
+      "myAnimeListScore": 9.05,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2021",
+      "year": 2021,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Gintama: The Final",
+        "ru": "Гинтама: Финал",
+        "en": "Gintama: The Very Final",
+        "ja": "銀魂 THE FINAL"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/21432.24555720224.200x600.0.jpg",
+      "title": "Гинтама: Финал / Gintama: The Final",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 13,
+          "title": "Исторический"
+        },
+        {
+          "id": 20,
+          "title": "Пародия"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 21,
+          "title": "Самураи"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 57,
+          "title": "Гэг юмор"
+        }
+      ]
+    }
+  ]
+}

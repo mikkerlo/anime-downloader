@@ -1,0 +1,213 @@
+{
+  "_request": "GET /api/series/?chips=genre@%3D2,10%3Bgenre!%3D27&limit=5&fields=…",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 43842,
+      "isAiring": 0,
+      "myAnimeListId": 0,
+      "myAnimeListScore": 8.9,
+      "numberOfEpisodes": 21,
+      "season": "Осень 2007",
+      "year": 2007,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Аватар: Легенда об Аанге 3 сезон",
+        "en": "Avatar: The Last Airbender 3 season",
+        "romaji": "Avatar: The Last Airbender 3 season"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/43842.32380698924.200x600.0.jpg",
+      "title": "Аватар: Легенда об Аанге 3 сезон / Avatar: The Last Airbender 3 season",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 17,
+          "title": "Боевые искусства"
+        }
+      ]
+    },
+    {
+      "id": 4429,
+      "isAiring": 0,
+      "myAnimeListId": 199,
+      "myAnimeListScore": 8.77,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2001",
+      "year": 2001,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Унесённые призраками",
+        "romaji": "Sen to Chihiro no Kamikakushi",
+        "en": "Spirited Away",
+        "ja": "千と千尋の神隠し",
+        "short": "SA"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4429.2307667424.200x600.0.jpg",
+      "title": "Унесённые призраками / Sen to Chihiro no Kamikakushi / SA",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград"
+        },
+        {
+          "id": 6,
+          "title": "Демоны"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        }
+      ]
+    },
+    {
+      "id": 43841,
+      "isAiring": 0,
+      "myAnimeListId": 0,
+      "myAnimeListScore": 8.7,
+      "numberOfEpisodes": 20,
+      "season": "Весна 2006",
+      "year": 2006,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Аватар: Легенда об Аанге 2 сезон",
+        "en": "Avatar: The Last Airbender 2 season",
+        "romaji": "Avatar: The Last Airbender 2 season"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/43841.4101298194.200x600.0.jpg",
+      "title": "Аватар: Легенда об Аанге 2 сезон / Avatar: The Last Airbender 2 season",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 17,
+          "title": "Боевые искусства"
+        }
+      ]
+    },
+    {
+      "id": 43850,
+      "isAiring": 0,
+      "myAnimeListId": 0,
+      "myAnimeListScore": 8.7,
+      "numberOfEpisodes": 20,
+      "season": "Зима 2005",
+      "year": 2005,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "en": "Avatar: The Last Airbender",
+        "ru": "Аватар: Легенда об Аанге",
+        "romaji": "Avatar: The Last Airbender"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/43850.27421269094.200x600.0.jpg",
+      "title": "Аватар: Легенда об Аанге / Avatar: The Last Airbender",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 17,
+          "title": "Боевые искусства"
+        }
+      ]
+    },
+    {
+      "id": 2334,
+      "isAiring": 0,
+      "myAnimeListId": 164,
+      "myAnimeListScore": 8.67,
+      "numberOfEpisodes": 1,
+      "season": "Лето 1997",
+      "year": 1997,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Принцесса Мононоке",
+        "ja": "もののけ姫",
+        "en": "Princess Mononoke",
+        "romaji": "Mononoke-hime"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2334.9124047554.200x600.0.jpg",
+      "title": "Принцесса Мононоке / Mononoke-hime",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград"
+        }
+      ]
+    }
+  ]
+}

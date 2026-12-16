@@ -1,0 +1,242 @@
+{
+  "_request": "GET /api/series/?offset=0&limit=5&fields=…",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 30414,
+      "isAiring": 0,
+      "myAnimeListId": 52991,
+      "myAnimeListScore": 9.24,
+      "numberOfEpisodes": 28,
+      "season": "Осень 2023",
+      "year": 2023,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Провожающая в последний путь Фрирен",
+        "romaji": "Sousou no Frieren",
+        "ja": "葬送のフリーレン",
+        "en": "Frieren: Beyond Journey's End"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/30414.41480234924.200x600.0.jpg",
+      "title": "Провожающая в последний путь Фрирен / Sousou no Frieren",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград"
+        }
+      ]
+    },
+    {
+      "id": 2400,
+      "isAiring": 0,
+      "myAnimeListId": 5114,
+      "myAnimeListScore": 9.11,
+      "numberOfEpisodes": 64,
+      "season": "Весна 2009",
+      "year": 2009,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Стальной алхимик: Братство",
+        "romaji": "Hagane no Renkinjutsushi (2009)",
+        "ja": "鋼の錬金術師 FULLMETAL ALCHEMIST (2009)",
+        "en": "Fullmetal Alchemist 2",
+        "short": "FMA (2009)"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2400.10127424714.200x600.0.jpg",
+      "title": "Стальной алхимик: Братство / Hagane no Renkinjutsushi (2009) / FMA (2009)",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 38,
+          "title": "Военное"
+        },
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        }
+      ]
+    },
+    {
+      "id": 914,
+      "isAiring": 0,
+      "myAnimeListId": 9253,
+      "myAnimeListScore": 9.07,
+      "numberOfEpisodes": 24,
+      "season": "Весна 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Врата Штейна",
+        "ja": "シュタインズ・ゲート",
+        "en": "Steins Gate",
+        "short-ja": "シュタゲ",
+        "short": "s;g",
+        "romaji": "Steins;Gate"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/914.11477207554.200x600.0.jpg",
+      "title": "Врата Штейна / Steins;Gate",
+      "genres": [
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 41,
+          "title": "Триллер"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 78,
+          "title": "Путешествие во времени"
+        },
+        {
+          "id": 50,
+          "title": "Взрослые персонажи"
+        }
+      ]
+    },
+    {
+      "id": 19608,
+      "isAiring": 0,
+      "myAnimeListId": 38524,
+      "myAnimeListScore": 9.06,
+      "numberOfEpisodes": 10,
+      "season": "Весна 2019",
+      "year": 2019,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Атака титанов 3. Часть 2",
+        "romaji": "Shingeki no Kyojin Season 3 Part 2",
+        "en": "Attack on Titan Season 3 (2019)",
+        "ja": "進撃の巨人 attack on titan Season 3 (2019)"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/19608.17399561324.200x600.0.jpg",
+      "title": "Атака титанов 3. Часть 2 / Shingeki no Kyojin Season 3 Part 2",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 38,
+          "title": "Военное"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 41,
+          "title": "Триллер"
+        },
+        {
+          "id": 58,
+          "title": "Кровь"
+        },
+        {
+          "id": 76,
+          "title": "Выживание"
+        }
+      ]
+    },
+    {
+      "id": 9815,
+      "isAiring": 0,
+      "myAnimeListId": 28977,
+      "myAnimeListScore": 9.05,
+      "numberOfEpisodes": 51,
+      "season": "Весна 2015",
+      "year": 2015,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Gintama°",
+        "ru": "Гинтама 4 сезон",
+        "ja": "銀魂゜",
+        "en": "Gintama: Season 3"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/9815.35700322134.200x600.0.jpg",
+      "title": "Гинтама 4 сезон / Gintama°",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 13,
+          "title": "Исторический"
+        },
+        {
+          "id": 20,
+          "title": "Пародия"
+        },
+        {
+          "id": 21,
+          "title": "Самураи"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 57,
+          "title": "Гэг юмор"
+        }
+      ]
+    }
+  ]
+}

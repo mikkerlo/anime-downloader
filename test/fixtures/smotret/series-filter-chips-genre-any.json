@@ -1,0 +1,216 @@
+{
+  "_request": "GET /api/series/?chips=genre%3D2,10&limit=5&fields=…",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 30414,
+      "isAiring": 0,
+      "myAnimeListId": 52991,
+      "myAnimeListScore": 9.24,
+      "numberOfEpisodes": 28,
+      "season": "Осень 2023",
+      "year": 2023,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Провожающая в последний путь Фрирен",
+        "romaji": "Sousou no Frieren",
+        "ja": "葬送のフリーレン",
+        "en": "Frieren: Beyond Journey's End"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/30414.41480234924.200x600.0.jpg",
+      "title": "Провожающая в последний путь Фрирен / Sousou no Frieren",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград"
+        }
+      ]
+    },
+    {
+      "id": 2400,
+      "isAiring": 0,
+      "myAnimeListId": 5114,
+      "myAnimeListScore": 9.11,
+      "numberOfEpisodes": 64,
+      "season": "Весна 2009",
+      "year": 2009,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Стальной алхимик: Братство",
+        "romaji": "Hagane no Renkinjutsushi (2009)",
+        "ja": "鋼の錬金術師 FULLMETAL ALCHEMIST (2009)",
+        "en": "Fullmetal Alchemist 2",
+        "short": "FMA (2009)"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2400.10127424714.200x600.0.jpg",
+      "title": "Стальной алхимик: Братство / Hagane no Renkinjutsushi (2009) / FMA (2009)",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 38,
+          "title": "Военное"
+        },
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        }
+      ]
+    },
+    {
+      "id": 39186,
+      "isAiring": 0,
+      "myAnimeListId": 61316,
+      "myAnimeListScore": 9.05,
+      "numberOfEpisodes": 19,
+      "season": "Весна 2026",
+      "year": 2026,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Re:Zero kara Hajimeru Isekai Seikatsu 4th Season",
+        "ru": "Re:Zero. Жизнь с нуля в альтернативном мире 4 сезон",
+        "ja": "Re:ゼロから始める異世界生活 4th season",
+        "en": "Re:ZERO -Starting Life in Another World- Season 4"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/39186.2867587544.200x600.0.jpg",
+      "title": "Re:Zero. Жизнь с нуля в альтернативном мире 4 сезон / Re:Zero kara Hajimeru Isekai Seikatsu 4th Season",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 41,
+          "title": "Триллер"
+        },
+        {
+          "id": 62,
+          "title": "Исекай"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое"
+        },
+        {
+          "id": 78,
+          "title": "Путешествие во времени"
+        }
+      ]
+    },
+    {
+      "id": 35594,
+      "isAiring": 0,
+      "myAnimeListId": 57555,
+      "myAnimeListScore": 9.04,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2025",
+      "year": 2025,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Chainsaw Man Movie: Reze-hen",
+        "ru": "Человек-бензопила: Резе",
+        "ja": "劇場版 チェンソーマン レゼ篇",
+        "en": "Chainsaw Man – The Movie: Reze Arc"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/35594.18010109794.200x600.0.jpg",
+      "title": "Человек-бензопила: Резе / Chainsaw Man Movie: Reze-hen",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 58,
+          "title": "Кровь"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 82,
+          "title": "Городское фэнтези"
+        }
+      ]
+    },
+    {
+      "id": 4023,
+      "isAiring": 0,
+      "myAnimeListId": 11061,
+      "myAnimeListScore": 9.03,
+      "numberOfEpisodes": 148,
+      "season": "Осень 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Hunter x Hunter (2011)",
+        "ru": "Охотник х Охотник (2011)",
+        "ja": "HUNTERxHUNTER (2011)",
+        "en": "Hunter x Hunter"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4023.27879218714.200x600.0.jpg",
+      "title": "Охотник х Охотник (2011) / Hunter x Hunter (2011)",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        }
+      ]
+    }
+  ]
+}

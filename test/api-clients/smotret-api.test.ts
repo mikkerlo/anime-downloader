@@ -288,6 +288,14 @@ describe('SmotretApi — fixture replay', () => {
       await expect(makeApi().searchAnime('foo')).rejects.toThrow()
     })
 
+    // #798: `chips=yearseason=fall_2023` answers this body, HTTP 200.
+    it('searchSeries rejects on the bad-season 500 envelope', async () => {
+      mockFetchOnce(fixture('series-filter-chips-bad-season-500.json'))
+      await expect(
+        makeApi().searchSeries('/series/?chips=yearseason%3Dfall_2023')
+      ).rejects.toMatchObject({ name: 'SmotretApiError', code: 500 })
+    })
+
     it('getAnime rejects on a 200 response carrying an error envelope', async () => {
       mockFetchOnce(errorBody)
       await expect(makeApi().getAnime(1)).rejects.toThrow()

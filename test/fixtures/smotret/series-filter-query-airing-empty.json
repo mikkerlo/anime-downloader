@@ -1,0 +1,5 @@
+{
+  "_request": "GET /api/series/?query=gintama&isAiring=1&limit=5&fields=…",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": []
+}

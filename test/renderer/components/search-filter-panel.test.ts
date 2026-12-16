@@ -135,6 +135,70 @@ describe('SearchFilterPanel', () => {
     expect(w.find('[data-testid="filters-offline-note"]').exists()).toBe(false)
     expect((w.find('[data-testid="type-tv"]').element as HTMLInputElement).disabled).toBe(false)
   })
+
+  it('the genres smotret shows only signed in are listed only with signedIn', async () => {
+    const signedInOnly = [12, 26, 28, 33, 34, 65, 81]
+    const ids = (w: VueWrapper): number[] =>
+      w.findAll('.gp-chip').map((c) => Number(c.attributes('data-genre-id')))
+    const w = panel()
+    expect(ids(w)).toHaveLength(74)
+    expect(ids(w).filter((id) => signedInOnly.includes(id))).toEqual([])
+
+    const s = mount(SearchFilterPanel, { props: { filters: {}, signedIn: true } })
+    expect(ids(s)).toHaveLength(81)
+    expect(ids(s).filter((id) => signedInOnly.includes(id))).toEqual(signedInOnly)
+    expect(ids(s)).toEqual([...ids(s)].sort((a, b) => a - b))
+    expect(genre(s, 65).text()).toBe('Magical Sex Shift')
+    await genre(s, 81).trigger('click')
+    expect(lastSet(s)).toEqual(['genres', [81]])
+  })
+
+  // S2 (#798): the Shikimori-only controls.
+  it('age-rating checkboxes emit the rating list, with their via Shikimori note', async () => {
+    const w = panel()
+    const labels = w
+      .findAll('[data-testid^="age-"]')
+      .filter((e) => e.element.tagName === 'INPUT')
+      .map((e) => e.element.parentElement!.textContent!.trim())
+    expect(labels).toEqual(['G', 'PG', 'PG-13', 'R-17+', 'R+'])
+    expect(w.find('[data-testid="age-via"]').text()).toBe('via Shikimori')
+
+    await w.find('[data-testid="age-pg_13"]').setValue(true)
+    expect(lastSet(w)).toEqual(['ageRatings', ['pg_13']])
+    await w.setProps({ filters: { ageRatings: ['pg_13'] } })
+    expect((w.find('[data-testid="age-pg_13"]').element as HTMLInputElement).checked).toBe(true)
+    await w.find('[data-testid="age-r_plus"]').setValue(true)
+    expect(lastSet(w)).toEqual(['ageRatings', ['pg_13', 'r_plus']])
+    await w.find('[data-testid="age-pg_13"]').setValue(false)
+    expect(lastSet(w)).toEqual(['ageRatings', []])
+  })
+
+  it('Announced is a status, noted as via Shikimori', async () => {
+    const w = panel()
+    await w.find('[data-testid="status-announced"]').trigger('click')
+    expect(lastSet(w)).toEqual(['status', 'announced'])
+    await w.setProps({ filters: { status: 'announced' } })
+    expect(w.find('[data-testid="status-announced"]').classes()).toContain('active')
+    expect(w.find('[data-testid="status-via"]').text()).toBe('Announced via Shikimori')
+  })
+
+  it('the sort pills, and the label follows the sort', async () => {
+    const w = panel()
+    expect(w.find('[data-testid="sort-score"]').classes()).toContain('active')
+    expect(w.find('[data-testid="search-sort"]').text()).toBe('Sorted by MAL score')
+    await w.find('[data-testid="sort-popularity"]').trigger('click')
+    expect(lastSet(w)).toEqual(['sort', 'popularity'])
+
+    await w.setProps({ filters: { sort: 'popularity' } })
+    expect(w.find('[data-testid="sort-popularity"]').classes()).toContain('active')
+    expect(w.find('[data-testid="search-sort"]').text()).toBe('Sorted by popularity via Shikimori')
+    await w.setProps({ filters: { sort: 'newest' } })
+    expect(w.find('[data-testid="search-sort"]').text()).toBe('Sorted by newest via Shikimori')
+    await w.find('[data-testid="sort-name"]').trigger('click')
+    expect(lastSet(w)).toEqual(['sort', 'name'])
+    await w.find('[data-testid="sort-score"]').trigger('click')
+    expect(lastSet(w)).toEqual(['sort', undefined])
+  })
 })
 
 describe('ActiveFilterChips', () => {
@@ -153,6 +217,19 @@ describe('ActiveFilterChips', () => {
     expect(w.emitted('remove')).toEqual([['type:movie']])
     await w.find('[data-testid="clear-all-filters"]').trigger('click')
     expect(w.emitted('clearAll')).toHaveLength(1)
+  })
+
+  it('a Shikimori-only chip says via Shikimori; the others do not', () => {
+    const w = mount(ActiveFilterChips, {
+      props: { chips: [...chips, { id: 'age:pg_13', label: 'PG-13', via: 'Shikimori' as const }] }
+    })
+    const rendered = w.findAll('[data-testid="active-chip"]')
+    expect(rendered.map((c) => c.find('[data-testid="active-chip-via"]').exists())).toEqual([
+      false,
+      false,
+      true
+    ])
+    expect(rendered[2].find('[data-testid="active-chip-via"]').text()).toBe('via Shikimori')
   })
 
   it('renders nothing with no active filter', () => {

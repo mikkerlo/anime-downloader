@@ -329,3 +329,162 @@ describe('useSearchStore', () => {
     expect(s.results.map((r) => r.id)).toEqual([9])
   })
 })
+
+describe('useSearchStore, the signed-in-only genres', () => {
+  it('chips label them; signing out drops them and keeps the rest', () => {
+    stubApi(vi.fn())
+    const s = useSearchStore()
+    s.setFilter('genres', [2, 65])
+    s.setFilter('excludeGenres', [81, 27])
+    expect(s.activeChips.map((c) => c.label)).toEqual([
+      'Adventure',
+      'Magical Sex Shift',
+      'Not Crossdressing',
+      'Not Shounen'
+    ])
+    s.dropSignedInGenres()
+    expect(s.filters).toEqual({ genres: [2], excludeGenres: [27] })
+  })
+
+  it('signing out with none set leaves the filters object alone', () => {
+    stubApi(vi.fn())
+    const s = useSearchStore()
+    s.setFilter('genres', [2])
+    const before = s.filters
+    s.dropSignedInGenres()
+    expect(s.filters).toBe(before)
+  })
+})
+
+// S2: the Shikimori-only filters (#798).
+function shikiPage(
+  ids: number[],
+  hiddenCount: number,
+  next: AdvancedSearchCursor | null = null
+): AdvancedSearchResponse {
+  return { data: ids.map(row), next, source: 'shikimori', hiddenCount }
+}
+
+/** What Electron's invoke rejects with for a main-side throw of this error name. */
+function ipcRejection(name: string, message: string): Error {
+  return new Error(`Error invoking remote method 'search:advanced': ${name}: ${message}`)
+}
+
+describe('useSearchStore, the Shikimori filters', () => {
+  it('sends the age ratings, Announced and the sort; their chips say via Shikimori', async () => {
+    const api = stubApi(vi.fn().mockResolvedValue(shikiPage([1], 0)))
+    const s = useSearchStore()
+    s.setFilter('ageRatings', ['pg_13', 'r'])
+    s.setFilter('status', 'announced')
+    s.setFilter('sort', 'popularity')
+    s.setFilter('genres', [2])
+    await s.run()
+    expect(api.mock.calls[0][0]).toEqual({
+      ageRatings: ['pg_13', 'r'],
+      status: 'announced',
+      sort: 'popularity',
+      genres: [2]
+    })
+    expect(s.activeChips.map((c) => [c.id, c.label, c.via])).toEqual([
+      ['genre:2', 'Adventure', undefined],
+      ['status', 'Announced', 'Shikimori'],
+      ['age:pg_13', 'PG-13', 'Shikimori'],
+      ['age:r', 'R-17+', 'Shikimori'],
+      ['sort', 'By popularity', 'Shikimori']
+    ])
+    expect(s.source).toBe('shikimori')
+  })
+
+  it('clearFilter removes one age rating and the sort', () => {
+    stubApi(vi.fn())
+    const s = useSearchStore()
+    s.setFilter('ageRatings', ['pg_13', 'r'])
+    s.setFilter('sort', 'name')
+    s.clearFilter('age:pg_13')
+    expect(s.filters.ageRatings).toEqual(['r'])
+    s.clearFilter('sort')
+    s.clearFilter('age:r')
+    expect(s.filters).toEqual({})
+  })
+
+  it('sums the hidden count over the loaded pages; a new run starts it over', async () => {
+    stubApi(
+      vi
+        .fn()
+        .mockResolvedValueOnce(shikiPage([1, 2], 3, { phase: 'shikimori', offset: 50 }))
+        .mockResolvedValueOnce(shikiPage([3], 2))
+        .mockResolvedValueOnce(page([4]))
+    )
+    const s = useSearchStore()
+    s.setFilter('ageRatings', ['pg'])
+    await s.run()
+    expect(s.hiddenCount).toBe(3)
+    await s.loadMore()
+    expect(s.hiddenCount).toBe(5)
+    s.clearFilter('age:pg')
+    s.setFilter('genres', [2])
+    await s.run()
+    expect(s.hiddenCount).toBe(0)
+    expect(s.source).toBe('smotret')
+  })
+
+  it('a Shikimori failure is a Shikimori error naming the filter; removing its chip re-runs on smotret', async () => {
+    const api = stubApi(
+      vi
+        .fn()
+        .mockRejectedValueOnce(ipcRejection('ShikimoriSearchError', 'fetch failed'))
+        .mockResolvedValueOnce(page([1]))
+    )
+    const s = useSearchStore()
+    s.setFilter('ageRatings', ['pg_13'])
+    s.setFilter('genres', [2])
+    expect(await s.run()).toBe(false)
+    expect(s.error).toBe('fetch failed')
+    expect(s.errorSource).toBe('shikimori')
+    expect(s.errorReason).toBe('the age-rating filter')
+
+    s.clearFilter('age:pg_13')
+    expect(await s.run()).toBe(true)
+    expect(api.mock.calls[1][0]).toEqual({ genres: [2] })
+    expect(s.error).toBeNull()
+    expect(s.source).toBe('smotret')
+    expect(s.results.map((r) => r.id)).toEqual([1])
+  })
+
+  it('names every Shikimori filter the failed search had', async () => {
+    stubApi(vi.fn().mockRejectedValue(ipcRejection('ShikimoriSearchError', 'timeout')))
+    const s = useSearchStore()
+    s.setFilter('ageRatings', ['g'])
+    s.setFilter('status', 'announced')
+    s.setFilter('sort', 'newest')
+    await s.run()
+    expect(s.errorReason).toBe('the age-rating filter, the Announced status and the newest sort')
+  })
+
+  it('a smotret failure after a good Shikimori page stays the smotret error', async () => {
+    stubApi(vi.fn().mockRejectedValue(ipcRejection('SmotretApiError', 'API error 500: x')))
+    const s = useSearchStore()
+    s.setFilter('ageRatings', ['pg'])
+    await s.run()
+    expect(s.errorSource).toBe('smotret')
+    expect(s.error).toBe('SmotretApiError: API error 500: x')
+  })
+
+  it('a Shikimori Load more failure keeps the cards and the hidden count', async () => {
+    stubApi(
+      vi
+        .fn()
+        .mockResolvedValueOnce(shikiPage([1, 2], 1, { phase: 'shikimori', offset: 50 }))
+        .mockRejectedValueOnce(ipcRejection('ShikimoriSearchError', 'Shikimori API error: 503'))
+    )
+    const s = useSearchStore()
+    s.setFilter('sort', 'name')
+    await s.run()
+    await s.loadMore()
+    expect(s.results.map((r) => r.id)).toEqual([1, 2])
+    expect(s.hiddenCount).toBe(1)
+    expect(s.moreError).toBe('Shikimori API error: 503')
+    expect(s.errorSource).toBe('shikimori')
+    expect(s.errorReason).toBe('the name sort')
+  })
+})

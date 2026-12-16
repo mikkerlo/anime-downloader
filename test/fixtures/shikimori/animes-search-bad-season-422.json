@@ -1,0 +1,6 @@
+{
+  "_request": "GET /api/animes?season=autumn_2023&limit=5 (HTTP 422; fall_2023 is the accepted spelling)",
+  "_captured": "2026-12-16 shikimori.io, unauthenticated",
+  "status": 422,
+  "body": ["Invalid filter"]
+}

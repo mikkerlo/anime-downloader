@@ -1,0 +1,66 @@
+{
+  "_request": "GET /api/animes?status=anons&order=ranked&limit=50&censored=true&page=1 (the first 5 rows)",
+  "_captured": "2026-12-16 shikimori.io, unauthenticated; image and url dropped from each row",
+  "body": [
+    {
+      "id": 62945,
+      "name": "Di Yi Xulie 2",
+      "russian": "Первый порядок 2",
+      "kind": "ona",
+      "score": "0.0",
+      "status": "anons",
+      "episodes": 26,
+      "episodes_aired": 0,
+      "aired_on": "2026-12-17",
+      "released_on": null
+    },
+    {
+      "id": 61813,
+      "name": "Ghost: Yoru no Hate",
+      "russian": "Призрак: Предел ночи",
+      "kind": "movie",
+      "score": "0.0",
+      "status": "anons",
+      "episodes": 1,
+      "episodes_aired": 0,
+      "aired_on": "2027-02-11",
+      "released_on": null
+    },
+    {
+      "id": 62740,
+      "name": "Xue Zhong Han Dao Xing",
+      "russian": "Отвага меча среди снегов",
+      "kind": "ona",
+      "score": "0.0",
+      "status": "anons",
+      "episodes": 26,
+      "episodes_aired": 0,
+      "aired_on": "2026-12-17",
+      "released_on": null
+    },
+    {
+      "id": 10639,
+      "name": "Zan",
+      "russian": "Дева Зан",
+      "kind": "movie",
+      "score": "0.0",
+      "status": "anons",
+      "episodes": 1,
+      "episodes_aired": 0,
+      "aired_on": null,
+      "released_on": null
+    },
+    {
+      "id": 36419,
+      "name": "Katsugeki/Touken Ranbu Movie",
+      "russian": "Танец мечей. Фильм",
+      "kind": "movie",
+      "score": "0",
+      "status": "anons",
+      "episodes": 1,
+      "episodes_aired": 0,
+      "aired_on": null,
+      "released_on": null
+    }
+  ]
+}

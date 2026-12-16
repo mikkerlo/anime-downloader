@@ -23,6 +23,9 @@ produce the expected typed objects.
 | `franchise.json` | `GET /api/animes/{id}/franchise` | `getFranchise` |
 | `franchise-chronology.json` | not a response: `shikimori:get-related(5114)`'s output captured on `main` (4fa7e3d1) before #710's extraction | the chronology characterization (`test/helpers/chronology-fixtures.ts`) |
 | `token-refresh.json` | `POST /oauth/token` | `refreshToken` (private), `ensureFreshToken` |
+| `genres.json` | `GET /api/genres`, the Anime rows (live, 2026-12-16, unauthenticated): the legacy list | Search's genre table test (`test/lib/shikimori-search.test.ts`, #798) |
+| `genres-v2.json` | `POST /api/graphql` `genres(entryType: Anime)` (live, 2026-12-16, unauthenticated): the `genre_v2` ids | same |
+| `animes-search-*.json` | `GET /api/animes?…` with no `Authorization` (live, 2026-12-16), each row's `image` and `url` dropped; the request is in `_request`, the body in `body` | `buildShikimoriSearchParams`, `createShikimoriSearch`, the `search:advanced` handler and `e2e/search-filters.spec.ts` (#798 S2) |
 
 ## Anonymization
 

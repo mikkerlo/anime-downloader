@@ -46,11 +46,19 @@ type SmotretSeriesType =
 
 type SmotretSeasonName = 'winter' | 'spring' | 'summer' | 'autumn'
 
+/** Shikimori's `rating` values the age-rating filter offers (#798 S2); `rx` is never offered. */
+type SearchAgeRating = 'g' | 'pg' | 'pg_13' | 'r' | 'r_plus'
+
+/** The Shikimori-backed sorts (#798 S2); absent is smotret's MAL-score order. */
+type SearchSort = 'popularity' | 'newest' | 'name'
+
 /**
  * `search:advanced` (#798). Every key is optional and an absent key is no
  * filter; main drops unknown keys and invalid values. `genres` and
  * `excludeGenres` are MAL genre ids (`src/shared/smotret-genres.ts`); `season`
- * and the year range are exclusive, and `season` wins.
+ * and the year range are exclusive, and `season` wins. `ageRatings`,
+ * `status: 'announced'` and `sort` are Shikimori-only: any of them sends the
+ * search to Shikimori (`src/shared/search-filters.ts`).
  */
 interface AdvancedSearchFilters {
   query?: string
@@ -62,20 +70,24 @@ interface AdvancedSearchFilters {
   yearFrom?: number
   yearTo?: number
   season?: { name: SmotretSeasonName; year: number }
-  status?: 'ongoing' | 'finished'
+  status?: 'ongoing' | 'finished' | 'announced'
   /** Above 0, up to 10: titles with a known MAL score at least this. */
   minScore?: number
   /** Only titles smotret-anime has episodes for (`isActive=1`). */
   onlyWithEpisodes?: boolean
+  /** Any of these age ratings. */
+  ageRatings?: SearchAgeRating[]
+  sort?: SearchSort
 }
 
 /**
  * Where the next `search:advanced` page starts. Opaque to the renderer: it
  * sends back the `next` it was given. `all` is the one unfiltered pass; a
  * minimum score splits the scan into `active` (`isActive=1`), then `inactive`.
+ * `shikimori` is a Shikimori-backed search's row offset, a multiple of 50.
  */
 interface AdvancedSearchCursor {
-  phase: 'all' | 'active' | 'inactive'
+  phase: 'all' | 'active' | 'inactive' | 'shikimori'
   offset: number
 }
 
@@ -87,6 +99,8 @@ type AdvancedSearchResult = AnimeSearchResult & {
   myAnimeListId?: number
   genres?: { id: number; title: string }[]
   isAiring?: number
+  /** 1 when smotret-anime has episodes for it. */
+  isActive?: number
 }
 
 interface AdvancedSearchResponse {

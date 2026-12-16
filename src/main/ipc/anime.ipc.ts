@@ -5,6 +5,9 @@ import type { EpisodeDetail } from '../smotret-api'
 import { OfflineError } from '../lib/net'
 import { buildCorpus, searchLocal, type LocalSearchSnapshot } from '../lib/local-search'
 import { sanitizeAdvancedFilters, sanitizeCursor, searchAdvanced } from '../lib/smotret-search'
+import { createShikimoriSearch } from '../lib/shikimori-search'
+import { needsShikimori } from '@shared/search-filters'
+import * as shikimori from '../shikimori'
 
 export function register({
   store,
@@ -31,12 +34,24 @@ export function register({
 
   // The filtered catalogue search (#798); a plain title search is `{ query }`.
   // The filters are sanitized, never thrown on, and the cursor is the `next`
-  // the renderer was handed, or the first page when it doesn't fit.
+  // the renderer was handed, or the first page when it doesn't fit. An age
+  // rating, the Announced status or a Shikimori sort reads Shikimori's public
+  // `/api/animes` instead (S2): no token, and nothing written to the store.
+  const searchViaShikimori = createShikimoriSearch({
+    searchAnimes: (params) => shikimori.searchAnimesPublic(params),
+    lookupByMalIds: (malIds, opts) => smotretApi.lookupByMalIds(malIds, opts),
+    scope: () => (smotretApi.hasToken() ? 'signed-in' : 'anonymous')
+  })
   ipcMain.handle(
     CHANNELS.SEARCH_ADVANCED,
     (_event, rawFilters: unknown, rawCursor?: unknown): Promise<AdvancedSearchResponse> => {
-      const filters = sanitizeAdvancedFilters(rawFilters)
-      return searchAdvanced(smotretApi, filters, sanitizeCursor(rawCursor, filters))
+      const filters = sanitizeAdvancedFilters(rawFilters, new Date(), {
+        signedIn: smotretApi.hasToken()
+      })
+      const cursor = sanitizeCursor(rawCursor, filters)
+      return needsShikimori(filters)
+        ? searchViaShikimori(filters, cursor)
+        : searchAdvanced(smotretApi, filters, cursor)
     }
   )
 

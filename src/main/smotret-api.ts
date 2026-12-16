@@ -84,6 +84,12 @@ export class SmotretApi {
     this.getToken = getToken
   }
 
+  /** True while a smotret-anime token is set: Search's signed-in genres (#798) count then. */
+  hasToken(): boolean {
+    const token = this.getToken()
+    return typeof token === 'string' && token.trim() !== ''
+  }
+
   private async request(path: string): Promise<unknown> {
     const token = this.getToken()
     const url = token
@@ -264,17 +270,25 @@ export class SmotretApi {
     }
   }
 
+  /**
+   * smotret rows by MAL id, 50 ids a request. Search's Shikimori path (#798)
+   * passes its own `fields`, and a `limit` above smotret's default 50, since
+   * two smotret entries can share a MAL id.
+   */
   async lookupByMalIds(
-    malIds: number[]
+    malIds: number[],
+    opts: { fields?: string; limit?: number } = {}
   ): Promise<(AnimeSearchResult & { myAnimeListId?: number })[]> {
     const BATCH_SIZE = 50
     const results: (AnimeSearchResult & { myAnimeListId?: number })[] = []
+    const fields =
+      opts.fields ??
+      'id,title,titles,posterUrlSmall,numberOfEpisodes,type,typeTitle,year,season,myAnimeListId'
+    const limit = opts.limit ? `&limit=${opts.limit}` : ''
     for (let i = 0; i < malIds.length; i += BATCH_SIZE) {
       const batch = malIds.slice(i, i + BATCH_SIZE)
       const params = batch.map((id) => `myAnimeListId[]=${id}`).join('&')
-      const fields =
-        'id,title,titles,posterUrlSmall,numberOfEpisodes,type,typeTitle,year,season,myAnimeListId'
-      const response = (await this.request(`/series/?${params}&fields=${fields}`)) as {
+      const response = (await this.request(`/series/?${params}${limit}&fields=${fields}`)) as {
         data: (AnimeSearchResult & { myAnimeListId?: number })[]
       }
       results.push(...response.data)

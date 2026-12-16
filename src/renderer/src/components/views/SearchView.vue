@@ -28,8 +28,18 @@ const {
   moreError,
   searched,
   isActive: filtersActive,
-  activeChips
+  activeChips,
+  hiddenCount,
+  errorSource,
+  errorReason
 } = storeToRefs(searchStore);
+// Shikimori titles smotret-anime doesn't have (#798 S2) can't be opened or
+// downloaded, so main leaves them out and counts them.
+const hiddenText = computed(() =>
+  hiddenCount.value === 1
+    ? "1 matching title isn't on smotret-anime, so it's not available to download."
+    : `${hiddenCount.value} matching titles aren't on smotret-anime, so they're not available to download.`
+);
 // A search submitted offline, or a filter changed offline, runs once on the
 // next online edge (#568).
 let pendingOfflineQuery = false;
@@ -56,6 +66,25 @@ const priorityIds = reactive(new Set<number>());
 // 400 ms debounce, with the last submitted query, never the box's unsubmitted
 // text.
 const filtersOpen = ref(false);
+// The genres smotret shows only to a signed-in caller are offered while a
+// smotret-anime token is set. There is no settings broadcast, so it is read
+// on mount and each time the panel opens; signed out, those genres go.
+const smotretSignedIn = ref(false);
+async function checkSignedIn(): Promise<void> {
+  try {
+    const token = await window.api.getSetting('token');
+    smotretSignedIn.value = typeof token === 'string' && token.trim() !== '';
+  } catch {
+    smotretSignedIn.value = false;
+  }
+  if (!smotretSignedIn.value) searchStore.dropSignedInGenres();
+}
+void checkSignedIn();
+
+function toggleFilters(): void {
+  filtersOpen.value = !filtersOpen.value;
+  if (filtersOpen.value) void checkSignedIn();
+}
 const FILTER_DEBOUNCE_MS = 400;
 let filterTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -383,7 +412,7 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
           :class="{ open: filtersOpen }"
           :aria-expanded="filtersOpen"
           data-testid="filters-toggle"
-          @click="filtersOpen = !filtersOpen"
+          @click="toggleFilters"
         >
           <svg
             viewBox="0 0 24 24"
@@ -404,6 +433,7 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
         v-if="filtersOpen"
         :filters="filters"
         :disabled="isOffline"
+        :signed-in="smotretSignedIn"
         @set="setFilter"
       />
       <ActiveFilterChips
@@ -575,7 +605,10 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
               />
             </svg>
           </div>
-          <p>Couldn't search smotret-anime. {{ remoteError }}</p>
+          <p v-if="errorSource === 'shikimori'">
+            Couldn't reach Shikimori for {{ errorReason }}. {{ remoteError }}
+          </p>
+          <p v-else>Couldn't search smotret-anime. {{ remoteError }}</p>
           <button type="button" class="retry-btn" data-testid="search-retry" @click="retry">
             Retry
           </button>
@@ -595,9 +628,19 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
         </div>
         <div v-else-if="!searched" class="status-text">Search for anime to get started.</div>
 
+        <p
+          v-if="!loading && searched && !remoteError && hiddenCount > 0"
+          class="hidden-count"
+          data-testid="search-hidden-count"
+        >
+          {{ hiddenText }}
+        </p>
         <div v-if="!loading && searched && !remoteError" class="more-row">
           <div v-if="moreError" class="more-error" data-testid="search-more-error">
-            <span>Couldn't load more from smotret-anime. {{ moreError }}</span>
+            <span v-if="errorSource === 'shikimori'"
+              >Couldn't load more from Shikimori for {{ errorReason }}. {{ moreError }}</span
+            >
+            <span v-else>Couldn't load more from smotret-anime. {{ moreError }}</span>
             <button type="button" class="retry-btn" data-testid="search-more-retry" @click="retry">
               Retry
             </button>
@@ -704,6 +747,13 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
   display: flex;
   justify-content: center;
   margin-top: 22px;
+}
+
+.hidden-count {
+  margin-top: 16px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 0.86rem;
 }
 
 .more-error {

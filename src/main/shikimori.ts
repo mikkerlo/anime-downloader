@@ -839,6 +839,15 @@ export async function getOngoingRanked(
   return response.json() as Promise<ShikiOngoingAnime[]>
 }
 
+/**
+ * Search's Shikimori path (#798 S2): the same `GET /api/animes` with no token,
+ * whoever is signed in. `src/main/lib/shikimori-search.ts` builds `params`.
+ */
+export async function searchAnimesPublic(params: URLSearchParams): Promise<ShikiOngoingAnime[]> {
+  const response = await shikiFetch(`/api/animes?${params}`)
+  return response.json() as Promise<ShikiOngoingAnime[]>
+}
+
 export interface ShikiFranchiseNode {
   id: number
   date: number | null

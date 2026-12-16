@@ -1,6 +1,16 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { SEARCH_TYPE_OPTIONS, SMOTRET_GENRE_BY_ID } from '@shared/smotret-genres'
+import {
+  SEARCH_TYPE_OPTIONS,
+  SMOTRET_GENRE_BY_ID,
+  SMOTRET_TOKEN_GENRE_IDS
+} from '@shared/smotret-genres'
+import {
+  SEARCH_AGE_RATINGS,
+  SEARCH_SORTS,
+  SHIKIMORI_SEARCH_ERROR,
+  shikimoriOnlyFilters
+} from '@shared/search-filters'
 import { ipcErrorText } from '../lib/ipc-error'
 
 // The remote Search (#798): the filters, the submitted query and the loaded
@@ -18,6 +28,8 @@ export interface SearchChip {
   id: string
   label: string
   title?: string
+  /** Set on a filter only Shikimori applies (#798 S2): the chip says so. */
+  via?: 'Shikimori'
 }
 
 const SEASON_LABEL: Record<SmotretSeasonName, string> = {
@@ -55,10 +67,43 @@ function chipsOf(f: SearchPanelFilters): SearchChip[] {
   } else if (f.yearFrom !== undefined || f.yearTo !== undefined) {
     chips.push({ id: 'year', label: yearRangeLabel(f.yearFrom, f.yearTo) })
   }
-  if (f.status) chips.push({ id: 'status', label: f.status === 'ongoing' ? 'Ongoing' : 'Finished' })
+  if (f.status === 'announced') chips.push({ id: 'status', label: 'Announced', via: 'Shikimori' })
+  else if (f.status) {
+    chips.push({ id: 'status', label: f.status === 'ongoing' ? 'Ongoing' : 'Finished' })
+  }
   if (f.minScore) chips.push({ id: 'minScore', label: `Score ${f.minScore}+` })
   if (f.onlyWithEpisodes) chips.push({ id: 'onlyWithEpisodes', label: 'With episodes' })
+  for (const id of f.ageRatings ?? []) {
+    const label = SEARCH_AGE_RATINGS.find((a) => a.id === id)?.label ?? id
+    chips.push({ id: `age:${id}`, label, via: 'Shikimori' })
+  }
+  if (f.sort) {
+    const label = SEARCH_SORTS.find((s) => s.id === f.sort)?.label ?? f.sort
+    chips.push({ id: 'sort', label: `By ${label.toLowerCase()}`, via: 'Shikimori' })
+  }
   return chips
+}
+
+/** "a", "a and b", "a, b and c". */
+function listPhrase(parts: string[]): string {
+  return parts.length <= 1
+    ? (parts[0] ?? '')
+    : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+}
+
+/** A failed search's source and its text, from the rejection main sent. */
+function failureOf(
+  err: unknown,
+  req: AdvancedSearchFilters
+): { source: AdvancedSearchResponse['source']; text: string; reason: string } {
+  const text = ipcErrorText(err)
+  const tag = `${SHIKIMORI_SEARCH_ERROR}: `
+  if (!text.startsWith(tag)) return { source: 'smotret', text, reason: '' }
+  return {
+    source: 'shikimori',
+    text: text.slice(tag.length),
+    reason: listPhrase(shikimoriOnlyFilters(req))
+  }
 }
 
 /** A structured-clone-safe copy of reactive state, for IPC. */
@@ -80,7 +125,22 @@ export const useSearchStore = defineStore('search', () => {
   const moreError = ref<string | null>(null)
   const searched = ref(false)
   const generation = ref(0)
+  /** Where the loaded pages came from: Shikimori when a Shikimori-only filter is set (S2). */
+  const source = ref<AdvancedSearchResponse['source']>('smotret')
+  /** Matching titles the loaded Shikimori pages had that smotret-anime doesn't. */
+  const hiddenCount = ref(0)
+  /** Which host `error` / `moreError` is about. */
+  const errorSource = ref<AdvancedSearchResponse['source']>('smotret')
+  /** For a Shikimori failure, the filters that needed it: "the age-rating filter". */
+  const errorReason = ref('')
   let lastRequest: AdvancedSearchFilters = {}
+
+  function setFailure(err: unknown): string {
+    const failure = failureOf(err, lastRequest)
+    errorSource.value = failure.source
+    errorReason.value = failure.reason
+    return failure.text
+  }
 
   const activeChips = computed(() => chipsOf(filters.value))
   /** True when any panel filter is set: the filter object holds no defaults. */
@@ -144,10 +204,17 @@ export const useSearchStore = defineStore('search', () => {
         filters.value = rest
         break
       }
+      case 'age':
+        setFilter(
+          'ageRatings',
+          f.ageRatings?.filter((a) => a !== arg)
+        )
+        break
       case 'season':
       case 'status':
       case 'minScore':
       case 'onlyWithEpisodes':
+      case 'sort':
         setFilter(kind, undefined)
         break
     }
@@ -155,6 +222,25 @@ export const useSearchStore = defineStore('search', () => {
 
   function clearAll(): void {
     filters.value = {}
+  }
+
+  /**
+   * Signed out of smotret-anime: the genres it shows only to a signed-in
+   * caller go, since main would drop them and the chip would do nothing.
+   */
+  function dropSignedInGenres(): void {
+    const keep = (ids?: number[]): number[] | undefined =>
+      ids?.filter((id) => !SMOTRET_TOKEN_GENRE_IDS.has(id))
+    const f = filters.value
+    if (
+      ![...(f.genres ?? []), ...(f.excludeGenres ?? [])].some((id) =>
+        SMOTRET_TOKEN_GENRE_IDS.has(id)
+      )
+    ) {
+      return
+    }
+    setFilter('genres', keep(f.genres))
+    setFilter('excludeGenres', keep(filters.value.excludeGenres))
   }
 
   function request(): AdvancedSearchFilters {
@@ -179,13 +265,16 @@ export const useSearchStore = defineStore('search', () => {
       if (gen !== generation.value) return false
       results.value = res.data
       next.value = res.next
+      source.value = res.source
+      hiddenCount.value = res.hiddenCount ?? 0
       return true
     } catch (err) {
       if (gen !== generation.value) return false
       console.error('Search failed:', err)
       results.value = []
       next.value = null
-      error.value = ipcErrorText(err)
+      hiddenCount.value = 0
+      error.value = setFailure(err)
       return false
     } finally {
       if (gen === generation.value) loading.value = false
@@ -206,11 +295,12 @@ export const useSearchStore = defineStore('search', () => {
       const added = res.data.filter((r) => !have.has(r.id))
       results.value = [...results.value, ...added]
       next.value = res.next
+      hiddenCount.value += res.hiddenCount ?? 0
       return added
     } catch (err) {
       if (gen === generation.value) {
         console.error('Search load more failed:', err)
-        moreError.value = ipcErrorText(err)
+        moreError.value = setFailure(err)
       }
       return []
     } finally {
@@ -237,6 +327,7 @@ export const useSearchStore = defineStore('search', () => {
     error.value = null
     moreError.value = null
     searched.value = false
+    hiddenCount.value = 0
   }
 
   return {
@@ -250,12 +341,17 @@ export const useSearchStore = defineStore('search', () => {
     moreError,
     searched,
     generation,
+    source,
+    hiddenCount,
+    errorSource,
+    errorReason,
     activeChips,
     isActive,
     setQuery,
     setFilter,
     clearFilter,
     clearAll,
+    dropSignedInGenres,
     run,
     loadMore,
     retry,

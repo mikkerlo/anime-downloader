@@ -53,9 +53,13 @@ export type AnimePrefs = { translationType?: string; author?: string }
 
 export const usePlayerStore = defineStore('player', () => {
   const playerState = ref<PlayerPayload | null>(null)
+  // Bumped on every open request, the PlayerView key in App.vue (#790): a
+  // second open while a player is up mounts a fresh instance, not a props patch.
+  const openSeq = ref(0)
   const animePrefs = ref<Record<number, AnimePrefs>>({})
 
   function openPlayer(payload: PlayerPayload): void {
+    openSeq.value++
     playerState.value = payload
   }
 
@@ -69,6 +73,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   return {
     playerState,
+    openSeq,
     animePrefs,
     openPlayer,
     closePlayer,

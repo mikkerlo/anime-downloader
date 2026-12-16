@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { defineComponent, nextTick, ref } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { useSyncplayClient } from '../../../src/renderer/src/composables/use-syncplay-client'
@@ -431,8 +431,9 @@ describe('useSyncplayClient — pushSyncplayFile', () => {
   // The ordering B's unconditional clear rests on, asserted from this side of
   // the IPC boundary: one client's close and the next player's announcement
   // ride the same `invoke` queue, close first. `PlayerView` is the only mount
-  // site and is `v-if`-gated with no `key` and no `<KeepAlive>`, so the unmount
-  // always precedes the remount — which is why main's handler needs no payload
+  // site, `v-if`-gated and keyed by the per-open `openSeq` (#790) with no
+  // `<KeepAlive>`, so the unmount always precedes the remount (the keyed swap
+  // is pinned by the next case) — which is why main's handler needs no payload
   // to tell a stale close from a fresh one.
   it('emits the close before a remount announces its new player', async () => {
     const order: string[] = []
@@ -472,6 +473,49 @@ describe('useSyncplayClient — pushSyncplayFile', () => {
     // player announces itself, the close is emitted at its teardown, and only
     // then does the next player announce — so main can clear unconditionally on
     // the middle one without ever undoing the third.
+    expect(order).toEqual(['set-file:newPlayer=true', 'player-closed', 'set-file:newPlayer=true'])
+  })
+
+  // The same ordering through the swap App.vue actually performs (#790): a
+  // second openPlayer() while a player is up bumps the key, and Vue unmounts
+  // the old keyed instance before the new one's setup runs — one render, no
+  // closePlayer() in between. A `<KeepAlive>` around the host would deactivate
+  // instead of unmounting, so no close would reach the queue at all.
+  it('emits the close before a keyed swap announces its new player', async () => {
+    const order: string[] = []
+    setApi({
+      syncplayPlayerClosed: vi.fn(() => {
+        order.push('player-closed')
+      }),
+      syncplaySetFile: vi.fn((f) => {
+        order.push(`set-file:newPlayer=${f.newPlayer === true}`)
+      })
+    })
+    let client: Client | null = null
+    const Host = defineComponent({
+      setup() {
+        client = useSyncplayClient(makeDeps({ video: fakeVideo({ duration: 1500 } as never) }))
+        client.syncplayStatus.value = { state: 'ready' }
+        return () => null
+      }
+    })
+    const seq = ref(1)
+    const Parent = defineComponent({
+      setup() {
+        return () => h(Host, { key: seq.value })
+      }
+    })
+
+    const wrapper = mount(Parent)
+    mountedWrappers.push(wrapper)
+    await flushPromises()
+    const first = client
+
+    seq.value++
+    await flushPromises()
+    expect(client).not.toBe(first)
+    client!.pushSyncplayFile()
+
     expect(order).toEqual(['set-file:newPlayer=true', 'player-closed', 'set-file:newPlayer=true'])
   })
 })

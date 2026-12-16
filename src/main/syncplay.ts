@@ -1047,8 +1047,8 @@ export class SyncplayClient extends EventEmitter {
   // **Those three are unconditional — no timestamp compare, no arrival-order
   // test, no session compare**, and that rests on a renderer-side invariant
   // rather than a runtime check: `PlayerView` is the only mount site of
-  // `useSyncplayClient` and is mounted under a plain `v-if="playerState"`
-  // (`App.vue`) with no `key` and no `<KeepAlive>`, so a close tears the
+  // `useSyncplayClient` and is mounted under `v-if="playerState"` (`App.vue`),
+  // keyed per open by `openSeq` (#790), with no `<KeepAlive>`, so a close tears the
   // component down — and runs `onBeforeUnmount` synchronously — *before* any
   // reopen can mount the next one. The close's `invoke` and the reopen's
   // `setFile({newPlayer: true})` are then two calls on one renderer's IPC

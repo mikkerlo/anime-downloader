@@ -54,10 +54,30 @@ function showFoundLibrary(): void {
   libraryStore.navigate('library');
 }
 const { currentView, activeAnimeId, activeFocusEpisodeInt } = storeToRefs(libraryStore);
-const { playerState, animePrefs } = storeToRefs(playerStore);
+const { playerState, openSeq, animePrefs } = storeToRefs(playerStore);
 const { shortcuts, ffmpegDownloading, ffmpegProgress, ffmpegError } = storeToRefs(settingsStore);
 
 const searchViewRef = ref<InstanceType<typeof SearchView> | null>(null);
+
+// The views behind an open player are inert, which blurs the control that opened
+// it. Hand focus back to that control once the player closes and the inert has
+// lifted, so a keyboard user resumes where they were instead of at <body>.
+let playerOpener: HTMLElement | null = null;
+watch(playerState, (next, prev) => {
+  if (next && !prev) {
+    const el = document.activeElement;
+    playerOpener = el instanceof HTMLElement && el !== document.body ? el : null;
+  } else if (!next && prev) {
+    const el = playerOpener;
+    playerOpener = null;
+    // Only from <body>: a dialog painted above the player that holds focus
+    // keeps it.
+    if (el)
+      void nextTick(() => {
+        if (el.isConnected && document.activeElement === document.body) el.focus();
+      });
+  }
+});
 
 // Reload shortcuts when leaving the settings view in case the user rebound any.
 watch(currentView, (next, prev) => {
@@ -174,8 +194,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="app">
-    <Sidebar />
-    <div class="app-main">
+    <!-- Out of the Tab order while the player covers them (#790). -->
+    <Sidebar :inert="!!playerState" />
+    <div class="app-main" :inert="!!playerState">
       <!-- Why this launch didn't start from its config.json (#648); above every view. -->
       <StartupNoticeBanner />
       <div class="app-views">
@@ -198,8 +219,10 @@ onBeforeUnmount(() => {
         <WatchTogetherView v-if="currentView === 'watch-together'" />
       </div>
     </div>
+    <!-- One instance per open request (#790): a second open while one plays remounts. -->
     <PlayerView
       v-if="playerState"
+      :key="openSeq"
       :file-path="playerState.filePath"
       :stream-url="playerState.streamUrl"
       :subtitle-content="playerState.subtitleContent"

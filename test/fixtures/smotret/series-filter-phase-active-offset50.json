@@ -1,0 +1,2171 @@
+{
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "_request": "GET /api/series/?chips=genre@%3D2%3Byearseason%3D2010-2012&isActive=1&limit=50&offset=50&fields=id,title,titles,posterUrlSmall,numberOfEpisodes,type,typeTitle,year,season,myAnimeListScore,isAiring,isActive,myAnimeListId,genres",
+  "data": [
+    {
+      "id": 1433,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 7058,
+      "myAnimeListScore": 7.2,
+      "numberOfEpisodes": 24,
+      "season": "Весна 2010",
+      "year": 2010,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Uragiri wa Boku no Namae wo Shitteiru",
+        "ru": "Предательство знает моё имя",
+        "ja": "裏切りは僕の名前を知っている",
+        "en": "The Betrayal Knows My Name",
+        "short": "Uraboku"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/1433.28238565554.200x600.0.jpg",
+      "title": "Предательство знает моё имя / Uragiri wa Boku no Namae wo Shitteiru / Uraboku",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 25,
+          "title": "Сёдзе",
+          "url": "https://smotret-anime.app/anime/genres/25-sedze"
+        },
+        {
+          "id": 72,
+          "title": "Реинкарнация",
+          "url": "https://smotret-anime.app/anime/genres/72-reinkarnaciya"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        },
+        {
+          "id": 6,
+          "title": "Демоны",
+          "url": "https://smotret-anime.app/anime/genres/6-demony"
+        }
+      ]
+    },
+    {
+      "id": 3530,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10686,
+      "myAnimeListScore": 7.18,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2011",
+      "year": 2011,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Naruto: Honoo no Chuunin Shiken! Naruto vs. Konohamaru!!",
+        "ru": "Наруто: Пылающий экзамен на тюнина! Наруто против Конохамару!",
+        "ja": "炎の中忍試験! ナルトvs木ノ葉丸!!",
+        "en": "Naruto OVA 8: The Fiery Chuunin exam! Naruto vs. Konohamaru!!"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3530.24339886214.200x600.0.jpg",
+      "title": "Наруто: Пылающий экзамен на тюнина! Наруто против Конохамару! / Naruto: Honoo no Chuunin Shiken! Naruto vs. Konohamaru!!",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 17,
+          "title": "Боевые искусства",
+          "url": "https://smotret-anime.app/anime/genres/17-boevye-iskusstva"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 9492,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 15735,
+      "myAnimeListScore": 7.18,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2012",
+      "year": 2012,
+      "type": "special",
+      "typeTitle": "Special",
+      "titles": {
+        "ru": "Ёрмунганд 2: Идеальный порядок — Рекап",
+        "romaji": "Jormungand: Perfect Order Recap",
+        "ja": "ヨルムンガンド PERFECT ORDER 第1期総集編"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/9492.15323965164.200x600.0.jpg",
+      "title": "Ёрмунганд 2: Идеальный порядок — Рекап / Jormungand: Perfect Order Recap",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        },
+        {
+          "id": 68,
+          "title": "Организованная преступность",
+          "url": "https://smotret-anime.app/anime/genres/68-organizovannaya-prestupnost"
+        },
+        {
+          "id": 50,
+          "title": "Взрослые персонажи",
+          "url": "https://smotret-anime.app/anime/genres/50-vzroslye-personazhi"
+        },
+        {
+          "id": 38,
+          "title": "Военное",
+          "url": "https://smotret-anime.app/anime/genres/38-voennoe"
+        }
+      ]
+    },
+    {
+      "id": 9286,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 28683,
+      "myAnimeListScore": 7.17,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2011",
+      "year": 2011,
+      "type": "tv_special",
+      "typeTitle": "TV Special",
+      "titles": {
+        "romaji": "One Piece: Episode of Alabasta - Prologue",
+        "ru": "Ван-Пис: Приключения в Алабасте — Пролог",
+        "ja": "劇場版ワンピース エピソードオブアラバスタ"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/9286.37035255944.200x600.0.jpg",
+      "title": "Ван-Пис: Приключения в Алабасте — Пролог / One Piece: Episode of Alabasta - Prologue",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 10463,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10628,
+      "myAnimeListScore": 7.17,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2010",
+      "year": 2010,
+      "type": "ova",
+      "typeTitle": "OVA",
+      "titles": {
+        "romaji": "Mahou Sensei Negima!: Mou Hitotsu no Sekai Extra - Mahou Shoujo Yue♥",
+        "ru": "Волшебный учитель Нэгима! Загробный мир: Девочка-волшебница Юэ",
+        "ja": "魔法先生ネギま! もうひとつの世界Extra 魔法少女ユエ♥"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/10463.2482410544.200x600.0.jpg",
+      "title": "Волшебный учитель Нэгима! Загробный мир: Девочка-волшебница Юэ / Mahou Sensei Negima!: Mou Hitotsu no Sekai Extra - Mahou Shoujo Yue♥",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 9,
+          "title": "Этти",
+          "url": "https://smotret-anime.app/anime/genres/9-etti"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 558,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 6951,
+      "myAnimeListScore": 7.15,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2010",
+      "year": 2010,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Югио! Суперслияние — Связь вне времени",
+        "romaji": "Yu☆Gi☆Oh! Movie: Chou Yuugou! Toki wo Koeta Kizuna",
+        "ja": "劇場版 遊☆戯☆王 ~超融合! 時空を越えた絆~",
+        "en": "Yu-Gi-Oh! 3D: Bonds Beyond Time",
+        "short": "yugiohmovie2"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/558.39120588144.200x600.0.jpg",
+      "title": "Югио! Суперслияние — Связь вне времени / Yu☆Gi☆Oh! Movie: Chou Yuugou! Toki wo Koeta Kizuna / yugiohmovie2",
+      "genres": [
+        {
+          "id": 11,
+          "title": "Игры",
+          "url": "https://smotret-anime.app/anime/genres/11-igry"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 78,
+          "title": "Путешествие во времени",
+          "url": "https://smotret-anime.app/anime/genres/78-puteshestvie-vo-vremeni"
+        }
+      ]
+    },
+    {
+      "id": 717,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 5032,
+      "myAnimeListScore": 7.13,
+      "numberOfEpisodes": 13,
+      "season": "Зима 2010",
+      "year": 2010,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Cobra The Animation",
+        "ru": "Космические приключения Кобры",
+        "en": "Cobra the Animation",
+        "ja": "COBRA THE ANIMATION"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/717.9668696214.200x600.0.jpg",
+      "title": "Космические приключения Кобры / Cobra The Animation",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 29,
+          "title": "Космос",
+          "url": "https://smotret-anime.app/anime/genres/29-kosmos"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        },
+        {
+          "id": 50,
+          "title": "Взрослые персонажи",
+          "url": "https://smotret-anime.app/anime/genres/50-vzroslye-personazhi"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 4501,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 9332,
+      "myAnimeListScore": 7.13,
+      "numberOfEpisodes": 3,
+      "season": "Зима 2011",
+      "year": 2011,
+      "type": "ova",
+      "typeTitle": "OVA",
+      "titles": {
+        "ru": ".хак//Квантум",
+        "en": "dot hack Quantum",
+        "romaji": ".hack//Quantum",
+        "ja": "ドットハック クワンタム"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4501.14964792974.200x600.0.jpg",
+      "title": ".хак//Квантум / .hack//Quantum",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 79,
+          "title": "Видеоигры",
+          "url": "https://smotret-anime.app/anime/genres/79-videoigry"
+        }
+      ]
+    },
+    {
+      "id": 5934,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10370,
+      "myAnimeListScore": 7.12,
+      "numberOfEpisodes": 52,
+      "season": "Весна 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Metal Fight Beyblade 4D",
+        "ru": "Бейблэйд: Горячий металл 4D",
+        "ja": "メタルファイト ベイブレード 4D",
+        "en": "Beyblade: Metal Fury"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/5934.15534713034.200x600.0.jpg",
+      "title": "Бейблэйд: Горячий металл 4D / Metal Fight Beyblade 4D",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 30,
+          "title": "Спорт",
+          "url": "https://smotret-anime.app/anime/genres/30-sport"
+        },
+        {
+          "id": 15,
+          "title": "Детское",
+          "url": "https://smotret-anime.app/anime/genres/15-detskoe"
+        }
+      ]
+    },
+    {
+      "id": 8920,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10444,
+      "myAnimeListScore": 7.12,
+      "numberOfEpisodes": 24,
+      "season": "Весна 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Digimon Xros Wars: Aku no Death General to Nanatsu no Oukoku",
+        "ru": "Перекрёстные войны Дигимонов 2 сезон",
+        "ja": "デジモンクロスウォーズ ~悪のデスジェネラルと七つの王国~",
+        "en": "Digimon Xros Wars: The Evil Death Generals and the Seven Kingdoms",
+        "short": "digixw2"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/8920.28407457404.200x600.0.jpg",
+      "title": "Перекрёстные войны Дигимонов 2 сезон / Digimon Xros Wars: Aku no Death General to Nanatsu no Oukoku / digixw2",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    },
+    {
+      "id": 10260,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 16468,
+      "myAnimeListScore": 7.12,
+      "numberOfEpisodes": 2,
+      "season": "Зима 2013",
+      "year": 2012,
+      "type": "ona",
+      "typeTitle": "ONA",
+      "titles": {
+        "romaji": "One Piece: Glorious Island",
+        "ru": "Ван-Пис: Остров мечты",
+        "ja": "ワンピースフィルム ゼット"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/10260.18650487754.200x600.0.jpg",
+      "title": "Ван-Пис: Остров мечты / One Piece: Glorious Island",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 12263,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 8171,
+      "myAnimeListScore": 7.12,
+      "numberOfEpisodes": 1,
+      "season": "Весна 2010",
+      "year": 2010,
+      "type": "ova",
+      "typeTitle": "OVA",
+      "titles": {
+        "romaji": "One Piece Recap",
+        "ru": "Ван-Пис: Рекап",
+        "en": "One Piece: Romance Dawn Story - Recapping the TV Series So Far",
+        "ja": "ワンピース"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/12263.19389719104.200x600.0.jpg",
+      "title": "Ван-Пис: Рекап / One Piece Recap",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 6687,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 8410,
+      "myAnimeListScore": 7.1,
+      "numberOfEpisodes": 51,
+      "season": "Весна 2010",
+      "year": 2010,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Metal Fight Beyblade: Baku",
+        "ru": "Бейблэйд: Мастера металла",
+        "en": "Beyblade: Metal Masters",
+        "ja": "メタルファイト ベイブレード~爆~"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/6687.16436589994.200x600.0.jpg",
+      "title": "Бейблэйд: Мастера металла / Metal Fight Beyblade: Baku",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 30,
+          "title": "Спорт",
+          "url": "https://smotret-anime.app/anime/genres/30-sport"
+        },
+        {
+          "id": 15,
+          "title": "Детское",
+          "url": "https://smotret-anime.app/anime/genres/15-detskoe"
+        }
+      ]
+    },
+    {
+      "id": 1010,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10336,
+      "myAnimeListScore": 7.09,
+      "numberOfEpisodes": 21,
+      "season": "Осень 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Last Exile: Ginyoku no Fam",
+        "ru": "Изгнанник: Среброкрылая Фам",
+        "ja": "LASTEXILE 銀翼のファム",
+        "en": "Last Exile: Fam, the Silver Wing",
+        "short": "last exile 2",
+        "short-ja": "last exile 2 сезон"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/1010.14458266234.200x600.0.jpg",
+      "title": "Изгнанник: Среброкрылая Фам / Last Exile: Ginyoku no Fam / last exile 2",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        }
+      ]
+    },
+    {
+      "id": 4287,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 11375,
+      "myAnimeListScore": 7.06,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2012",
+      "year": 2012,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": ".хак//По ту сторону мира",
+        "romaji": ".hack//The Movie: Sekai no Mukou ni",
+        "ja": "ドット ハック セカイの向こうに",
+        "en": ".hack//The Movie"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4287.2845044554.200x600.0.jpg",
+      "title": ".хак//По ту сторону мира / .hack//The Movie: Sekai no Mukou ni",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 7,
+          "title": "Детектив",
+          "url": "https://smotret-anime.app/anime/genres/7-detektiv"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        },
+        {
+          "id": 79,
+          "title": "Видеоигры",
+          "url": "https://smotret-anime.app/anime/genres/79-videoigry"
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 11783,
+      "myAnimeListScore": 6.98,
+      "numberOfEpisodes": 13,
+      "season": "Лето 2012",
+      "year": 2012,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Собачьи дни 2 сезон",
+        "romaji": "Dog Days'",
+        "ja": "DOG DAYS`",
+        "en": "Dog Days 2nd",
+        "short": "dd2"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/37.10047041364.200x600.0.jpg",
+      "title": "Собачьи дни 2 сезон / Dog Days'",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    },
+    {
+      "id": 2639,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 8097,
+      "myAnimeListScore": 6.94,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2010",
+      "year": 2010,
+      "type": "tv_special",
+      "typeTitle": "TV Special",
+      "titles": {
+        "ru": "Люпен III: Последняя работа",
+        "romaji": "Lupin Sansei: The Last Job",
+        "ja": "ルパン三世 the Last Job",
+        "en": "Lupin the 3rd: The Last Job"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2639.39189659874.200x600.0.jpg",
+      "title": "Люпен III: Последняя работа / Lupin Sansei: The Last Job",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        },
+        {
+          "id": 50,
+          "title": "Взрослые персонажи",
+          "url": "https://smotret-anime.app/anime/genres/50-vzroslye-personazhi"
+        }
+      ]
+    },
+    {
+      "id": 4129,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 8057,
+      "myAnimeListScore": 6.93,
+      "numberOfEpisodes": 12,
+      "season": "Весна 2010",
+      "year": 2010,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Настоящая несравненная принцесса любви: Девичье восстание",
+        "romaji": "Shin Koihime†Musou: Otome Tairan",
+        "en": "Shin Koihime Musou: Otome Tairan",
+        "ja": "真・恋姫†無双 ~乙女大乱~",
+        "short": "otome tairan"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4129.9882124804.200x600.0.jpg",
+      "title": "Настоящая несравненная принцесса любви: Девичье восстание / Shin Koihime†Musou: Otome Tairan / otome tairan",
+      "genres": [
+        {
+          "id": 17,
+          "title": "Боевые искусства",
+          "url": "https://smotret-anime.app/anime/genres/17-boevye-iskusstva"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 9,
+          "title": "Этти",
+          "url": "https://smotret-anime.app/anime/genres/9-etti"
+        },
+        {
+          "id": 13,
+          "title": "Исторический",
+          "url": "https://smotret-anime.app/anime/genres/13-istoricheskiy"
+        },
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        }
+      ]
+    },
+    {
+      "id": 1908,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 9314,
+      "myAnimeListScore": 6.91,
+      "numberOfEpisodes": 11,
+      "season": "Зима 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Фрактал",
+        "ja": "フラクタル",
+        "romaji": "Fractale"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/1908.25423687394.200x600.0.jpg",
+      "title": "Фрактал / Fractale",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        }
+      ]
+    },
+    {
+      "id": 6859,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10690,
+      "myAnimeListScore": 6.91,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2012",
+      "year": 2012,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Magic Tree House",
+        "ru": "Волшебный домик на дереве",
+        "ja": "マジック・ツリーハウス"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/6859.15220402894.200x600.0.jpg",
+      "title": "Волшебный домик на дереве / Magic Tree House",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 78,
+          "title": "Путешествие во времени",
+          "url": "https://smotret-anime.app/anime/genres/78-puteshestvie-vo-vremeni"
+        }
+      ]
+    },
+    {
+      "id": 5080,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 9798,
+      "myAnimeListScore": 6.89,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2010",
+      "year": 2010,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Мистер Тесто и Принцесса Яйцо",
+        "romaji": "Pandane to Tamago-hime",
+        "ja": "パン種とタマゴ姫",
+        "en": "Mr. Dough and the Egg Princess"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/5080.20988924114.200x600.0.jpg",
+      "title": "Мистер Тесто и Принцесса Яйцо / Pandane to Tamago-hime",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 5490,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 7695,
+      "myAnimeListScore": 6.89,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2010",
+      "year": 2010,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Pokemon Movie 13: Genei no Hasha Zoroark",
+        "ru": "Покемон: Алмаз и жемчуг — Мастер иллюзий Зороарк",
+        "en": "Pokemon - Zoroark: Master of Illusions",
+        "ja": "劇場版ポケットモンスター ダイヤモンド&パール 幻影の覇者 ゾロアーク"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/5490.13118771054.200x600.0.jpg",
+      "title": "Покемон: Алмаз и жемчуг — Мастер иллюзий Зороарк / Pokemon Movie 13: Genei no Hasha Zoroark",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 15,
+          "title": "Детское",
+          "url": "https://smotret-anime.app/anime/genres/15-detskoe"
+        }
+      ]
+    },
+    {
+      "id": 5214,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 9999,
+      "myAnimeListScore": 6.87,
+      "numberOfEpisodes": 1,
+      "season": "Весна 2011",
+      "year": 2011,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "One Piece 3D: Mugiwara Chase",
+        "ru": "Ван-Пис 3D: Погоня за соломенной шляпой",
+        "ja": "ONE PIECE 3D 麦わらチェイス",
+        "en": "One Piece 3D: Straw Hat Chase"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/5214.27810445914.200x600.0.jpg",
+      "title": "Ван-Пис 3D: Погоня за соломенной шляпой / One Piece 3D: Mugiwara Chase",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 3723,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 15783,
+      "myAnimeListScore": 6.84,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2012",
+      "year": 2012,
+      "type": "tv_special",
+      "typeTitle": "TV Special",
+      "titles": {
+        "romaji": "Lupin III: Touhou Kenbunroku - Another Page",
+        "ru": "Люпен III: Книга чудес света — Неизвестная страница",
+        "ja": "ルパン三世 東方見聞録 アナザーページ",
+        "en": "Lupin III: Record of Observations of the East - Another Page"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3723.35923143414.200x600.0.jpg",
+      "title": "Люпен III: Книга чудес света — Неизвестная страница / Lupin III: Touhou Kenbunroku - Another Page",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 7,
+          "title": "Детектив",
+          "url": "https://smotret-anime.app/anime/genres/7-detektiv"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        },
+        {
+          "id": 50,
+          "title": "Взрослые персонажи",
+          "url": "https://smotret-anime.app/anime/genres/50-vzroslye-personazhi"
+        }
+      ]
+    },
+    {
+      "id": 4380,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10155,
+      "myAnimeListScore": 6.84,
+      "numberOfEpisodes": 13,
+      "season": "Весна 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Собачьи дни",
+        "ja": "DOG DAYS",
+        "romaji": "Dog Days"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4380.2331826964.200x600.0.jpg",
+      "title": "Собачьи дни / Dog Days",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    },
+    {
+      "id": 605,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 14333,
+      "myAnimeListScore": 6.82,
+      "numberOfEpisodes": 37,
+      "season": "Лето 2012",
+      "year": 2012,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Путешествие по Дриланду",
+        "romaji": "Tanken Driland",
+        "ja": "探検ドリランド",
+        "short": "driland"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/605.3936456064.200x600.0.jpg",
+      "title": "Путешествие по Дриланду / Tanken Driland",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 836,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 7135,
+      "myAnimeListScore": 6.76,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2011",
+      "year": 2011,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Mahou Sensei Negima! Movie: Anime Final",
+        "ru": "Волшебный учитель Нэгима! Финал",
+        "ja": "魔法先生ネギま! ANIME FINAL 劇場版"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/836.2297995044.200x600.0.jpg",
+      "title": "Волшебный учитель Нэгима! Финал / Mahou Sensei Negima! Movie: Anime Final",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        }
+      ]
+    },
+    {
+      "id": 2788,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 11241,
+      "myAnimeListScore": 6.73,
+      "numberOfEpisodes": 12,
+      "season": "Зима 2012",
+      "year": 2012,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Храбрая десятка",
+        "ja": "BRAVE10",
+        "romaji": "Brave 10"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2788.10358571454.200x600.0.jpg",
+      "title": "Храбрая десятка / Brave 10",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 13,
+          "title": "Исторический",
+          "url": "https://smotret-anime.app/anime/genres/13-istoricheskiy"
+        },
+        {
+          "id": 21,
+          "title": "Самураи",
+          "url": "https://smotret-anime.app/anime/genres/21-samurai"
+        },
+        {
+          "id": 31,
+          "title": "Супер сила",
+          "url": "https://smotret-anime.app/anime/genres/31-super-sila"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        }
+      ]
+    },
+    {
+      "id": 6076,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 12001,
+      "myAnimeListScore": 6.73,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2012",
+      "year": 2011,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "One Piece 3D: Gekisou! Trap Coaster",
+        "ru": "Ван-Пис 3D",
+        "ja": "ONE PIECE 3D 激走! トラップコースター",
+        "en": "One Piece 3D: Racing! Trap Coaster"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/6076.25259269324.200x600.0.jpg",
+      "title": "Ван-Пис 3D / One Piece 3D: Gekisou! Trap Coaster",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 8902,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 8624,
+      "myAnimeListScore": 6.71,
+      "numberOfEpisodes": 30,
+      "season": "Лето 2010",
+      "year": 2010,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Digimon Xros Wars",
+        "ru": "Перекрёстные войны Дигимонов",
+        "en": "Digimon Fusion",
+        "ja": "デジモンクロスウォーズ",
+        "short": "digixw"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/8902.27082138214.200x600.0.jpg",
+      "title": "Перекрёстные войны Дигимонов / Digimon Xros Wars",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    },
+    {
+      "id": 8375,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 8245,
+      "myAnimeListScore": 6.7,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2010",
+      "year": 2010,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Бейблэйд: Горячий металл — Сол Блейз, раскалённый захватчик",
+        "romaji": "Metal Fight Beyblade vs. Taiyou: Shakunetsu no Shinryakusha Sol Blaze",
+        "ja": "劇場版メタルファイト ベイブレードVS太陽 灼熱の侵略者ソルブレイズ",
+        "en": "Metal Fight Beyblade the Movie: VS the Sun; Sol Blaze, the Scorching-hot Invader"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/8375.3797392644.200x600.0.jpg",
+      "title": "Бейблэйд: Горячий металл — Сол Блейз, раскалённый захватчик / Metal Fight Beyblade vs. Taiyou: Shakunetsu no Shinryakusha Sol Blaze",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 30,
+          "title": "Спорт",
+          "url": "https://smotret-anime.app/anime/genres/30-sport"
+        },
+        {
+          "id": 15,
+          "title": "Детское",
+          "url": "https://smotret-anime.app/anime/genres/15-detskoe"
+        }
+      ]
+    },
+    {
+      "id": 118,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10074,
+      "myAnimeListScore": 6.69,
+      "numberOfEpisodes": 1,
+      "season": "Весна 2011",
+      "year": 2011,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Торико 3D: Аппетитное приключение!",
+        "romaji": "Toriko 3D: Kaimaku Gourmet Adventure!!",
+        "ja": "トリコ3D 開幕!グルメアドベンチャー!!"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/118.40434819684.200x600.0.jpg",
+      "title": "Торико 3D: Аппетитное приключение! / Toriko 3D: Kaimaku Gourmet Adventure!!",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 47,
+          "title": "Гурман",
+          "url": "https://smotret-anime.app/anime/genres/47-gurman"
+        }
+      ]
+    },
+    {
+      "id": 7536,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 13247,
+      "myAnimeListScore": 6.68,
+      "numberOfEpisodes": 1,
+      "season": "Весна 2012",
+      "year": 2012,
+      "type": "special",
+      "typeTitle": "Special",
+      "titles": {
+        "romaji": "Lupin III: Lupin Ikka Seizoroi",
+        "ru": "Люпен III: Встреча клана Люпена",
+        "ja": "ルパン一家勢揃い",
+        "en": "Lupin III: Family All-Stars"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/7536.6223746504.200x600.0.jpg",
+      "title": "Люпен III: Встреча клана Люпена / Lupin III: Lupin Ikka Seizoroi",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        },
+        {
+          "id": 50,
+          "title": "Взрослые персонажи",
+          "url": "https://smotret-anime.app/anime/genres/50-vzroslye-personazhi"
+        }
+      ]
+    },
+    {
+      "id": 3789,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 9917,
+      "myAnimeListScore": 6.67,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2011",
+      "year": 2011,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Pokemon Movie 14 White: Victini to Kuroki Eiyuu Zekrom",
+        "ru": "Покемон: Наилучших благ! Виктини и чёрный герой Зекром",
+        "en": "Pokemon The Movie: White - Victini and Zekrom",
+        "ja": "劇場版 ポケットモンスター ベストウイッシュ ビクティニと黒き英雄 ゼクロム"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3789.1605542734.200x600.0.jpg",
+      "title": "Покемон: Наилучших благ! Виктини и чёрный герой Зекром / Pokemon Movie 14 White: Victini to Kuroki Eiyuu Zekrom",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 15,
+          "title": "Детское",
+          "url": "https://smotret-anime.app/anime/genres/15-detskoe"
+        }
+      ]
+    },
+    {
+      "id": 2606,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10740,
+      "myAnimeListScore": 6.66,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2011",
+      "year": 2011,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Pokemon Movie 14 Black: Victini to Shiroki Eiyuu Reshiram",
+        "ru": "Покемон: Наилучших благ! Виктини и белый герой Реширам",
+        "ja": "劇場版 ポケットモンスター ベストウイッシュ ビクティニと白き英雄 レシラム",
+        "en": "Pokemon The Movie: Black - Victini and Reshiram"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2606.8882720174.200x600.0.jpg",
+      "title": "Покемон: Наилучших благ! Виктини и белый герой Реширам / Pokemon Movie 14 Black: Victini to Shiroki Eiyuu Reshiram",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 15,
+          "title": "Детское",
+          "url": "https://smotret-anime.app/anime/genres/15-detskoe"
+        }
+      ]
+    },
+    {
+      "id": 6312,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 13029,
+      "myAnimeListScore": 6.65,
+      "numberOfEpisodes": 26,
+      "season": "Весна 2012",
+      "year": 2012,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Arashi no Yoru ni: Himitsu no Tomodachi",
+        "ru": "Ночная буря: Тайные друзья",
+        "ja": "あらしのよるに ひみつのともだち",
+        "en": "One Stormy Night"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/6312.40753399314.200x600.0.jpg",
+      "title": "Ночная буря: Тайные друзья / Arashi no Yoru ni: Himitsu no Tomodachi",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 51,
+          "title": "Антропоморфизм",
+          "url": "https://smotret-anime.app/anime/genres/51-antropomorfizm"
+        }
+      ]
+    },
+    {
+      "id": 2774,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 8950,
+      "myAnimeListScore": 6.64,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2010",
+      "year": 2010,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Энн из Зелёных Крыш. Фильм",
+        "romaji": "Akage no Anne: Green Gables e no Michi",
+        "ja": "赤毛のアン グリーンゲーブルズへの道",
+        "en": "Anne of Green Gables: Road to Green Gables"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2774.8813536624.200x600.0.jpg",
+      "title": "Энн из Зелёных Крыш. Фильм / Akage no Anne: Green Gables e no Michi",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 13,
+          "title": "Исторический",
+          "url": "https://smotret-anime.app/anime/genres/13-istoricheskiy"
+        }
+      ]
+    },
+    {
+      "id": 3615,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 12471,
+      "myAnimeListScore": 6.64,
+      "numberOfEpisodes": 24,
+      "season": "Весна 2012",
+      "year": 2012,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Эврика 7 АО",
+        "romaji": "Eureka Seven AO",
+        "ja": "エウレカセブンAO",
+        "en": "Eureka Seven: Astral Ocean"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3615.13896382474.200x600.0.jpg",
+      "title": "Эврика 7 АО / Eureka Seven AO",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 18,
+          "title": "Меха",
+          "url": "https://smotret-anime.app/anime/genres/18-meha"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        }
+      ]
+    },
+    {
+      "id": 10205,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 0,
+      "myAnimeListScore": 6.64,
+      "numberOfEpisodes": 13,
+      "season": "Осень 2012",
+      "year": 2012,
+      "type": "special",
+      "typeTitle": "Special",
+      "titles": {
+        "ru": "Собачьи дни 2: Спецвыпуски",
+        "romaji": "Dog Days' Specials",
+        "ja": "DOG DAYS` 今週のあらすじ"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/10205.10047041364.200x600.0.jpg",
+      "title": "Собачьи дни 2: Спецвыпуски / Dog Days' Specials",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 2625,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10933,
+      "myAnimeListScore": 6.63,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2012",
+      "year": 2011,
+      "type": "ova",
+      "typeTitle": "OVA",
+      "titles": {
+        "romaji": "R-15: R15 Shounen Hyouryuuki",
+        "ru": "Р-15 OVA",
+        "ja": "R-15 R15少年漂流記",
+        "en": "R-15"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2625.10623000674.200x600.0.jpg",
+      "title": "Р-15 OVA / R-15: R15 Shounen Hyouryuuki",
+      "genres": [
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 9,
+          "title": "Этти",
+          "url": "https://smotret-anime.app/anime/genres/9-etti"
+        },
+        {
+          "id": 22,
+          "title": "Романтика",
+          "url": "https://smotret-anime.app/anime/genres/22-romantika"
+        },
+        {
+          "id": 35,
+          "title": "Гарем",
+          "url": "https://smotret-anime.app/anime/genres/35-garem"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 20,
+          "title": "Пародия",
+          "url": "https://smotret-anime.app/anime/genres/20-parodiya"
+        }
+      ]
+    },
+    {
+      "id": 5701,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 5337,
+      "myAnimeListScore": 6.61,
+      "numberOfEpisodes": 52,
+      "season": "Весна 2010",
+      "year": 2010,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Отчаянные бойцы Бакуган: Новая Вестроя",
+        "romaji": "Bakugan Battle Brawlers: New Vestroia",
+        "ja": "爆丸バトルブローラーズ ニューヴェストロイア",
+        "en": "Bakugan: New Vestroia"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/5701.39856391624.200x600.0.jpg",
+      "title": "Отчаянные бойцы Бакуган: Новая Вестроя / Bakugan Battle Brawlers: New Vestroia",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 11,
+          "title": "Игры",
+          "url": "https://smotret-anime.app/anime/genres/11-igry"
+        }
+      ]
+    },
+    {
+      "id": 3198,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10017,
+      "myAnimeListScore": 6.57,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2010",
+      "year": 2010,
+      "type": "ova",
+      "typeTitle": "OVA",
+      "titles": {
+        "romaji": "Dragon Ball: Super Saiya-jin Zetsumetsu Keikaku",
+        "ru": "Драконий жемчуг Зет: План по уничтожению сайянов 2",
+        "ja": "DRAGON BALL 超[スーパー]サイヤ人絶滅計画",
+        "en": "Dragon Ball: Plan to Eradicate the Super Saiyans"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3198.9004966954.200x600.0.jpg",
+      "title": "Драконий жемчуг Зет: План по уничтожению сайянов 2 / Dragon Ball: Super Saiya-jin Zetsumetsu Keikaku",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 17,
+          "title": "Боевые искусства",
+          "url": "https://smotret-anime.app/anime/genres/17-boevye-iskusstva"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        }
+      ]
+    },
+    {
+      "id": 11060,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 13731,
+      "myAnimeListScore": 6.57,
+      "numberOfEpisodes": 1,
+      "season": "Весна 2012",
+      "year": 2012,
+      "type": "special",
+      "typeTitle": "Special",
+      "titles": {
+        "ru": "Эврика 7: Новый порядок",
+        "romaji": "Koukyoushihen Eureka Seven: New Order",
+        "ja": "交響詩篇エウレカセブン第51話「ニュー・オーダー」"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/11060.2821921204.200x600.0.jpg",
+      "title": "Эврика 7: Новый порядок / Koukyoushihen Eureka Seven: New Order",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 18,
+          "title": "Меха",
+          "url": "https://smotret-anime.app/anime/genres/18-meha"
+        },
+        {
+          "id": 22,
+          "title": "Романтика",
+          "url": "https://smotret-anime.app/anime/genres/22-romantika"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        }
+      ]
+    },
+    {
+      "id": 9466,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 9690,
+      "myAnimeListScore": 6.53,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2010",
+      "year": 2010,
+      "type": "tv_special",
+      "typeTitle": "TV Special",
+      "titles": {
+        "romaji": "Densetsu no Yuusha no Densetsu: Iris Report",
+        "ru": "Легенда о легендарных героях: Доклад Ирис",
+        "ja": "伝説の勇者の伝説 いりす・れぽ～と",
+        "en": "The Legend of the Legendary Heroes: Iris Report"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/9466.19693028004.200x600.0.jpg",
+      "title": "Легенда о легендарных героях: Доклад Ирис / Densetsu no Yuusha no Densetsu: Iris Report",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 38,
+          "title": "Военное",
+          "url": "https://smotret-anime.app/anime/genres/38-voennoe"
+        }
+      ]
+    },
+    {
+      "id": 3963,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 14093,
+      "myAnimeListScore": 6.5,
+      "numberOfEpisodes": 24,
+      "season": "Лето 2012",
+      "year": 2012,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Pokemon Best Wishes! Season 2",
+        "ru": "Покемон: Наилучших благ! 2 сезон",
+        "ja": "ポケットモンスター ベストウイッシュ シーズン2",
+        "en": "Pokemon: BW Adventures in Unova (2012)",
+        "short": "pokemon bw2"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3963.5051753824.200x600.0.jpg",
+      "title": "Покемон: Наилучших благ! 2 сезон / Pokemon Best Wishes! Season 2 / pokemon bw2",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 15,
+          "title": "Детское",
+          "url": "https://smotret-anime.app/anime/genres/15-detskoe"
+        },
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        }
+      ]
+    },
+    {
+      "id": 8451,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 12671,
+      "myAnimeListScore": 6.5,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2012",
+      "year": 2012,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Pokemon Movie 15: Kyurem vs. Seikenshi",
+        "ru": "Покемон: Наилучших благ! 2 — Кюрэм против священного мечника Кельдео",
+        "en": "Pokemon the Movie: Kyurem vs. The Sword of Justice",
+        "ja": "劇場版 ポケットモンスター ベストウイッシュ キュレムVS聖剣士 ケルディオ"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/8451.22618543374.200x600.0.jpg",
+      "title": "Покемон: Наилучших благ! 2 — Кюрэм против священного мечника Кельдео / Pokemon Movie 15: Kyurem vs. Seikenshi",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 15,
+          "title": "Детское",
+          "url": "https://smotret-anime.app/anime/genres/15-detskoe"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 11768,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 16756,
+      "myAnimeListScore": 6.5,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2011",
+      "year": 2011,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Куйба",
+        "romaji": "Kuiba: Shiwanhuoji",
+        "ja": "魁拔之十万火急"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/11768.15499045614.200x600.0.jpg",
+      "title": "Куйба / Kuiba: Shiwanhuoji",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 15,
+          "title": "Детское",
+          "url": "https://smotret-anime.app/anime/genres/15-detskoe"
+        }
+      ]
+    },
+    {
+      "id": 12387,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 26063,
+      "myAnimeListScore": 6.5,
+      "numberOfEpisodes": 3,
+      "season": "Зима 2011",
+      "year": 2010,
+      "type": "special",
+      "typeTitle": "Special",
+      "titles": {
+        "romaji": "Kaibutsu Oujo Specials",
+        "ru": "Принцесса чудовищ OVA: Спецвыпуски",
+        "ja": "怪物王女"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/12387.13767059244.200x600.0.jpg",
+      "title": "Принцесса чудовищ OVA: Спецвыпуски / Kaibutsu Oujo Specials",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 14,
+          "title": "Ужасы",
+          "url": "https://smotret-anime.app/anime/genres/14-uzhasy"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 8456,
+      "myAnimeListScore": 6.49,
+      "numberOfEpisodes": 6,
+      "season": "Лето 2010",
+      "year": 2010,
+      "type": "ova",
+      "typeTitle": "OVA",
+      "titles": {
+        "romaji": "Queen's Blade: Utsukushiki Toushi-tachi",
+        "ru": "Клинок королевы: Прекрасные воительницы",
+        "en": "Queen`s Blade: Beautiful Warriors",
+        "ja": "クイーンズブレイド 美しき闘士たち"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/18.3355762894.200x600.0.jpg",
+      "title": "Клинок королевы: Прекрасные воительницы / Queen's Blade: Utsukushiki Toushi-tachi",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 9,
+          "title": "Этти",
+          "url": "https://smotret-anime.app/anime/genres/9-etti"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 903,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10260,
+      "myAnimeListScore": 6.49,
+      "numberOfEpisodes": 2,
+      "season": "Осень 2011",
+      "year": 2011,
+      "type": "ova",
+      "typeTitle": "OVA",
+      "titles": {
+        "romaji": "Eiyuu Densetsu: Sora no Kiseki The Animation",
+        "ru": "Легенда о героях: След в небе",
+        "ja": "英雄伝説 空の軌跡 THE ANIMATION",
+        "en": "The Legend of Heroes: Trails in The Sky"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/903.29021882114.200x600.0.jpg",
+      "title": "Легенда о героях: След в небе / Eiyuu Densetsu: Sora no Kiseki The Animation",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    }
+  ]
+}

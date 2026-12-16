@@ -23,7 +23,10 @@ declare module 'libass-wasm/dist/js/subtitles-octopus.js' {
 
 interface Api {
   validateToken: () => Promise<{ valid: boolean; error?: string }>
-  searchAnime: (query: string) => Promise<{ data: AnimeSearchResult[] }>
+  searchAdvanced: (
+    filters: AdvancedSearchFilters,
+    cursor?: AdvancedSearchCursor
+  ) => Promise<AdvancedSearchResponse>
   searchLocal: (query: string, filters?: LocalSearchFilters) => Promise<LocalSearchResponse>
   getAnime: (id: number) => Promise<ApiResponse<AnimeDetail>>
   getAnimeCache: (id: number) => Promise<AnimeCacheResult | null>

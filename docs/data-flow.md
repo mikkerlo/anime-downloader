@@ -20,15 +20,17 @@ Poster + name resolution priority for each row: `library` → `downloadedAnime` 
 ## Anime Search & Browse
 
 ```
-SearchView  -->  window.api.searchAnime(query)
-            -->  ipcMain 'search-anime'
-            -->  fetch smotret-anime.app/api/series/?query=...
-            <--  AnimeSearchResult[]
-            -->  AnimeCard grid
+SearchView  -->  useSearchStore.run() / loadMore()
+            -->  window.api.searchAdvanced(filters, cursor?)
+            -->  ipcMain 'search:advanced'  (sanitize the filters)
+            -->  searchAdvanced(): fetch smotret-anime.app/api/series/?query|chips=...&limit=50&offset=N
+                 (up to 4 pages per call, minimum-score phases, client-side genre filter)
+            <--  { data: AdvancedSearchResult[], next, source }
+            -->  AnimeCard grid  (+ Load more with `next`)
             -->  click card --> AnimeDetailView
 ```
 
-SearchView uses `v-show` (never destroyed) so search state persists across tab switches.
+SearchView uses `v-show` (never destroyed), and `useSearchStore` holds the filters, the submitted query and the loaded pages, so they persist across tab switches and opening a title (#798).
 
 A query of 2+ code points also runs `window.api.searchLocal(query)` → `search:local` over the titles this PC has (#571), started before the remote search. Online its hits are the "In your library" section above the remote grid; offline they replace it. See [Renderer](./renderer.md#search-over-local-titles-571).
 

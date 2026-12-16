@@ -115,6 +115,20 @@ describe('IPC channel contract', () => {
     expect(unbound).toEqual([])
   })
 
+  // #798: `search:advanced` replaced `search-anime`, whose only renderer
+  // caller was SearchView.
+  it('search:advanced is wired at both ends and search-anime is gone', () => {
+    expect(CHANNELS.SEARCH_ADVANCED).toBe('search:advanced')
+    expect(ROUTERS).toMatch(/ipcMain\.handle\(\s*CHANNELS\.SEARCH_ADVANCED\b/)
+    expect(PRELOAD).toMatch(
+      /searchAdvanced: \([^)]*\) =>\s*ipcRenderer\.invoke\(CHANNELS\.SEARCH_ADVANCED, filters, cursor\)/
+    )
+    expect(PRELOAD_TYPES).toContain('searchAdvanced: (')
+    expect(Object.values(CHANNELS)).not.toContain('search-anime')
+    expect('SEARCH_ANIME' in CHANNELS).toBe(false)
+    expect(PRELOAD + PRELOAD_TYPES).not.toMatch(/\bsearchAnime\b/)
+  })
+
   it('every EVENT_CHANNEL is referenced in main (emitter or service config) and subscribed in preload', () => {
     // Direct emission (webContents.send / broadcast / sender.send) is one way
     // a channel reaches the renderer; the other is passing the symbol into a

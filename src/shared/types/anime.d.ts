@@ -32,6 +32,72 @@ interface AnimeSearchResult {
   season: string
 }
 
+/** smotret-anime's `type` values `/api/series` filters on with `type[]=` (#798). */
+type SmotretSeriesType =
+  | 'tv'
+  | 'movie'
+  | 'ova'
+  | 'ona'
+  | 'special'
+  | 'tv_special'
+  | 'music'
+  | 'cm'
+  | 'pv'
+
+type SmotretSeasonName = 'winter' | 'spring' | 'summer' | 'autumn'
+
+/**
+ * `search:advanced` (#798). Every key is optional and an absent key is no
+ * filter; main drops unknown keys and invalid values. `genres` and
+ * `excludeGenres` are MAL genre ids (`src/shared/smotret-genres.ts`); `season`
+ * and the year range are exclusive, and `season` wins.
+ */
+interface AdvancedSearchFilters {
+  query?: string
+  genres?: number[]
+  /** How `genres` combine: `all` (the default) or `any`. */
+  genreMatch?: 'all' | 'any'
+  excludeGenres?: number[]
+  types?: SmotretSeriesType[]
+  yearFrom?: number
+  yearTo?: number
+  season?: { name: SmotretSeasonName; year: number }
+  status?: 'ongoing' | 'finished'
+  /** Above 0, up to 10: titles with a known MAL score at least this. */
+  minScore?: number
+  /** Only titles smotret-anime has episodes for (`isActive=1`). */
+  onlyWithEpisodes?: boolean
+}
+
+/**
+ * Where the next `search:advanced` page starts. Opaque to the renderer: it
+ * sends back the `next` it was given. `all` is the one unfiltered pass; a
+ * minimum score splits the scan into `active` (`isActive=1`), then `inactive`.
+ */
+interface AdvancedSearchCursor {
+  phase: 'all' | 'active' | 'inactive'
+  offset: number
+}
+
+/** A `search:advanced` row: the search card plus the fields the filters read. */
+type AdvancedSearchResult = AnimeSearchResult & {
+  /** smotret-anime's mirror of MAL's score, 0–10; -1 is unknown. */
+  myAnimeListScore?: number
+  /** 0 on a title smotret-anime has no MAL entry for. */
+  myAnimeListId?: number
+  genres?: { id: number; title: string }[]
+  isAiring?: number
+}
+
+interface AdvancedSearchResponse {
+  data: AdvancedSearchResult[]
+  /** Null once the last phase ran out. */
+  next: AdvancedSearchCursor | null
+  source: 'smotret' | 'shikimori'
+  /** Matching titles a Shikimori-backed page left out as not on smotret-anime. */
+  hiddenCount?: number
+}
+
 /**
  * Why a title is on this PC (#571), or on an available attached Shared Library
  * (#583: `libraryId` is the manifest's uuid). Consumers switch on `kind`.

@@ -1,6 +1,7 @@
 import { rewriteLegacySmotretUrl, smotretApiBase, smotretOrigin } from './lib/api-bases'
 import { isImageBytes } from './lib/image-signature'
 import { fetchWithTimeout } from './lib/net'
+import { buildSeriesSearchPath } from './lib/smotret-search'
 
 const USER_AGENT = 'smotret-anime-dl'
 
@@ -115,10 +116,13 @@ export class SmotretApi {
     return json
   }
 
+  /** One `/series/?…` page, a path `buildSeriesSearchPath` built (#798). */
+  async searchSeries(path: string): Promise<{ data: AdvancedSearchResult[] }> {
+    return this.request(path) as Promise<{ data: AdvancedSearchResult[] }>
+  }
+
   async searchAnime(query: string): Promise<{ data: AnimeSearchResult[] }> {
-    return this.request(
-      `/series/?query=${encodeURIComponent(query)}&fields=id,title,posterUrlSmall,numberOfEpisodes,type,typeTitle,year,season,titles`
-    ) as Promise<{ data: AnimeSearchResult[] }>
+    return this.searchSeries(buildSeriesSearchPath({ query }))
   }
 
   async getAnime(id: number): Promise<{ data: AnimeDetail }> {

@@ -1,0 +1,175 @@
+{
+  "_request": "GET /api/series/?chips=yearseason%3Dautumn_2023&isAiring=1&limit=5&fields=…",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 34009,
+      "isAiring": 1,
+      "myAnimeListId": 55809,
+      "myAnimeListScore": 8.48,
+      "numberOfEpisodes": 180,
+      "season": "Осень 2023",
+      "year": 2023,
+      "type": "ona",
+      "typeTitle": "ONA",
+      "titles": {
+        "romaji": "Xian Ni",
+        "ru": "Противостояние святого",
+        "ja": "仙逆",
+        "en": "Renegade Immortal"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/34009.32982867144.200x600.0.jpg",
+      "title": "Противостояние святого / Xian Ni",
+      "genres": [
+        {
+          "id": 17,
+          "title": "Боевые искусства"
+        },
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 13,
+          "title": "Исторический"
+        }
+      ]
+    },
+    {
+      "id": 34637,
+      "isAiring": 1,
+      "myAnimeListId": 56524,
+      "myAnimeListScore": 8.32,
+      "numberOfEpisodes": 175,
+      "season": "Осень 2023",
+      "year": 2023,
+      "type": "ona",
+      "typeTitle": "ONA",
+      "titles": {
+        "romaji": "Tunshi Xingkong 4th Season",
+        "ru": "Пожиратель звёзд 4",
+        "en": "Swallowed Star 4th Season",
+        "ja": "吞噬星空 第四季"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/34637.40151532574.200x600.0.jpg",
+      "title": "Пожиратель звёзд 4 / Tunshi Xingkong 4th Season",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 17,
+          "title": "Боевые искусства"
+        }
+      ]
+    },
+    {
+      "id": 34696,
+      "isAiring": 1,
+      "myAnimeListId": 56566,
+      "myAnimeListScore": 6.83,
+      "numberOfEpisodes": 0,
+      "season": "Осень 2023",
+      "year": 2023,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Бейблэйд X",
+        "romaji": "Beyblade X",
+        "ja": "ベイブレードエックス",
+        "en": "Beyblade.X.S01"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/34696.23566181304.200x600.0.jpg",
+      "title": "Бейблэйд X / Beyblade X",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения"
+        },
+        {
+          "id": 30,
+          "title": "Спорт"
+        },
+        {
+          "id": 15,
+          "title": "Детское"
+        }
+      ]
+    },
+    {
+      "id": 40339,
+      "isAiring": 1,
+      "myAnimeListId": 62373,
+      "myAnimeListScore": -1,
+      "numberOfEpisodes": 0,
+      "season": "Осень 2023",
+      "year": 2023,
+      "type": "ona",
+      "typeTitle": "ONA",
+      "titles": {
+        "romaji": "Project Kabigon",
+        "ru": "Проект «Кабигон»",
+        "en": "Project Snorlax",
+        "ja": "プロジェクトカビゴン"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/40339.5161534614.200x600.0.jpg",
+      "title": "Проект «Кабигон» / Project Kabigon",
+      "genres": [
+        {
+          "id": 36,
+          "title": "Повседневность"
+        },
+        {
+          "id": 15,
+          "title": "Детское"
+        }
+      ]
+    },
+    {
+      "id": 40690,
+      "isAiring": 1,
+      "myAnimeListId": 58585,
+      "myAnimeListScore": -1,
+      "numberOfEpisodes": 0,
+      "season": "Осень 2023",
+      "year": 2023,
+      "type": "ona",
+      "typeTitle": "ONA",
+      "titles": {
+        "romaji": "Da Xia Ba Xingqiu",
+        "ru": "Планета Большого Подбородка",
+        "en": "Mogmog Planet",
+        "ja": "大下巴星球"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/40690.24659888164.200x600.0.jpg",
+      "title": "Планета Большого Подбородка / Da Xia Ba Xingqiu",
+      "genres": [
+        {
+          "id": 4,
+          "title": "Комедия"
+        }
+      ]
+    }
+  ]
+}

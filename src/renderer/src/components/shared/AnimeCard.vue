@@ -11,7 +11,8 @@ import { cardStatusLabel, cardStatusTitle, listColor } from '../../lib/list-stat
 // grid decides what a click on the card means while it is on.
 const props = withDefaults(
   defineProps<{
-    anime: AnimeSearchResult;
+    // A Search row (#798) also carries smotret's mirror of MAL's score.
+    anime: AnimeSearchResult & { myAnimeListScore?: number };
     starred: boolean;
     prioritized?: boolean;
     selectable?: boolean;
@@ -74,6 +75,12 @@ function onPosterError(): void {
   if (posterSrc.value.startsWith(POSTER_SCHEME)) localFailed.value = true;
   else remoteFailed.value = true;
 }
+
+// The same figure, and form, as the detail page's smotret MAL rating (#772).
+const score = computed(() => {
+  const s = props.anime.myAnimeListScore;
+  return typeof s === 'number' && Number.isFinite(s) && s > 0 ? s.toFixed(2) : null;
+});
 
 const statusLabel = computed(() =>
   props.listRate ? cardStatusLabel(props.listRate, props.anime.numberOfEpisodes) : ''
@@ -182,6 +189,9 @@ const statusTitle = computed(() =>
         <span v-if="anime.typeTitle">{{ anime.typeTitle }}</span>
         <span v-if="anime.year"> · {{ anime.year }}</span>
         <span v-if="anime.numberOfEpisodes"> · {{ anime.numberOfEpisodes }} ep</span>
+        <span v-if="score" class="acard-score" data-testid="card-score" title="MyAnimeList score">
+          · ★ {{ score }}</span
+        >
       </div>
     </div>
   </div>
@@ -202,6 +212,20 @@ const statusTitle = computed(() =>
 .acard.selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* A long type title plus the score (#798) wraps whole parts, never inside one. */
+.acard-meta {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.acard-meta > span {
+  white-space: nowrap;
+}
+
+.acard-score {
+  color: var(--star);
 }
 
 .poster-fallback {

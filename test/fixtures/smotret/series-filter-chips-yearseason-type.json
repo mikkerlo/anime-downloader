@@ -1,0 +1,224 @@
+{
+  "_request": "GET /api/series/?chips=yearseason%3D2010-2012%3Btype%3Dmovie,ova&limit=5&fields=…",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 3483,
+      "isAiring": 0,
+      "myAnimeListId": 7311,
+      "myAnimeListScore": 8.6,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2010",
+      "year": 2010,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Suzumiya Haruhi no Shoushitsu",
+        "ru": "Исчезновение Харухи Судзумии",
+        "en": "The Disappearance of Haruhi Suzumiya",
+        "ja": "涼宮ハルヒの消失",
+        "short": "Haruhi Movie"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3483.2400153894.200x600.0.jpg",
+      "title": "Исчезновение Харухи Судзумии / Suzumiya Haruhi no Shoushitsu / Haruhi Movie",
+      "genres": [
+        {
+          "id": 7,
+          "title": "Детектив"
+        },
+        {
+          "id": 23,
+          "title": "Школа"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград"
+        }
+      ]
+    },
+    {
+      "id": 2933,
+      "isAiring": 0,
+      "myAnimeListId": 12355,
+      "myAnimeListScore": 8.56,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2012",
+      "year": 2012,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Волчьи дети Амэ и Юки",
+        "romaji": "Ookami Kodomo no Ame to Yuki",
+        "ja": "おおかみこどもの雨と雪",
+        "en": "Wolf Children"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2933.42884503494.200x600.0.jpg",
+      "title": "Волчьи дети Амэ и Юки / Ookami Kodomo no Ame to Yuki",
+      "genres": [
+        {
+          "id": 37,
+          "title": "Сверхъестественное"
+        },
+        {
+          "id": 36,
+          "title": "Повседневность"
+        },
+        {
+          "id": 53,
+          "title": "Уход за детьми"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград"
+        }
+      ]
+    },
+    {
+      "id": 2226,
+      "isAiring": 0,
+      "myAnimeListId": 7472,
+      "myAnimeListScore": 8.52,
+      "numberOfEpisodes": 1,
+      "season": "Весна 2010",
+      "year": 2010,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Гинтама: Сказание о Бэнидзакуре",
+        "romaji": "Gintama Movie 1: Shinyaku Benizakura-hen",
+        "en": "Gintama: The Movie",
+        "ja": "劇場版 銀魂 新訳紅桜篇"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2226.7621632874.200x600.0.jpg",
+      "title": "Гинтама: Сказание о Бэнидзакуре / Gintama Movie 1: Shinyaku Benizakura-hen",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 13,
+          "title": "Исторический"
+        },
+        {
+          "id": 20,
+          "title": "Пародия"
+        },
+        {
+          "id": 21,
+          "title": "Самураи"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        }
+      ]
+    },
+    {
+      "id": 7718,
+      "isAiring": 0,
+      "myAnimeListId": 21899,
+      "myAnimeListScore": 8.41,
+      "numberOfEpisodes": 2,
+      "season": "Лето 2012",
+      "year": 2012,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Гинтама: Лучшее из «Гинтамы» в кино",
+        "romaji": "Gintama: Yorinuki Gintama-san on Theater 2D",
+        "ja": "よりぬき銀魂さんオンシアター2D",
+        "short": "Yorinuke Gintama"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/7718.23770669354.200x600.0.jpg",
+      "title": "Гинтама: Лучшее из «Гинтамы» в кино / Gintama: Yorinuki Gintama-san on Theater 2D / Yorinuke Gintama",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 13,
+          "title": "Исторический"
+        },
+        {
+          "id": 20,
+          "title": "Пародия"
+        },
+        {
+          "id": 21,
+          "title": "Самураи"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 57,
+          "title": "Гэг юмор"
+        }
+      ]
+    },
+    {
+      "id": 11506,
+      "isAiring": 0,
+      "myAnimeListId": 11979,
+      "myAnimeListScore": 8.39,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2012",
+      "year": 2012,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Mahou Shoujo Madoka☆Magica Movie 2: Eien no Monogatari",
+        "ru": "Девочка-волшебница Мадока★Волшебный фильм 2:  История вечности",
+        "ja": "劇場版 魔法少女まどか☆マギカ 永遠の物語",
+        "en": "Puella Magi Madoka Magica the Movie Part 2: Eternal"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/11506.1244287304.200x600.0.jpg",
+      "title": "Девочка-волшебница Мадока★Волшебный фильм 2:  История вечности / Mahou Shoujo Madoka☆Magica Movie 2: Eien no Monogatari",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое"
+        },
+        {
+          "id": 41,
+          "title": "Триллер"
+        },
+        {
+          "id": 66,
+          "title": "Махо-сёдзё"
+        }
+      ]
+    }
+  ]
+}

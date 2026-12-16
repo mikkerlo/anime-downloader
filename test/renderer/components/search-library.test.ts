@@ -49,9 +49,11 @@ beforeEach(() => {
 })
 
 describe('SearchView', () => {
-  it('renders a card per result and a type filter that narrows them', async () => {
+  // #798: the client-side type pills are gone; the panel's server-side type
+  // filter supersedes them.
+  it('renders a card per result, with no client-side type pills over them', async () => {
     stubApi({
-      searchAnime: vi
+      searchAdvanced: vi
         .fn()
         .mockResolvedValue({ data: [anime(1, 'TV'), anime(2, 'TV'), anime(3, 'Movie')] }),
       libraryHas: vi.fn().mockResolvedValue(false),
@@ -64,12 +66,7 @@ describe('SearchView', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.poster-grid .acard')).toHaveLength(3)
-    // Two distinct typeTitles → "All" + TV + Movie.
-    const tabs = wrapper.findAll('.pill-tab')
-    expect(tabs.map((t) => t.text())).toEqual(['All', 'TV', 'Movie'])
-
-    await tabs[2].trigger('click') // Movie
-    expect(wrapper.findAll('.poster-grid .acard')).toHaveLength(1)
+    expect(wrapper.findAll('.pill-tab').map((t) => t.text())).not.toContain('Movie')
   })
 
   it('reflects the priority flag on result cards and promotes through librarySetPriority', async () => {
@@ -77,7 +74,7 @@ describe('SearchView', () => {
     // prioritized the moment it is found, not after a trip to the library.
     const librarySetPriority = vi.fn().mockResolvedValue(['2'])
     stubApi({
-      searchAnime: vi.fn().mockResolvedValue({ data: [anime(1, 'TV'), anime(2, 'TV')] }),
+      searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(1, 'TV'), anime(2, 'TV')] }),
       libraryHas: vi.fn().mockResolvedValue(false),
       libraryGetPriority: vi.fn().mockResolvedValue(['1']),
       librarySetPriority
@@ -104,7 +101,7 @@ describe('SearchView', () => {
 
   it('shows the empty state when a search returns nothing', async () => {
     stubApi({
-      searchAnime: vi.fn().mockResolvedValue({ data: [] }),
+      searchAdvanced: vi.fn().mockResolvedValue({ data: [] }),
       libraryHas: vi.fn(),
       libraryGetPriority: vi.fn().mockResolvedValue([])
     })
@@ -122,7 +119,7 @@ describe('SearchView', () => {
   it('a failing star overlay keeps both result cards', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     stubApi({
-      searchAnime: vi.fn().mockResolvedValue({ data: [anime(1, 'TV'), anime(2, 'TV')] }),
+      searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(1, 'TV'), anime(2, 'TV')] }),
       libraryHas: vi.fn().mockRejectedValue(new Error('library read failed')),
       libraryGetPriority: vi.fn().mockResolvedValue([])
     })
@@ -137,12 +134,12 @@ describe('SearchView', () => {
 
   it('a failed search shows the error, not "No titles match your search."; the next submit clears it', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const searchAnime = vi
+    const searchAdvanced = vi
       .fn()
       .mockRejectedValueOnce(new Error('smotret down'))
       .mockResolvedValueOnce({ data: [] })
     stubApi({
-      searchAnime,
+      searchAdvanced,
       libraryHas: vi.fn().mockResolvedValue(false),
       libraryGetPriority: vi.fn().mockResolvedValue([])
     })
@@ -167,10 +164,10 @@ describe('SearchView', () => {
   it("a failed search's error line drops Electron's IPC wrapper (#781 review)", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     stubApi({
-      searchAnime: vi
+      searchAdvanced: vi
         .fn()
         .mockRejectedValue(
-          new Error("Error invoking remote method 'search-anime': Error: HTTP 502")
+          new Error("Error invoking remote method 'search:advanced': Error: HTTP 502")
         ),
       libraryHas: vi.fn().mockResolvedValue(false),
       libraryGetPriority: vi.fn().mockResolvedValue([])
@@ -179,14 +176,14 @@ describe('SearchView', () => {
     await wrapper.find('input.search-input').setValue('x')
     await wrapper.find('form.search-wrap').trigger('submit')
     await flushPromises()
-    const err = wrapper.find('[data-testid="search-remote-error"]')
+    const err = wrapper.find('[data-testid="search-remote-error"] p')
     expect(err.text()).toBe("Couldn't search smotret-anime. HTTP 502")
     expect(err.text()).not.toContain('invoking remote method')
   })
 
   it('a remote card click passes the card as the detail page snapshot (#781)', async () => {
     stubApi({
-      searchAnime: vi.fn().mockResolvedValue({ data: [anime(1, 'TV')] }),
+      searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(1, 'TV')] }),
       libraryHas: vi.fn().mockResolvedValue(false),
       libraryGetPriority: vi.fn().mockResolvedValue([])
     })
@@ -205,7 +202,7 @@ describe('SearchView', () => {
 describe('SearchView — offline (#568)', () => {
   function apis(): Record<string, ReturnType<typeof vi.fn>> {
     return {
-      searchAnime: vi.fn().mockResolvedValue({ data: [anime(1, 'TV')] }),
+      searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(1, 'TV')] }),
       libraryHas: vi.fn().mockResolvedValue(false),
       libraryGetPriority: vi.fn().mockResolvedValue([])
     }
@@ -218,7 +215,7 @@ describe('SearchView — offline (#568)', () => {
   }
 
   // #571: the notice now stays only when this PC has no titles at all.
-  it('offline with an empty corpus: shows the OfflineNotice, keeps the input enabled, never calls searchAnime', async () => {
+  it('offline with an empty corpus: shows the OfflineNotice, keeps the input enabled, never calls searchAdvanced', async () => {
     const api = apis()
     stubApi(api, offlineApi('offline-manual'))
     const wrapper = mount(SearchView)
@@ -231,7 +228,7 @@ describe('SearchView — offline (#568)', () => {
     expect(wrapper.find('[data-testid="offline-notice"] p').text()).toBe(
       'Search needs an internet connection'
     )
-    expect(api.searchAnime).not.toHaveBeenCalled()
+    expect(api.searchAdvanced).not.toHaveBeenCalled()
     expect(wrapper.find('.poster-grid').exists()).toBe(false)
   })
 
@@ -243,7 +240,7 @@ describe('SearchView — offline (#568)', () => {
     expect(wrapper.find('[data-testid="offline-notice"]').exists()).toBe(false)
 
     await submit(wrapper, 'frieren')
-    expect(api.searchAnime).toHaveBeenCalledWith('frieren')
+    expect(api.searchAdvanced).toHaveBeenCalledWith({ query: 'frieren' })
     expect(wrapper.findAll('.poster-grid .acard')).toHaveLength(1)
   })
 
@@ -254,11 +251,11 @@ describe('SearchView — offline (#568)', () => {
     const wrapper = mount(SearchView)
     await flushPromises()
     await submit(wrapper, 'frieren')
-    expect(api.searchAnime).not.toHaveBeenCalled()
+    expect(api.searchAdvanced).not.toHaveBeenCalled()
 
     offline.emit('online')
     await flushPromises()
-    expect(api.searchAnime).toHaveBeenCalledTimes(1)
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(1)
     expect(wrapper.findAll('.poster-grid .acard')).toHaveLength(1)
 
     // A full second edge, flushed in between so the watcher sees both.
@@ -266,7 +263,7 @@ describe('SearchView — offline (#568)', () => {
     await flushPromises()
     offline.emit('online')
     await flushPromises()
-    expect(api.searchAnime).toHaveBeenCalledTimes(1)
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -2,7 +2,7 @@
 
 | Endpoint | Usage |
 |----------|-------|
-| `GET /api/series/?query=&fields=` | Search anime |
+| `GET /api/series/?query=&chips=&type[]=&year[]=&season=&isAiring=&isActive=&limit=50&offset=&fields=` | Search and filtered browse (#798, "Search filters" below) |
 | `GET /api/series/{id}` | Anime details |
 | `GET /api/episodes/{id}` | Episode + translations (single episode) |
 | `GET /api/translations/?episodeId[]=…&fields=…` | Bulk translations for many episodes in one request |
@@ -18,6 +18,21 @@ The `/api` base comes from `smotretApiBase()` (`src/main/lib/api-bases.ts`); an 
 **Scores (#772).** `/series/{id}` also carries `myAnimeListScore` (smotret's mirror of MyAnimeList's score) and `worldArtScore` (World Art's), both 0–10 with `-1` for unknown. `getAnime` requests no `fields=`, so both arrive in the `AnimeDetail` the app already stores in `animeCache` and reads offline; the detail hero's ratings row shows them (the MAL figure only when MyAnimeList's own details cache has none for the title).
 
 **Announced titles (#781).** For a title smotret lists before its first episode (announced, upcoming, unreleased), `/series/{id}` answers 200 with no `episodes` key at all, not `[]` (live `/series/44015`, `test/fixtures/smotret/series-no-episodes.json`). `getAnime` defaults it with `json.data.episodes ??= []`, so `AnimeDetail.episodes` stays non-optional and every caller (the `get-anime` handler and its cache, Continue watching, the tracker-list poster lookup, the auto-downloader, Prepare for offline) sees an empty list: the auto-downloader records `'no-episode'`, and the detail page shows its "No episodes yet" note.
+
+## Search filters (#798)
+
+Search's filters and paging go through `search:advanced` (`docs/ipc.md`). `buildSeriesSearchPath(filters, cursor)` in `src/main/lib/smotret-search.ts` turns a filter object into one `/series/?…` path; `searchAdvanced` pages it. None of the rules below is documented by smotret: each was learned by an unauthenticated probe on 2026-12-16, and the probe answers are under `test/fixtures/smotret/series-filter-*.json`.
+
+- **Every page** sends `limit=50&offset=N` (the default page is 50; `limit` above 1000 is accepted) and `fields=id,title,titles,posterUrlSmall,numberOfEpisodes,type,typeTitle,year,season,myAnimeListScore,isAiring,isActive,myAnimeListId,genres`. A query-only search is today's URL plus those.
+- **`chips` drops `query`.** `?query=gintama&chips=type=movie` answers Chainsaw Man and Koe no Katachi (`series-filter-query-chips-ignored.json`). So `chips` is sent only with no text query. Its value is `;`-joined and percent-encoded whole (`chips=genre%40%3D2%2C10%3Bgenre!%3D27%3Byearseason%3D2010-2020`):
+  - `genre@=2,10` has **all** of the genres, `genre=2,10` has **any** of them, and `genre!=27` has none of them. The ids are MyAnimeList's genre ids.
+  - `yearseason=Y1-Y2`, `Y1-` or `-Y2` for a year range, or `<winter|spring|summer|autumn>_<Y>` for one season. `fall_2023` answers `{"error":{"code":500}}` (`series-filter-chips-bad-season-500.json`), which `request()` rejects as a `SmotretApiError` (#354).
+- **Top-level params combine with `query` and with `chips`:** `type[]=` per type (`tv`, `movie`, `ova`, `ona`, `special`, `tv_special`, `music`, `cm`, `pv`), `isAiring=1|0` (ongoing / finished) and `isActive=1|0` (has episodes to watch / not).
+- **With a text query**, a year range becomes `year[]=` per year (from 1917 to the current year + 2 at most), and one season becomes `season=<Зима|Весна|Лето|Осень> <Y>`, smotret's Russian label (`season=%D0%9E%D1%81%D0%B5%D0%BD%D1%8C%202023`). `year[]` and `yearseason` both key on `year`, not on the season label. Genre include and exclude run in main over each page's `genres` (`applyClientFilters`).
+- **Order and the minimum score.** Rows come back `isActive` desc, then `myAnimeListScore` desc, with `-1` (unknown) last in each tier, with or without a text query. `order=id` is the only other order that works. There is no score filter (`score`, `myAnimeListScore` ranges and `minScore` are ignored or answer 500), so a minimum score scans phase A (`isActive=1`), then phase B (`isActive=0`); each phase ends at its first row below the minimum or unknown, and rows below it are dropped. "Only titles with episodes" keeps only phase A.
+- **The fill loop.** When client-side filtering thins a page, `searchAdvanced` fetches the next one, up to 4 requests (200 rows) per call, and returns what it has with a `next` cursor `{ phase, offset }`. `next` is null once the last phase returns fewer than 50 rows. Nothing is cached.
+- **Genres.** There is no genre endpoint (`/api/genres` and `/api/genre` are 404s). `src/shared/smotret-genres.ts` lists the 74 genres an anonymous caller ever sees, harvested from all 29 903 rows (`series-filter-genres-harvested.json`). Ids 12, 26, 28, 33, 34, 44, 45, 65 and 81 never reach anonymous callers. `myAnimeListId` can be `0` on a smotret-only title.
+- **Validation.** The `search:advanced` handler keeps only the known filter keys. It drops an invalid value (a genre or type not in the lists above, a year outside 1917 to the current year + 2, a minimum score outside 0–10) rather than throwing, and starts at the first page for a cursor that doesn't fit the filters.
 
 The embed API returns `stream[]` with direct CDN URLs (used for downloads) and `download[]` with site redirect URLs (not used, causes 403).
 

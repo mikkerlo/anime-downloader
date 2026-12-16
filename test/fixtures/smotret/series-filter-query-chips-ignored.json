@@ -1,0 +1,243 @@
+{
+  "_request": "GET /api/series/?query=gintama&chips=type%3Dmovie&limit=5&fields=…",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 21432,
+      "isAiring": 0,
+      "myAnimeListId": 39486,
+      "myAnimeListScore": 9.05,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2021",
+      "year": 2021,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Gintama: The Final",
+        "ru": "Гинтама: Финал",
+        "en": "Gintama: The Very Final",
+        "ja": "銀魂 THE FINAL"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/21432.24555720224.200x600.0.jpg",
+      "title": "Гинтама: Финал / Gintama: The Final",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 13,
+          "title": "Исторический"
+        },
+        {
+          "id": 20,
+          "title": "Пародия"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 21,
+          "title": "Самураи"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 57,
+          "title": "Гэг юмор"
+        }
+      ]
+    },
+    {
+      "id": 35594,
+      "isAiring": 0,
+      "myAnimeListId": 57555,
+      "myAnimeListScore": 9.04,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2025",
+      "year": 2025,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Chainsaw Man Movie: Reze-hen",
+        "ru": "Человек-бензопила: Резе",
+        "ja": "劇場版 チェンソーマン レゼ篇",
+        "en": "Chainsaw Man – The Movie: Reze Arc"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/35594.18010109794.200x600.0.jpg",
+      "title": "Человек-бензопила: Резе / Chainsaw Man Movie: Reze-hen",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези"
+        },
+        {
+          "id": 58,
+          "title": "Кровь"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 82,
+          "title": "Городское фэнтези"
+        }
+      ]
+    },
+    {
+      "id": 9399,
+      "isAiring": 0,
+      "myAnimeListId": 28851,
+      "myAnimeListScore": 8.93,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2016",
+      "year": 2016,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Форма голоса",
+        "romaji": "Koe no Katachi",
+        "en": "A Silent Voice",
+        "ja": "映画 聲の形"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/9399.13294608374.200x600.0.jpg",
+      "title": "Форма голоса / Koe no Katachi",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград"
+        }
+      ]
+    },
+    {
+      "id": 1584,
+      "isAiring": 0,
+      "myAnimeListId": 15335,
+      "myAnimeListScore": 8.89,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2013",
+      "year": 2013,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Гинтама: Финальная арка — Ёродзуя навсегда!",
+        "romaji": "Gintama Movie 2: Kanketsu-hen - Yorozuya yo Eien Nare",
+        "en": "Gintama: The Movie: The Final Chapter: Be Forever Yorozuya",
+        "ja": "劇場版 銀魂 完結篇 万事屋よ永遠なれ"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/1584.36404794404.200x600.0.jpg",
+      "title": "Гинтама: Финальная арка — Ёродзуя навсегда! / Gintama Movie 2: Kanketsu-hen - Yorozuya yo Eien Nare",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 4,
+          "title": "Комедия"
+        },
+        {
+          "id": 13,
+          "title": "Исторический"
+        },
+        {
+          "id": 20,
+          "title": "Пародия"
+        },
+        {
+          "id": 21,
+          "title": "Самураи"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        },
+        {
+          "id": 57,
+          "title": "Гэг юмор"
+        },
+        {
+          "id": 78,
+          "title": "Путешествие во времени"
+        }
+      ]
+    },
+    {
+      "id": 37324,
+      "isAiring": 0,
+      "myAnimeListId": 59571,
+      "myAnimeListScore": 8.84,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2024",
+      "year": 2024,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Атака титанов: Заключительная глава — Последняя атака",
+        "romaji": "Shingeki no Kyojin Movie: Kanketsu-hen - The Last Attack",
+        "ja": "劇場版 進撃の巨人 完結編 THE LAST ATTACK",
+        "en": "Attack on Titan: The Last Attack"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/37324.27589787694.200x600.0.jpg",
+      "title": "Атака титанов: Заключительная глава — Последняя атака / Shingeki no Kyojin Movie: Kanketsu-hen - The Last Attack",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен"
+        },
+        {
+          "id": 8,
+          "title": "Драма"
+        },
+        {
+          "id": 41,
+          "title": "Триллер"
+        },
+        {
+          "id": 58,
+          "title": "Кровь"
+        },
+        {
+          "id": 38,
+          "title": "Военное"
+        },
+        {
+          "id": 76,
+          "title": "Выживание"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен"
+        }
+      ]
+    }
+  ]
+}

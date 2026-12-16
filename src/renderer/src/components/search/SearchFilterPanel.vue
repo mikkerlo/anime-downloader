@@ -6,6 +6,7 @@ import {
   SEASON_NAMES,
   searchMaxYear
 } from '@shared/smotret-genres';
+import { SEARCH_AGE_RATINGS, SEARCH_SORTS } from '@shared/search-filters';
 import GenrePicker from './GenrePicker.vue';
 import type { SearchPanelFilters } from '../../stores/search';
 
@@ -15,6 +16,8 @@ import type { SearchPanelFilters } from '../../stores/search';
 const props = defineProps<{
   filters: SearchPanelFilters;
   disabled?: boolean;
+  /** A smotret-anime token is set: the signed-in-only genres are listed. */
+  signedIn?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -73,6 +76,29 @@ function toggleType(id: SmotretSeriesType, on: boolean): void {
   emit('set', 'types', on ? [...types, id] : types.filter((t) => t !== id));
 }
 
+const STATUS_OPTIONS: { id: AdvancedSearchFilters['status']; label: string }[] = [
+  { id: undefined, label: 'Any' },
+  { id: 'ongoing', label: 'Ongoing' },
+  { id: 'finished', label: 'Finished' },
+  { id: 'announced', label: 'Announced' }
+];
+
+function toggleAgeRating(id: SearchAgeRating, on: boolean): void {
+  const ratings = props.filters.ageRatings ?? [];
+  emit('set', 'ageRatings', on ? [...ratings, id] : ratings.filter((a) => a !== id));
+}
+
+// MAL score is smotret's own order; the others are Shikimori's (S2).
+const SORT_OPTIONS: { id: SearchSort | undefined; label: string }[] = [
+  { id: undefined, label: 'MAL score' },
+  ...SEARCH_SORTS
+];
+
+const sortLabel = computed(() => {
+  const sort = SEARCH_SORTS.find((s) => s.id === props.filters.sort);
+  return sort ? `Sorted by ${sort.label.toLowerCase()} via Shikimori` : 'Sorted by MAL score';
+});
+
 const minScore = computed(() => props.filters.minScore ?? 0);
 
 function onMinScore(event: Event): void {
@@ -97,6 +123,7 @@ function onMinScore(event: Event): void {
       :exclude="filters.excludeGenres ?? []"
       :match="filters.genreMatch ?? 'all'"
       :disabled="disabled"
+      :signed-in="signedIn"
       @update:include="emit('set', 'genres', $event)"
       @update:exclude="emit('set', 'excludeGenres', $event)"
       @update:match="emit('set', 'genreMatch', $event)"
@@ -198,11 +225,7 @@ function onMinScore(event: Event): void {
       <span class="fp-label">Status</span>
       <div class="pill-tabs">
         <button
-          v-for="s in [
-            { id: undefined, label: 'Any' },
-            { id: 'ongoing', label: 'Ongoing' },
-            { id: 'finished', label: 'Finished' }
-          ]"
+          v-for="s in STATUS_OPTIONS"
           :key="s.label"
           type="button"
           class="pill-tab"
@@ -214,6 +237,22 @@ function onMinScore(event: Event): void {
           {{ s.label }}
         </button>
       </div>
+      <span class="fp-via" data-testid="status-via">Announced via Shikimori</span>
+    </div>
+
+    <div class="fp-row">
+      <span class="fp-label">Age rating</span>
+      <label v-for="a in SEARCH_AGE_RATINGS" :key="a.id" class="fp-check">
+        <input
+          type="checkbox"
+          :data-testid="`age-${a.id}`"
+          :checked="filters.ageRatings?.includes(a.id) ?? false"
+          :disabled="disabled"
+          @change="toggleAgeRating(a.id, ($event.target as HTMLInputElement).checked)"
+        />
+        {{ a.label }}
+      </label>
+      <span class="fp-via" data-testid="age-via">via Shikimori</span>
     </div>
 
     <div class="fp-row">
@@ -246,7 +285,25 @@ function onMinScore(event: Event): void {
         />
         Only titles with episodes
       </label>
-      <span class="fp-sort" data-testid="search-sort">Sorted by MAL score</span>
+    </div>
+
+    <div class="fp-row">
+      <span class="fp-label">Sort</span>
+      <div class="pill-tabs">
+        <button
+          v-for="s in SORT_OPTIONS"
+          :key="s.label"
+          type="button"
+          class="pill-tab"
+          :class="{ active: filters.sort === s.id }"
+          :disabled="disabled"
+          :data-testid="`sort-${s.id ?? 'score'}`"
+          @click="emit('set', 'sort', s.id)"
+        >
+          {{ s.label }}
+        </button>
+      </div>
+      <span class="fp-sort" data-testid="search-sort">{{ sortLabel }}</span>
     </div>
   </section>
 </template>
@@ -340,6 +397,12 @@ function onMinScore(event: Event): void {
   margin-left: auto;
   color: var(--text-3);
   font-size: 0.8rem;
+}
+
+.fp-via {
+  color: var(--text-3);
+  font-size: 0.74rem;
+  font-style: italic;
 }
 
 .filter-panel.disabled .fp-row,

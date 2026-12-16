@@ -14,9 +14,11 @@ import {
   SEARCH_MIN_YEAR,
   SEASON_NAMES,
   SMOTRET_GENRE_BY_ID,
+  SMOTRET_TOKEN_GENRE_IDS,
   SMOTRET_SERIES_TYPES,
   searchMaxYear
 } from '@shared/smotret-genres'
+import { SEARCH_AGE_RATINGS, SEARCH_SORTS, needsShikimori } from '@shared/search-filters'
 
 export const SEARCH_PAGE_SIZE = 50
 /** smotret requests one `search:advanced` call makes at most. */
@@ -100,7 +102,9 @@ export function buildSeriesSearchPath(
       }
     }
   }
-  if (filters.status) parts.push(`isAiring=${filters.status === 'ongoing' ? 1 : 0}`)
+  // `announced` never gets here: it routes to Shikimori (`needsShikimori`).
+  if (filters.status === 'ongoing') parts.push('isAiring=1')
+  else if (filters.status === 'finished') parts.push('isAiring=0')
   if (cursor.phase === 'active') parts.push('isActive=1')
   else if (cursor.phase === 'inactive') parts.push('isActive=0')
   else if (filters.onlyWithEpisodes) parts.push('isActive=1')
@@ -190,11 +194,15 @@ function idList(raw: unknown, known: (id: number) => boolean): number[] | undefi
  * The renderer's filter object, keeping only known keys with valid values. An
  * unknown key or an invalid value (an unknown genre or type, a year out of
  * range, a minimum score outside 0–10) is dropped, never thrown on, so a
- * malformed filter can't reject the whole search.
+ * malformed filter can't reject the whole search. A genre smotret shows only
+ * to a signed-in caller (`SMOTRET_TOKEN_GENRES`) counts only when `signedIn`:
+ * anonymously smotret would ignore it and the results would come back
+ * unfiltered.
  */
 export function sanitizeAdvancedFilters(
   raw: unknown,
-  now: Date = new Date()
+  now: Date = new Date(),
+  { signedIn = false }: { signedIn?: boolean } = {}
 ): AdvancedSearchFilters {
   const out: AdvancedSearchFilters = {}
   if (!raw || typeof raw !== 'object') return out
@@ -202,12 +210,14 @@ export function sanitizeAdvancedFilters(
   const maxYear = searchMaxYear(now)
   const year = (v: unknown): number | undefined =>
     isInt(v) && v >= SEARCH_MIN_YEAR && v <= maxYear ? v : undefined
+  const knownGenre = (id: number): boolean =>
+    SMOTRET_GENRE_BY_ID.has(id) && (signedIn || !SMOTRET_TOKEN_GENRE_IDS.has(id))
 
   if (typeof r.query === 'string' && r.query.trim()) out.query = r.query.trim()
-  const genres = idList(r.genres, (id) => SMOTRET_GENRE_BY_ID.has(id))
+  const genres = idList(r.genres, knownGenre)
   if (genres) out.genres = genres
   if (r.genreMatch === 'all' || r.genreMatch === 'any') out.genreMatch = r.genreMatch
-  const exclude = idList(r.excludeGenres, (id) => SMOTRET_GENRE_BY_ID.has(id))
+  const exclude = idList(r.excludeGenres, knownGenre)
   if (exclude) out.excludeGenres = exclude
   if (Array.isArray(r.types)) {
     const types = [
@@ -234,11 +244,22 @@ export function sanitizeAdvancedFilters(
     if (from !== undefined) out.yearFrom = from
     if (to !== undefined) out.yearTo = to
   }
-  if (r.status === 'ongoing' || r.status === 'finished') out.status = r.status
+  if (r.status === 'ongoing' || r.status === 'finished' || r.status === 'announced') {
+    out.status = r.status
+  }
   if (typeof r.minScore === 'number' && r.minScore > 0 && r.minScore <= 10) {
     out.minScore = r.minScore
   }
   if (r.onlyWithEpisodes === true) out.onlyWithEpisodes = true
+  // Shikimori-only (S2). `rx` is not one of the offered ratings, so it drops.
+  if (Array.isArray(r.ageRatings)) {
+    const ratings = SEARCH_AGE_RATINGS.map((a) => a.id).filter((id) =>
+      (r.ageRatings as unknown[]).includes(id)
+    )
+    if (ratings.length) out.ageRatings = ratings
+  }
+  const sort = SEARCH_SORTS.find((s) => s.id === r.sort)
+  if (sort) out.sort = sort.id
   return out
 }
 
@@ -250,6 +271,10 @@ export function sanitizeCursor(
   if (!raw || typeof raw !== 'object') return undefined
   const { phase, offset } = raw as Record<string, unknown>
   if (!isInt(offset) || offset < 0) return undefined
+  if (needsShikimori(filters)) {
+    // Shikimori pages by `page`, so its offset is a whole number of pages.
+    return phase === 'shikimori' && offset % SEARCH_PAGE_SIZE === 0 ? { phase, offset } : undefined
+  }
   const phases: AdvancedSearchCursor['phase'][] = hasMinScore(filters)
     ? filters.onlyWithEpisodes
       ? ['active']

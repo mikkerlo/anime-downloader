@@ -3,7 +3,8 @@ import type { SearchChip } from '../../stores/search';
 
 // The active filters above Search's results (#798): one chip per filter with
 // an ×, and Clear all. A genre chip reads the bundled English name, as the
-// panel does, with the Russian title as its tooltip.
+// panel does, with the Russian title as its tooltip. A filter only Shikimori
+// applies (#798 S2) says "via Shikimori".
 defineProps<{ chips: SearchChip[] }>();
 
 const emit = defineEmits<{
@@ -23,6 +24,7 @@ const emit = defineEmits<{
       data-testid="active-chip"
     >
       <span class="af-label">{{ c.label }}</span>
+      <span v-if="c.via" class="af-via" data-testid="active-chip-via">via {{ c.via }}</span>
       <button
         type="button"
         class="af-x"
@@ -64,6 +66,13 @@ const emit = defineEmits<{
   color: var(--text);
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+.af-via {
+  margin-left: 4px;
+  color: var(--text-3);
+  font-size: 0.72rem;
+  font-weight: 500;
 }
 
 .af-x {

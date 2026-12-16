@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { SMOTRET_GENRES } from '@shared/smotret-genres';
+import { searchGenres } from '@shared/smotret-genres';
 
 // The genre multi-select (#798): a click cycles a genre include → exclude →
 // off. Labels are the bundled English names, with smotret's Russian title as
-// the tooltip.
+// the tooltip. The genres smotret shows only to a signed-in caller are listed
+// while a smotret-anime token is set (`signedIn`).
 const props = defineProps<{
   include: number[];
   exclude: number[];
   match: 'all' | 'any';
   disabled?: boolean;
+  signedIn?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -21,10 +23,9 @@ const emit = defineEmits<{
 const filter = ref('');
 const shown = computed(() => {
   const q = filter.value.trim().toLowerCase();
-  if (!q) return SMOTRET_GENRES;
-  return SMOTRET_GENRES.filter(
-    (g) => g.en.toLowerCase().includes(q) || g.ru.toLowerCase().includes(q)
-  );
+  const genres = searchGenres(props.signedIn ?? false);
+  if (!q) return genres;
+  return genres.filter((g) => g.en.toLowerCase().includes(q) || g.ru.toLowerCase().includes(q));
 });
 
 function stateOf(id: number): 'include' | 'exclude' | 'off' {

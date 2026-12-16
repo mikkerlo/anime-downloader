@@ -1,0 +1,2345 @@
+{
+  "_request": "GET /api/series/?myAnimeListId[]=… (the 50 MAL ids of shikimori/animes-search-rating-popularity.json)&limit=100&fields=id,title,titles,posterUrlSmall,numberOfEpisodes,type,typeTitle,year,season,myAnimeListScore,isAiring,isActive,myAnimeListId,genres",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 2400,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 5114,
+      "myAnimeListScore": 9.11,
+      "numberOfEpisodes": 64,
+      "season": "Весна 2009",
+      "year": 2009,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Стальной алхимик: Братство",
+        "romaji": "Hagane no Renkinjutsushi (2009)",
+        "ja": "鋼の錬金術師 FULLMETAL ALCHEMIST (2009)",
+        "en": "Fullmetal Alchemist 2",
+        "short": "FMA (2009)"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2400.10127424714.200x600.0.jpg",
+      "title": "Стальной алхимик: Братство / Hagane no Renkinjutsushi (2009) / FMA (2009)",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 38,
+          "title": "Военное",
+          "url": "https://smotret-anime.app/anime/genres/38-voennoe"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 914,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 9253,
+      "myAnimeListScore": 9.07,
+      "numberOfEpisodes": 24,
+      "season": "Весна 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Врата Штейна",
+        "ja": "シュタインズ・ゲート",
+        "en": "Steins Gate",
+        "short-ja": "シュタゲ",
+        "short": "s;g",
+        "romaji": "Steins;Gate"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/914.11477207554.200x600.0.jpg",
+      "title": "Врата Штейна / Steins;Gate",
+      "genres": [
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое",
+          "url": "https://smotret-anime.app/anime/genres/40-psihologicheskoe"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 78,
+          "title": "Путешествие во времени",
+          "url": "https://smotret-anime.app/anime/genres/78-puteshestvie-vo-vremeni"
+        },
+        {
+          "id": 50,
+          "title": "Взрослые персонажи",
+          "url": "https://smotret-anime.app/anime/genres/50-vzroslye-personazhi"
+        }
+      ]
+    },
+    {
+      "id": 19608,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 38524,
+      "myAnimeListScore": 9.06,
+      "numberOfEpisodes": 10,
+      "season": "Весна 2019",
+      "year": 2019,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Атака титанов 3. Часть 2",
+        "romaji": "Shingeki no Kyojin Season 3 Part 2",
+        "en": "Attack on Titan Season 3 (2019)",
+        "ja": "進撃の巨人 attack on titan Season 3 (2019)"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/19608.17399561324.200x600.0.jpg",
+      "title": "Атака титанов 3. Часть 2 / Shingeki no Kyojin Season 3 Part 2",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 38,
+          "title": "Военное",
+          "url": "https://smotret-anime.app/anime/genres/38-voennoe"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        },
+        {
+          "id": 58,
+          "title": "Кровь",
+          "url": "https://smotret-anime.app/anime/genres/58-krov"
+        },
+        {
+          "id": 76,
+          "title": "Выживание",
+          "url": "https://smotret-anime.app/anime/genres/76-vyzhivanie"
+        }
+      ]
+    },
+    {
+      "id": 4023,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 11061,
+      "myAnimeListScore": 9.03,
+      "numberOfEpisodes": 148,
+      "season": "Осень 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Hunter x Hunter (2011)",
+        "ru": "Охотник х Охотник (2011)",
+        "ja": "HUNTERxHUNTER (2011)",
+        "en": "Hunter x Hunter"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4023.27879218714.200x600.0.jpg",
+      "title": "Охотник х Охотник (2011) / Hunter x Hunter (2011)",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 9399,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 28851,
+      "myAnimeListScore": 8.93,
+      "numberOfEpisodes": 1,
+      "season": "Осень 2016",
+      "year": 2016,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "ru": "Форма голоса",
+        "romaji": "Koe no Katachi",
+        "en": "A Silent Voice",
+        "ja": "映画 聲の形"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/9399.13294608374.200x600.0.jpg",
+      "title": "Форма голоса / Koe no Katachi",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград",
+          "url": "https://smotret-anime.app/anime/genres/46-udostoeno-nagrad"
+        }
+      ]
+    },
+    {
+      "id": 2522,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 2904,
+      "myAnimeListScore": 8.92,
+      "numberOfEpisodes": 25,
+      "season": "Весна 2008",
+      "year": 2008,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Code Geass: Hangyaku no Lelouch R2",
+        "ru": "Код Гиас: Восставший Лелуш 2 сезон",
+        "ja": "コードギアス 反逆のルルーシュ R2",
+        "en": "Code Geass: Lelouch of the Rebellion R2",
+        "short": "cgr2",
+        "short-ja": "Code Geass 2 сезон"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2522.13807691694.200x600.0.jpg",
+      "title": "Код Гиас: Восставший Лелуш 2 сезон / Code Geass: Hangyaku no Lelouch R2 / cgr2",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 18,
+          "title": "Меха",
+          "url": "https://smotret-anime.app/anime/genres/18-meha"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        },
+        {
+          "id": 31,
+          "title": "Супер сила",
+          "url": "https://smotret-anime.app/anime/genres/31-super-sila"
+        },
+        {
+          "id": 38,
+          "title": "Военное",
+          "url": "https://smotret-anime.app/anime/genres/38-voennoe"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград",
+          "url": "https://smotret-anime.app/anime/genres/46-udostoeno-nagrad"
+        }
+      ]
+    },
+    {
+      "id": 19702,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 32281,
+      "myAnimeListScore": 8.82,
+      "numberOfEpisodes": 1,
+      "season": "Лето 2016",
+      "year": 2016,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Kimi no Na wa.",
+        "ru": "Твоё имя",
+        "en": "Your Name.",
+        "ja": "君の名は. your name.",
+        "short": "Your Name"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/19702.20586581344.200x600.0.jpg",
+      "title": "Твоё имя / Kimi no Na wa.",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград",
+          "url": "https://smotret-anime.app/anime/genres/46-udostoeno-nagrad"
+        }
+      ]
+    },
+    {
+      "id": 21166,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 40028,
+      "myAnimeListScore": 8.79,
+      "numberOfEpisodes": 16,
+      "season": "Зима 2021",
+      "year": 2020,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Shingeki no Kyojin: The Final Season",
+        "ru": "Атака титанов: Финал",
+        "en": "Attack On Titan Season 4 Part1",
+        "ja": "進撃の巨人 The Final Season"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/21166.18753038674.200x600.0.jpg",
+      "title": "Атака титанов: Финал / Shingeki no Kyojin: The Final Season",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 38,
+          "title": "Военное",
+          "url": "https://smotret-anime.app/anime/genres/38-voennoe"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 58,
+          "title": "Кровь",
+          "url": "https://smotret-anime.app/anime/genres/58-krov"
+        },
+        {
+          "id": 76,
+          "title": "Выживание",
+          "url": "https://smotret-anime.app/anime/genres/76-vyzhivanie"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        }
+      ]
+    },
+    {
+      "id": 8762,
+      "isActive": 1,
+      "isAiring": 1,
+      "myAnimeListId": 21,
+      "myAnimeListScore": 8.72,
+      "numberOfEpisodes": 0,
+      "season": "Осень 1999",
+      "year": 1999,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Ван-Пис",
+        "ja": "ワンピース",
+        "romaji": "One Piece TV",
+        "short": "optv"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/8762.19389719104.200x600.0.jpg",
+      "title": "Ван-Пис / One Piece TV",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 15171,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 33352,
+      "myAnimeListScore": 8.7,
+      "numberOfEpisodes": 13,
+      "season": "Зима 2018",
+      "year": 2018,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Вайолет Эвергарден",
+        "ja": "ヴァイオレット・エヴァーガーデン",
+        "romaji": "Violet Evergarden"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/15171.37085986574.200x600.0.jpg",
+      "title": "Вайолет Эвергарден / Violet Evergarden",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        }
+      ]
+    },
+    {
+      "id": 16677,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 35760,
+      "myAnimeListScore": 8.65,
+      "numberOfEpisodes": 12,
+      "season": "Лето 2018",
+      "year": 2018,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Атака титанов 3 сезон",
+        "romaji": "Shingeki no Kyojin Season 3",
+        "en": "Attack on Titan Season 3",
+        "ja": "進撃の巨人 attack on titan Season 3"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/16677.12826587984.200x600.0.jpg",
+      "title": "Атака титанов 3 сезон / Shingeki no Kyojin Season 3",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 38,
+          "title": "Военное",
+          "url": "https://smotret-anime.app/anime/genres/38-voennoe"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 58,
+          "title": "Кровь",
+          "url": "https://smotret-anime.app/anime/genres/58-krov"
+        },
+        {
+          "id": 76,
+          "title": "Выживание",
+          "url": "https://smotret-anime.app/anime/genres/76-vyzhivanie"
+        }
+      ]
+    },
+    {
+      "id": 4827,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 23273,
+      "myAnimeListScore": 8.64,
+      "numberOfEpisodes": 22,
+      "season": "Осень 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Shigatsu wa Kimi no Uso",
+        "ru": "Твоя апрельская ложь",
+        "ja": "四月は君の嘘",
+        "en": "Your Lie in April",
+        "short": "kimiuso"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4827.34301381864.200x600.0.jpg",
+      "title": "Твоя апрельская ложь / Shigatsu wa Kimi no Uso / kimiuso",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 19,
+          "title": "Музыка",
+          "url": "https://smotret-anime.app/anime/genres/19-muzyka"
+        },
+        {
+          "id": 22,
+          "title": "Романтика",
+          "url": "https://smotret-anime.app/anime/genres/22-romantika"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 64,
+          "title": "Любовный многоугольник",
+          "url": "https://smotret-anime.app/anime/genres/64-lyubovnyy-mnogougolnik"
+        },
+        {
+          "id": 70,
+          "title": "Исполнительское искусство",
+          "url": "https://smotret-anime.app/anime/genres/70-ispolnitelskoe-iskusstvo"
+        }
+      ]
+    },
+    {
+      "id": 2872,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 1535,
+      "myAnimeListScore": 8.62,
+      "numberOfEpisodes": 37,
+      "season": "Осень 2006",
+      "year": 2006,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Тетрадь смерти",
+        "ja": "デスノート",
+        "short": "DN",
+        "romaji": "Death Note"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2872.15367113274.200x600.0.jpg",
+      "title": "Тетрадь смерти / Death Note",
+      "genres": [
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое",
+          "url": "https://smotret-anime.app/anime/genres/40-psihologicheskoe"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 4036,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 16498,
+      "myAnimeListScore": 8.58,
+      "numberOfEpisodes": 25,
+      "season": "Весна 2013",
+      "year": 2013,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Атака титанов",
+        "romaji": "Shingeki no Kyojin",
+        "en": "Attack on Titan",
+        "ja": "進撃の巨人 attack on titan"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4036.634836194.200x600.0.jpg",
+      "title": "Атака титанов / Shingeki no Kyojin",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград",
+          "url": "https://smotret-anime.app/anime/genres/46-udostoeno-nagrad"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        },
+        {
+          "id": 38,
+          "title": "Военное",
+          "url": "https://smotret-anime.app/anime/genres/38-voennoe"
+        },
+        {
+          "id": 58,
+          "title": "Кровь",
+          "url": "https://smotret-anime.app/anime/genres/58-krov"
+        },
+        {
+          "id": 76,
+          "title": "Выживание",
+          "url": "https://smotret-anime.app/anime/genres/76-vyzhivanie"
+        }
+      ]
+    },
+    {
+      "id": 9336,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 25777,
+      "myAnimeListScore": 8.55,
+      "numberOfEpisodes": 12,
+      "season": "Весна 2017",
+      "year": 2017,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Атака титанов 2 сезон",
+        "romaji": "Shingeki no Kyojin Season 2",
+        "en": "Attack on Titan Season 2",
+        "ja": "進撃の巨人 attack on titan Season 2"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/9336.40812829594.200x600.0.jpg",
+      "title": "Атака титанов 2 сезон / Shingeki no Kyojin Season 2",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 38,
+          "title": "Военное",
+          "url": "https://smotret-anime.app/anime/genres/38-voennoe"
+        },
+        {
+          "id": 58,
+          "title": "Кровь",
+          "url": "https://smotret-anime.app/anime/genres/58-krov"
+        },
+        {
+          "id": 76,
+          "title": "Выживание",
+          "url": "https://smotret-anime.app/anime/genres/76-vyzhivanie"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        }
+      ]
+    },
+    {
+      "id": 14302,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 32182,
+      "myAnimeListScore": 8.49,
+      "numberOfEpisodes": 12,
+      "season": "Лето 2016",
+      "year": 2016,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Моб Психо 100",
+        "ja": "モブサイコ100",
+        "romaji": "Mob Psycho 100"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/14302.33345319704.200x600.0.jpg",
+      "title": "Моб Психо 100 / Mob Psycho 100",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        }
+      ]
+    },
+    {
+      "id": 21590,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 40748,
+      "myAnimeListScore": 8.48,
+      "numberOfEpisodes": 24,
+      "season": "Осень 2020",
+      "year": 2020,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Магическая битва",
+        "romaji": "Jujutsu Kaisen",
+        "ja": "呪術廻戦",
+        "en": "JUJUTSU KAISEN"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/21590.7680881984.200x600.0.jpg",
+      "title": "Магическая битва / Jujutsu Kaisen",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград",
+          "url": "https://smotret-anime.app/anime/genres/46-udostoeno-nagrad"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        }
+      ]
+    },
+    {
+      "id": 13179,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 30276,
+      "myAnimeListScore": 8.47,
+      "numberOfEpisodes": 12,
+      "season": "Осень 2015",
+      "year": 2015,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "One Punch Man",
+        "ru": "Ванпанчмен",
+        "en": "One-Punch Man",
+        "ja": "ONE PUNCH MAN ワンパンマン",
+        "short": "OPM"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/13179.12087792844.200x600.0.jpg",
+      "title": "Ванпанчмен / One Punch Man",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 20,
+          "title": "Пародия",
+          "url": "https://smotret-anime.app/anime/genres/20-parodiya"
+        },
+        {
+          "id": 31,
+          "title": "Супер сила",
+          "url": "https://smotret-anime.app/anime/genres/31-super-sila"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        },
+        {
+          "id": 50,
+          "title": "Взрослые персонажи",
+          "url": "https://smotret-anime.app/anime/genres/50-vzroslye-personazhi"
+        }
+      ]
+    },
+    {
+      "id": 19089,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 37779,
+      "myAnimeListScore": 8.46,
+      "numberOfEpisodes": 12,
+      "season": "Зима 2019",
+      "year": 2019,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Yakusoku no Neverland",
+        "ru": "Обещанный Неверленд",
+        "en": "The Promised Neverland",
+        "ja": "約束のネバーランド"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/19089.5647898094.200x600.0.jpg",
+      "title": "Обещанный Неверленд / Yakusoku no Neverland",
+      "genres": [
+        {
+          "id": 7,
+          "title": "Детектив",
+          "url": "https://smotret-anime.app/anime/genres/7-detektiv"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое",
+          "url": "https://smotret-anime.app/anime/genres/40-psihologicheskoe"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        },
+        {
+          "id": 76,
+          "title": "Выживание",
+          "url": "https://smotret-anime.app/anime/genres/76-vyzhivanie"
+        }
+      ]
+    },
+    {
+      "id": 4344,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 20583,
+      "myAnimeListScore": 8.43,
+      "numberOfEpisodes": 25,
+      "season": "Весна 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Haikyuu!!",
+        "ru": "Волейбол!!",
+        "en": "Haikyu!!",
+        "ja": "ハイキュー!!"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4344.28793716314.200x600.0.jpg",
+      "title": "Волейбол!! / Haikyuu!!",
+      "genres": [
+        {
+          "id": 30,
+          "title": "Спорт",
+          "url": "https://smotret-anime.app/anime/genres/30-sport"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 77,
+          "title": "Командный спорт",
+          "url": "https://smotret-anime.app/anime/genres/77-komandnyy-sport"
+        }
+      ]
+    },
+    {
+      "id": 23974,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 44511,
+      "myAnimeListScore": 8.41,
+      "numberOfEpisodes": 12,
+      "season": "Осень 2022",
+      "year": 2022,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Человек-бензопила",
+        "ja": "チェンソーマン",
+        "romaji": "Chainsaw Man"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/23974.33499742884.200x600.0.jpg",
+      "title": "Человек-бензопила / Chainsaw Man",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 58,
+          "title": "Кровь",
+          "url": "https://smotret-anime.app/anime/genres/58-krov"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 82,
+          "title": "Городское фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/82-gorodskoe-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 19228,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 37999,
+      "myAnimeListScore": 8.4,
+      "numberOfEpisodes": 12,
+      "season": "Зима 2019",
+      "year": 2019,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen",
+        "ru": "Госпожа Кагуя: в любви как на войне",
+        "ja": "かぐや様は告らせたい ~天才たちの恋愛頭脳戦~",
+        "en": "Kaguya-sama: Love Is War"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/19228.40409853534.200x600.0.jpg",
+      "title": "Госпожа Кагуя: в любви как на войне / Kaguya-sama wa Kokurasetai: Tensai-tachi no Renai Zunousen",
+      "genres": [
+        {
+          "id": 22,
+          "title": "Романтика",
+          "url": "https://smotret-anime.app/anime/genres/22-romantika"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        }
+      ]
+    },
+    {
+      "id": 25742,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 50265,
+      "myAnimeListScore": 8.4,
+      "numberOfEpisodes": 12,
+      "season": "Весна 2022",
+      "year": 2022,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Spy x Family",
+        "ru": "Семья шпиона",
+        "en": "SPY x FAMILY",
+        "ja": "스파이 패밀리"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/25742.1071484674.200x600.0.jpg",
+      "title": "Семья шпиона / Spy x Family",
+      "genres": [
+        {
+          "id": 31,
+          "title": "Супер сила",
+          "url": "https://smotret-anime.app/anime/genres/31-super-sila"
+        },
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 53,
+          "title": "Уход за детьми",
+          "url": "https://smotret-anime.app/anime/genres/53-uhod-za-detmi"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград",
+          "url": "https://smotret-anime.app/anime/genres/46-udostoeno-nagrad"
+        }
+      ]
+    },
+    {
+      "id": 19231,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 38000,
+      "myAnimeListScore": 8.39,
+      "numberOfEpisodes": 26,
+      "season": "Весна 2019",
+      "year": 2019,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Kimetsu no Yaiba",
+        "ru": "Клинок, рассекающий демонов",
+        "ja": "鬼滅の刃",
+        "en": "Demon Slayer"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/19231.1974815024.200x600.0.jpg",
+      "title": "Клинок, рассекающий демонов / Kimetsu no Yaiba",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 13,
+          "title": "Исторический",
+          "url": "https://smotret-anime.app/anime/genres/13-istoricheskiy"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград",
+          "url": "https://smotret-anime.app/anime/genres/46-udostoeno-nagrad"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        }
+      ]
+    },
+    {
+      "id": 2605,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 30,
+      "myAnimeListScore": 8.38,
+      "numberOfEpisodes": 26,
+      "season": "Осень 1995",
+      "year": 1995,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Shinseiki Evangelion",
+        "ru": "Евангелион нового поколения",
+        "ja": "新世紀エヴァンゲリオン",
+        "en": "Neon Genesis Evangelion Renewal",
+        "short": "eva",
+        "short-ja": "ева"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2605.33333471814.200x600.0.jpg",
+      "title": "Евангелион нового поколения / Shinseiki Evangelion",
+      "genres": [
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        },
+        {
+          "id": 5,
+          "title": "Безумие",
+          "url": "https://smotret-anime.app/anime/genres/5-bezumie"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое",
+          "url": "https://smotret-anime.app/anime/genres/40-psihologicheskoe"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 18,
+          "title": "Меха",
+          "url": "https://smotret-anime.app/anime/genres/18-meha"
+        },
+        {
+          "id": 46,
+          "title": "Удостоено наград",
+          "url": "https://smotret-anime.app/anime/genres/46-udostoeno-nagrad"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        }
+      ]
+    },
+    {
+      "id": 4824,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 22535,
+      "myAnimeListScore": 8.32,
+      "numberOfEpisodes": 24,
+      "season": "Осень 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Kiseijuu: Sei no Kakuritsu",
+        "ru": "Паразит: Учение о жизни",
+        "en": "Parasyte: The Maxim",
+        "ja": "寄生獣 セイの格率",
+        "short": "Kiseijuu"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4824.28660536514.200x600.0.jpg",
+      "title": "Паразит: Учение о жизни / Kiseijuu: Sei no Kakuritsu / Kiseijuu",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 14,
+          "title": "Ужасы",
+          "url": "https://smotret-anime.app/anime/genres/14-uzhasy"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое",
+          "url": "https://smotret-anime.app/anime/genres/40-psihologicheskoe"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        },
+        {
+          "id": 58,
+          "title": "Кровь",
+          "url": "https://smotret-anime.app/anime/genres/58-krov"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        }
+      ]
+    },
+    {
+      "id": 12980,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 31043,
+      "myAnimeListScore": 8.31,
+      "numberOfEpisodes": 12,
+      "season": "Зима 2016",
+      "year": 2016,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Boku dake ga Inai Machi",
+        "ru": "Город, в котором меня нет",
+        "en": "Erased",
+        "ja": "僕だけがいない街",
+        "short": "BokuMachi"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/12980.26549545134.200x600.0.jpg",
+      "title": "Город, в котором меня нет / Boku dake ga Inai Machi / BokuMachi",
+      "genres": [
+        {
+          "id": 40,
+          "title": "Психологическое",
+          "url": "https://smotret-anime.app/anime/genres/40-psihologicheskoe"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        },
+        {
+          "id": 7,
+          "title": "Детектив",
+          "url": "https://smotret-anime.app/anime/genres/7-detektiv"
+        },
+        {
+          "id": 78,
+          "title": "Путешествие во времени",
+          "url": "https://smotret-anime.app/anime/genres/78-puteshestvie-vo-vremeni"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        }
+      ]
+    },
+    {
+      "id": 4530,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 1735,
+      "myAnimeListScore": 8.29,
+      "numberOfEpisodes": 500,
+      "season": "Зима 2007",
+      "year": 2007,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Наруто: Ураганные хроники",
+        "romaji": "Naruto: Shippuuden",
+        "ja": "NARUTO 疾風伝",
+        "en": "Naruto Shippuden",
+        "short": "Shippuuden",
+        "short-ja": "Naruto 2 сезон"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4530.36881756424.200x600.0.jpg",
+      "title": "Наруто: Ураганные хроники / Naruto: Shippuuden",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 17,
+          "title": "Боевые искусства",
+          "url": "https://smotret-anime.app/anime/genres/17-boevye-iskusstva"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 13344,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 31240,
+      "myAnimeListScore": 8.26,
+      "numberOfEpisodes": 25,
+      "season": "Весна 2016",
+      "year": 2016,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Re:Zero kara Hajimeru Isekai Seikatsu",
+        "ru": "Re:Zero. Жизнь с нуля в альтернативном мире",
+        "en": "Re:Zero - Starting Life in Another World",
+        "ja": "Re:ゼロから始める異世界生活",
+        "short-ja": "リゼロ",
+        "short": "rezero"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/13344.30539894964.200x600.0.jpg",
+      "title": "Re:Zero. Жизнь с нуля в альтернативном мире / Re:Zero kara Hajimeru Isekai Seikatsu / rezero",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое",
+          "url": "https://smotret-anime.app/anime/genres/40-psihologicheskoe"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        },
+        {
+          "id": 78,
+          "title": "Путешествие во времени",
+          "url": "https://smotret-anime.app/anime/genres/78-puteshestvie-vo-vremeni"
+        }
+      ]
+    },
+    {
+      "id": 19718,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 38691,
+      "myAnimeListScore": 8.26,
+      "numberOfEpisodes": 24,
+      "season": "Лето 2019",
+      "year": 2019,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Доктор Стоун",
+        "ja": "ドクターストーン",
+        "romaji": "Dr.STONE"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/19718.25907113884.200x600.0.jpg",
+      "title": "Доктор Стоун / Dr.STONE",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        }
+      ]
+    },
+    {
+      "id": 18860,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 37450,
+      "myAnimeListScore": 8.23,
+      "numberOfEpisodes": 13,
+      "season": "Осень 2018",
+      "year": 2018,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Seishun Buta Yarou wa Bunny Girl Senpai no Yume wo Minai",
+        "ru": "Этот глупый свин не понимает мечту девочки-зайки",
+        "en": "Rascal Does Not Dream of Bunny Girl Senpai",
+        "ja": "青春ブタ野郎はバニーガール先輩の夢を見ない",
+        "short": "aobuta"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/18860.17340684524.200x600.0.jpg",
+      "title": "Этот глупый свин не понимает мечту девочки-зайки / Seishun Buta Yarou wa Bunny Girl Senpai no Yume wo Minai / aobuta",
+      "genres": [
+        {
+          "id": 22,
+          "title": "Романтика",
+          "url": "https://smotret-anime.app/anime/genres/22-romantika"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        }
+      ]
+    },
+    {
+      "id": 15941,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 34572,
+      "myAnimeListScore": 8.15,
+      "numberOfEpisodes": 170,
+      "season": "Осень 2017",
+      "year": 2017,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Чёрный клевер",
+        "romaji": "Black Clover (2017)",
+        "ja": "ブラッククローバー (2017)",
+        "short": "bctv"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/15941.41342568644.200x600.0.jpg",
+      "title": "Чёрный клевер / Black Clover (2017)",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 12855,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 30831,
+      "myAnimeListScore": 8.08,
+      "numberOfEpisodes": 10,
+      "season": "Зима 2016",
+      "year": 2016,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Kono Subarashii Sekai ni Shukufuku wo!",
+        "ru": "Этот замечательный мир!",
+        "en": "Konosuba: God`s Blessing on This Wonderful World!",
+        "ja": "この素晴らしい世界に祝福を!",
+        "short": "konosuba"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/12855.12511623924.200x600.0.jpg",
+      "title": "Этот замечательный мир! / Kono Subarashii Sekai ni Shukufuku wo! / konosuba",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 20,
+          "title": "Пародия",
+          "url": "https://smotret-anime.app/anime/genres/20-parodiya"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    },
+    {
+      "id": 8323,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 24833,
+      "myAnimeListScore": 8.06,
+      "numberOfEpisodes": 22,
+      "season": "Зима 2015",
+      "year": 2015,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Класс убийц",
+        "romaji": "Ansatsu Kyoushitsu (2015)",
+        "ja": "暗殺教室 ASSASSINATION CLASSROOM",
+        "en": "Assassination Classroom"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/8323.37125615384.200x600.0.jpg",
+      "title": "Класс убийц / Ansatsu Kyoushitsu (2015)",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 1653,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 6547,
+      "myAnimeListScore": 8.05,
+      "numberOfEpisodes": 13,
+      "season": "Весна 2010",
+      "year": 2010,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Ангельские ритмы!",
+        "ja": "エンジェル ビーツ!",
+        "romaji": "Angel Beats",
+        "short": "AB!"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/1653.31043602024.200x600.0.jpg",
+      "title": "Ангельские ритмы! / Angel Beats",
+      "genres": [
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 15224,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 33486,
+      "myAnimeListScore": 8.04,
+      "numberOfEpisodes": 25,
+      "season": "Весна 2017",
+      "year": 2017,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Boku no Hero Academia 2nd Season",
+        "ru": "Моя геройская академия 2 сезон",
+        "en": "My Hero Academia Season 2",
+        "ja": "僕のヒーローアカデミア (2017)",
+        "short": "heroaca2"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/15224.20928308904.200x600.0.jpg",
+      "title": "Моя геройская академия 2 сезон / Boku no Hero Academia 2nd Season / heroaca2",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 31,
+          "title": "Супер сила",
+          "url": "https://smotret-anime.app/anime/genres/31-super-sila"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 2440,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 20,
+      "myAnimeListScore": 8.03,
+      "numberOfEpisodes": 220,
+      "season": "Осень 2002",
+      "year": 2002,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Наруто",
+        "ja": "NARUTO 少年篇",
+        "romaji": "Naruto: Shounen Hen",
+        "short": "NTV"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2440.28932551014.200x600.0.jpg",
+      "title": "Наруто / Naruto: Shounen Hen",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 17,
+          "title": "Боевые искусства",
+          "url": "https://smotret-anime.app/anime/genres/17-boevye-iskusstva"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 3316,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 19815,
+      "myAnimeListScore": 8.03,
+      "numberOfEpisodes": 12,
+      "season": "Весна 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "No Game No Life",
+        "ru": "Нет игры — нет жизни",
+        "ja": "ノーゲーム・ノーライフ",
+        "en": "No Game, No Life",
+        "short": "NGNL"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3316.13658069944.200x600.0.jpg",
+      "title": "Нет игры — нет жизни / No Game No Life",
+      "genres": [
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 9,
+          "title": "Этти",
+          "url": "https://smotret-anime.app/anime/genres/9-etti"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 11,
+          "title": "Игры",
+          "url": "https://smotret-anime.app/anime/genres/11-igry"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    },
+    {
+      "id": 4283,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 4224,
+      "myAnimeListScore": 8.03,
+      "numberOfEpisodes": 25,
+      "season": "Осень 2008",
+      "year": 2008,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Торадора!",
+        "ja": "とらドラ!",
+        "romaji": "toradora",
+        "en": "Tiger x Dragon"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4283.37108416634.200x600.0.jpg",
+      "title": "Торадора! / toradora",
+      "genres": [
+        {
+          "id": 22,
+          "title": "Романтика",
+          "url": "https://smotret-anime.app/anime/genres/22-romantika"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 64,
+          "title": "Любовный многоугольник",
+          "url": "https://smotret-anime.app/anime/genres/64-lyubovnyy-mnogougolnik"
+        }
+      ]
+    },
+    {
+      "id": 3514,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 269,
+      "myAnimeListScore": 8.01,
+      "numberOfEpisodes": 366,
+      "season": "Осень 2004",
+      "year": 2004,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Блич",
+        "romaji": "bleach tv",
+        "ja": "ブリーチ",
+        "short": "BTV"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3514.9957462264.200x600.0.jpg",
+      "title": "Блич / bleach tv",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        }
+      ]
+    },
+    {
+      "id": 18171,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 36456,
+      "myAnimeListScore": 7.97,
+      "numberOfEpisodes": 25,
+      "season": "Весна 2018",
+      "year": 2018,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Boku no Hero Academia 3rd Season",
+        "ru": "Моя геройская академия 3 сезон",
+        "ja": "僕のヒーローアカデミア (2018)",
+        "en": "My Hero Academia Season 3",
+        "short": "heroaca3"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/18171.11050826504.200x600.0.jpg",
+      "title": "Моя геройская академия 3 сезон / Boku no Hero Academia 3rd Season / heroaca3",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 31,
+          "title": "Супер сила",
+          "url": "https://smotret-anime.app/anime/genres/31-super-sila"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 838,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 20507,
+      "myAnimeListScore": 7.94,
+      "numberOfEpisodes": 12,
+      "season": "Зима 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Бездомный бог",
+        "ja": "ノラガミ",
+        "en": "Stray God",
+        "romaji": "Noragami"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/838.17662330834.200x600.0.jpg",
+      "title": "Бездомный бог / Noragami",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 6,
+          "title": "Демоны",
+          "url": "https://smotret-anime.app/anime/genres/6-demony"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        }
+      ]
+    },
+    {
+      "id": 19586,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 38408,
+      "myAnimeListScore": 7.86,
+      "numberOfEpisodes": 25,
+      "season": "Осень 2019",
+      "year": 2019,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Boku no Hero Academia 4th Season",
+        "ru": "Моя геройская академия 4 сезон",
+        "en": "My Hero Academia Season 4",
+        "ja": "僕のヒーローアカデミア (2019)"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/19586.33949065654.200x600.0.jpg",
+      "title": "Моя геройская академия 4 сезон / Boku no Hero Academia 4th Season",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 31,
+          "title": "Супер сила",
+          "url": "https://smotret-anime.app/anime/genres/31-super-sila"
+        }
+      ]
+    },
+    {
+      "id": 14079,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 31964,
+      "myAnimeListScore": 7.82,
+      "numberOfEpisodes": 13,
+      "season": "Весна 2016",
+      "year": 2016,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Boku no Hero Academia",
+        "ru": "Моя геройская академия",
+        "ja": "僕のヒーローアカデミア",
+        "en": "My Hero Academia",
+        "short-ja": "ヒロアカ",
+        "short": "heroaca"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/14079.9918490824.200x600.0.jpg",
+      "title": "Моя геройская академия / Boku no Hero Academia / heroaca",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 31,
+          "title": "Супер сила",
+          "url": "https://smotret-anime.app/anime/genres/31-super-sila"
+        }
+      ]
+    },
+    {
+      "id": 4665,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 22319,
+      "myAnimeListScore": 7.79,
+      "numberOfEpisodes": 12,
+      "season": "Лето 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Токийский гуль",
+        "ja": "東京喰種[トーキョーグール]",
+        "romaji": "Tokyo Ghoul"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4665.38838584624.200x600.0.jpg",
+      "title": "Токийский гуль / Tokyo Ghoul",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 14,
+          "title": "Ужасы",
+          "url": "https://smotret-anime.app/anime/genres/14-uzhasy"
+        },
+        {
+          "id": 40,
+          "title": "Психологическое",
+          "url": "https://smotret-anime.app/anime/genres/40-psihologicheskoe"
+        },
+        {
+          "id": 42,
+          "title": "Сейнен",
+          "url": "https://smotret-anime.app/anime/genres/42-seynen"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 58,
+          "title": "Кровь",
+          "url": "https://smotret-anime.app/anime/genres/58-krov"
+        },
+        {
+          "id": 41,
+          "title": "Триллер",
+          "url": "https://smotret-anime.app/anime/genres/41-triller"
+        },
+        {
+          "id": 82,
+          "title": "Городское фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/82-gorodskoe-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 4807,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 23755,
+      "myAnimeListScore": 7.59,
+      "numberOfEpisodes": 24,
+      "season": "Осень 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Семь смертных грехов",
+        "en": "The Seven Deadly Sins",
+        "ja": "七つの大罪 The Seven Deadly Sins",
+        "romaji": "Nanatsu no Taizai"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4807.28976412104.200x600.0.jpg",
+      "title": "Семь смертных грехов / Nanatsu no Taizai",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 4674,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 22199,
+      "myAnimeListScore": 7.49,
+      "numberOfEpisodes": 24,
+      "season": "Лето 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Убийца Акамэ!",
+        "ja": "アカメが斬る!",
+        "en": "murder city",
+        "short": "AkaKill",
+        "romaji": "Akame ga Kill!"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4674.28107988184.200x600.0.jpg",
+      "title": "Убийца Акамэ! / Akame ga Kill!",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 58,
+          "title": "Кровь",
+          "url": "https://smotret-anime.app/anime/genres/58-krov"
+        }
+      ]
+    },
+    {
+      "id": 2254,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 9919,
+      "myAnimeListScore": 7.46,
+      "numberOfEpisodes": 25,
+      "season": "Весна 2011",
+      "year": 2011,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Синий экзорцист",
+        "romaji": "Ao no Exorcist",
+        "en": "Blue Exorcist",
+        "ja": "青の祓魔師",
+        "short": "AoEx",
+        "short-ja": "青エク"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/2254.3744060364.200x600.0.jpg",
+      "title": "Синий экзорцист / Ao no Exorcist",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 6,
+          "title": "Демоны",
+          "url": "https://smotret-anime.app/anime/genres/6-demony"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        },
+        {
+          "id": 23,
+          "title": "Школа",
+          "url": "https://smotret-anime.app/anime/genres/23-shkola"
+        },
+        {
+          "id": 37,
+          "title": "Сверхъестественное",
+          "url": "https://smotret-anime.app/anime/genres/37-sverhestestvennoe"
+        }
+      ]
+    },
+    {
+      "id": 3409,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 11757,
+      "myAnimeListScore": 7.23,
+      "numberOfEpisodes": 25,
+      "season": "Лето 2012",
+      "year": 2012,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Мастера Меча Онлайн",
+        "ja": "ソードアート・オンライン",
+        "en": "Sword Art Online: Fairy Dance",
+        "short": "SAO1",
+        "romaji": "Sword Art Online"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3409.30652216744.200x600.0.jpg",
+      "title": "Мастера Меча Онлайн / Sword Art Online",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 22,
+          "title": "Романтика",
+          "url": "https://smotret-anime.app/anime/genres/22-romantika"
+        },
+        {
+          "id": 79,
+          "title": "Видеоигры",
+          "url": "https://smotret-anime.app/anime/genres/79-videoigry"
+        }
+      ]
+    },
+    {
+      "id": 4699,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 21881,
+      "myAnimeListScore": 6.72,
+      "numberOfEpisodes": 24,
+      "season": "Лето 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Мастера Меча Онлайн II",
+        "ja": "ソードアート・オンラインII",
+        "en": "Sword Art Online II: Mother`s Rosario",
+        "short": "SAO 2",
+        "romaji": "Sword Art Online II",
+        "short-ja": "SAO 2 сезон"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/4699.17809855754.200x600.0.jpg",
+      "title": "Мастера Меча Онлайн II / Sword Art Online II",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 22,
+          "title": "Романтика",
+          "url": "https://smotret-anime.app/anime/genres/22-romantika"
+        },
+        {
+          "id": 79,
+          "title": "Видеоигры",
+          "url": "https://smotret-anime.app/anime/genres/79-videoigry"
+        }
+      ]
+    }
+  ]
+}

@@ -1055,4 +1055,164 @@ describe('SearchView — filters and paging (#798)', () => {
     await flushPromises()
     expect(api.searchAdvanced).toHaveBeenCalledTimes(2)
   })
+
+  it('a smotret token lists the signed-in-only genres; signing out drops them on the next open', async () => {
+    let token = 'fake-token'
+    const api = stubWith({
+      getSetting: vi.fn(async (key: string) => (key === 'token' ? token : undefined)),
+      searchAdvanced: vi.fn().mockResolvedValue(reply([1]))
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await flushPromises()
+    await wrapper.find('.gp-chip[data-genre-id="65"]').trigger('click')
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenLastCalledWith({ genres: [65] })
+
+    token = ''
+    await wrapper.find('[data-testid="filters-toggle"]').trigger('click') // close
+    await wrapper.find('[data-testid="filters-toggle"]').trigger('click') // reopen
+    await flushPromises()
+    expect(wrapper.find('.gp-chip[data-genre-id="65"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="active-chips"]').exists()).toBe(false)
+  })
+
+  it('no smotret token: the signed-in-only genres are not listed', async () => {
+    stubWith({ getSetting: vi.fn(async () => '') })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await flushPromises()
+    expect(wrapper.find('.gp-chip[data-genre-id="2"]').exists()).toBe(true)
+    expect(wrapper.find('.gp-chip[data-genre-id="65"]').exists()).toBe(false)
+  })
+
+  // S2 (#798): the Shikimori-backed filters.
+  const shikiReply = (
+    ids: number[],
+    hiddenCount: number,
+    next: AdvancedSearchCursor | null = null
+  ): AdvancedSearchResponse => ({ ...reply(ids, next), source: 'shikimori', hiddenCount })
+  const shikiError = (message: string): Error =>
+    new Error(`Error invoking remote method 'search:advanced': ShikimoriSearchError: ${message}`)
+
+  it('an age rating searches, and the hidden count line counts what Shikimori had and smotret lacks', async () => {
+    const api = stubWith({
+      searchAdvanced: vi
+        .fn()
+        .mockResolvedValueOnce(shikiReply([1, 2], 3, { phase: 'shikimori', offset: 50 }))
+        .mockResolvedValueOnce(shikiReply([3], 1))
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="age-pg_13"]').setValue(true)
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenCalledWith({ ageRatings: ['pg_13'] })
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([1, 2])
+    expect(wrapper.find('[data-testid="search-hidden-count"]').text()).toBe(
+      "3 matching titles aren't on smotret-anime, so they're not available to download."
+    )
+    expect(wrapper.find('[data-testid="active-chip-via"]').text()).toBe('via Shikimori')
+
+    await wrapper.find('[data-testid="search-load-more"]').trigger('click')
+    await flushPromises()
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([1, 2, 3])
+    expect(wrapper.find('[data-testid="search-hidden-count"]').text()).toContain(
+      '4 matching titles'
+    )
+  })
+
+  it('one hidden title reads singular; none shows no line', async () => {
+    const api = stubWith({
+      searchAdvanced: vi
+        .fn()
+        .mockResolvedValueOnce(shikiReply([1], 1))
+        .mockResolvedValueOnce(shikiReply([1], 0))
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="status-announced"]').trigger('click')
+    await debounce()
+    expect(wrapper.find('[data-testid="search-hidden-count"]').text()).toBe(
+      "1 matching title isn't on smotret-anime, so it's not available to download."
+    )
+    await wrapper.find('[data-testid="sort-name"]').trigger('click')
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="search-hidden-count"]').exists()).toBe(false)
+  })
+
+  it('a Shikimori failure names Shikimori and the filter, and Retry re-runs the same filters', async () => {
+    const api = stubWith({
+      searchAdvanced: vi
+        .fn()
+        .mockRejectedValueOnce(shikiError('fetch failed'))
+        .mockResolvedValueOnce(shikiReply([5], 0))
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="age-r"]').setValue(true)
+    await debounce()
+    const err = wrapper.find('[data-testid="search-remote-error"]')
+    expect(err.text()).toContain("Couldn't reach Shikimori for the age-rating filter. fetch failed")
+    expect(err.text()).not.toContain('smotret-anime')
+
+    await err.find('[data-testid="search-retry"]').trigger('click')
+    await flushPromises()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(2)
+    expect(api.searchAdvanced.mock.calls[1]).toEqual([{ ageRatings: ['r'] }])
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([5])
+    expect(wrapper.find('[data-testid="search-remote-error"]').exists()).toBe(false)
+  })
+
+  it('a failed Shikimori Load more keeps the cards and names Shikimori; Retry sends the cursor again', async () => {
+    const cursor = { phase: 'shikimori', offset: 50 } as const
+    const api = stubWith({
+      searchAdvanced: vi
+        .fn()
+        .mockResolvedValueOnce(shikiReply([1, 2], 0, cursor))
+        .mockRejectedValueOnce(shikiError('Shikimori API error: 503'))
+        .mockResolvedValueOnce(shikiReply([3], 0))
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="sort-popularity"]').trigger('click')
+    await debounce()
+    await wrapper.find('[data-testid="search-load-more"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="search-more-error"]').text()).toContain(
+      "Couldn't load more from Shikimori for the popularity sort. Shikimori API error: 503"
+    )
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([1, 2])
+
+    await wrapper.find('[data-testid="search-more-retry"]').trigger('click')
+    await flushPromises()
+    expect(api.searchAdvanced.mock.calls[2]).toEqual([{ sort: 'popularity' }, cursor])
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([1, 2, 3])
+  })
+
+  it('a smotret failure on the Shikimori path is the smotret error', async () => {
+    stubWith({
+      searchAdvanced: vi
+        .fn()
+        .mockRejectedValue(
+          new Error(
+            "Error invoking remote method 'search:advanced': SmotretApiError: API error 500"
+          )
+        )
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="age-g"]').setValue(true)
+    await debounce()
+    expect(wrapper.find('[data-testid="search-remote-error"]').text()).toContain(
+      "Couldn't search smotret-anime."
+    )
+  })
 })

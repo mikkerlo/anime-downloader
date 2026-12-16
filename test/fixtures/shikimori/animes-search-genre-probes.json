@@ -1,0 +1,105 @@
+{
+  "_request": "GET /api/animes?<param>&order=popularity&limit=5&censored=true, one request per row",
+  "_captured": "2026-12-16 shikimori.io, unauthenticated; each row keeps the answers id and name only",
+  "body": [
+    {
+      "param": "genre=62",
+      "rows": []
+    },
+    {
+      "param": "genre=130",
+      "rows": []
+    },
+    {
+      "param": "genre_v2=62",
+      "rows": []
+    },
+    {
+      "param": "genre_v2=130",
+      "rows": [
+        {
+          "id": 19815,
+          "name": "No Game No Life"
+        },
+        {
+          "id": 31240,
+          "name": "Re:Zero kara Hajimeru Isekai Seikatsu"
+        },
+        {
+          "id": 30831,
+          "name": "Kono Subarashii Sekai ni Shukufuku wo!"
+        },
+        {
+          "id": 35790,
+          "name": "Tate no Yuusha no Nariagari"
+        },
+        {
+          "id": 29803,
+          "name": "Overlord"
+        }
+      ]
+    },
+    {
+      "param": "genre=41",
+      "rows": [
+        {
+          "id": 16498,
+          "name": "Shingeki no Kyojin"
+        },
+        {
+          "id": 1535,
+          "name": "Death Note"
+        },
+        {
+          "id": 25777,
+          "name": "Shingeki no Kyojin Season 2"
+        },
+        {
+          "id": 9253,
+          "name": "Steins;Gate"
+        },
+        {
+          "id": 35760,
+          "name": "Shingeki no Kyojin Season 3"
+        }
+      ]
+    },
+    {
+      "param": "genre_v2=41",
+      "rows": []
+    },
+    {
+      "param": "genre_v2=117",
+      "rows": [
+        {
+          "id": 16498,
+          "name": "Shingeki no Kyojin"
+        },
+        {
+          "id": 1535,
+          "name": "Death Note"
+        },
+        {
+          "id": 22319,
+          "name": "Tokyo Ghoul"
+        },
+        {
+          "id": 25777,
+          "name": "Shingeki no Kyojin Season 2"
+        },
+        {
+          "id": 9253,
+          "name": "Steins;Gate"
+        }
+      ]
+    },
+    {
+      "param": "genre=16",
+      "rows": []
+    },
+    {
+      "param": "genre_v2=16",
+      "rows": []
+    }
+  ]
+}

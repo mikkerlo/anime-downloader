@@ -139,6 +139,7 @@ describe('Work offline stops every foreground fetch (#567)', () => {
   const cases: Array<[string, string, unknown[]]> = [
     ['SEARCH_ADVANCED', CHANNELS.SEARCH_ADVANCED, [{ query: 'steins' }]],
     ['SEARCH_ADVANCED (filters only)', CHANNELS.SEARCH_ADVANCED, [{ genres: [2] }]],
+    ['SEARCH_ADVANCED (Shikimori: age rating)', CHANNELS.SEARCH_ADVANCED, [{ ageRatings: ['pg'] }]],
     ['GET_ANIME', CHANNELS.GET_ANIME, [7]],
     ['TRACKER_GET_RATE (Shikimori)', CHANNELS.TRACKER_GET_RATE, ['shikimori', 42]],
     ['TRACKER_UPDATE_RATE (Shikimori)', CHANNELS.TRACKER_UPDATE_RATE, [42, RATE_4]],

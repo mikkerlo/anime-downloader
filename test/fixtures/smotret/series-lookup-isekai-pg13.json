@@ -1,0 +1,250 @@
+{
+  "_request": "GET /api/series/?myAnimeListId[]=… (the 5 MAL ids of shikimori/animes-search-isekai-pg13.json)&limit=100&fields=id,title,titles,posterUrlSmall,numberOfEpisodes,type,typeTitle,year,season,myAnimeListScore,isAiring,isActive,myAnimeListId,genres",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 14868,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 32937,
+      "myAnimeListScore": 8.23,
+      "numberOfEpisodes": 10,
+      "season": "Зима 2017",
+      "year": 2017,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Kono Subarashii Sekai ni Shukufuku wo! 2",
+        "ru": "Этот замечательный мир! 2 сезон",
+        "en": "Konosuba: God`s Blessing on This Wonderful World! 2",
+        "ja": "この素晴らしい世界に祝福を! 2",
+        "short": "konosuba 2",
+        "short-ja": "konosuba 2 сезон"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/14868.20124182164.200x600.0.jpg",
+      "title": "Этот замечательный мир! 2 сезон / Kono Subarashii Sekai ni Shukufuku wo! 2 / konosuba 2",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 20,
+          "title": "Пародия",
+          "url": "https://smotret-anime.app/anime/genres/20-parodiya"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    },
+    {
+      "id": 18827,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 37430,
+      "myAnimeListScore": 8.12,
+      "numberOfEpisodes": 24,
+      "season": "Осень 2018",
+      "year": 2018,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Tensei shitara Slime Datta Ken",
+        "ru": "О моём перерождении в слизь",
+        "en": "That Time I Got Reincarnated as a Slime",
+        "ja": "転生したらスライムだった件"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/18827.10667619504.200x600.0.jpg",
+      "title": "О моём перерождении в слизь / Tensei shitara Slime Datta Ken",
+      "genres": [
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        },
+        {
+          "id": 72,
+          "title": "Реинкарнация",
+          "url": "https://smotret-anime.app/anime/genres/72-reinkarnaciya"
+        },
+        {
+          "id": 27,
+          "title": "Сёнен",
+          "url": "https://smotret-anime.app/anime/genres/27-senen"
+        }
+      ]
+    },
+    {
+      "id": 12855,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 30831,
+      "myAnimeListScore": 8.08,
+      "numberOfEpisodes": 10,
+      "season": "Зима 2016",
+      "year": 2016,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "Kono Subarashii Sekai ni Shukufuku wo!",
+        "ru": "Этот замечательный мир!",
+        "en": "Konosuba: God`s Blessing on This Wonderful World!",
+        "ja": "この素晴らしい世界に祝福を!",
+        "short": "konosuba"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/12855.12511623924.200x600.0.jpg",
+      "title": "Этот замечательный мир! / Kono Subarashii Sekai ni Shukufuku wo! / konosuba",
+      "genres": [
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 20,
+          "title": "Пародия",
+          "url": "https://smotret-anime.app/anime/genres/20-parodiya"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    },
+    {
+      "id": 3316,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 19815,
+      "myAnimeListScore": 8.03,
+      "numberOfEpisodes": 12,
+      "season": "Весна 2014",
+      "year": 2014,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "romaji": "No Game No Life",
+        "ru": "Нет игры — нет жизни",
+        "ja": "ノーゲーム・ノーライフ",
+        "en": "No Game, No Life",
+        "short": "NGNL"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/3316.13658069944.200x600.0.jpg",
+      "title": "Нет игры — нет жизни / No Game No Life",
+      "genres": [
+        {
+          "id": 4,
+          "title": "Комедия",
+          "url": "https://smotret-anime.app/anime/genres/4-komediya"
+        },
+        {
+          "id": 9,
+          "title": "Этти",
+          "url": "https://smotret-anime.app/anime/genres/9-etti"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 11,
+          "title": "Игры",
+          "url": "https://smotret-anime.app/anime/genres/11-igry"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    },
+    {
+      "id": 16693,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 35790,
+      "myAnimeListScore": 7.89,
+      "numberOfEpisodes": 25,
+      "season": "Зима 2019",
+      "year": 2019,
+      "type": "tv",
+      "typeTitle": "ТВ сериал",
+      "titles": {
+        "ru": "Восхождение героя щита",
+        "romaji": "Tate no Yuusha no Nariagari",
+        "en": "The Rising of the Shield Hero",
+        "ja": "盾の勇者の成り上がり"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/16693.35291554934.200x600.0.jpg",
+      "title": "Восхождение героя щита / Tate no Yuusha no Nariagari",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 8,
+          "title": "Драма",
+          "url": "https://smotret-anime.app/anime/genres/8-drama"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 62,
+          "title": "Исекай",
+          "url": "https://smotret-anime.app/anime/genres/62-isekay"
+        }
+      ]
+    }
+  ]
+}

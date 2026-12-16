@@ -1,0 +1,66 @@
+{
+  "_request": "GET /api/animes?genre_v2=130&rating=pg_13&order=popularity&limit=5&censored=true&page=1",
+  "_captured": "2026-12-16 shikimori.io, unauthenticated; image and url dropped from each row",
+  "body": [
+    {
+      "id": 19815,
+      "name": "No Game No Life",
+      "russian": "Нет игры — нет жизни",
+      "kind": "tv",
+      "score": "8.03",
+      "status": "released",
+      "episodes": 12,
+      "episodes_aired": 12,
+      "aired_on": "2014-04-09",
+      "released_on": "2014-06-25"
+    },
+    {
+      "id": 30831,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo!",
+      "russian": "Этот замечательный мир!",
+      "kind": "tv",
+      "score": "8.08",
+      "status": "released",
+      "episodes": 10,
+      "episodes_aired": 10,
+      "aired_on": "2016-01-14",
+      "released_on": "2016-03-17"
+    },
+    {
+      "id": 35790,
+      "name": "Tate no Yuusha no Nariagari",
+      "russian": "Восхождение героя щита",
+      "kind": "tv",
+      "score": "7.89",
+      "status": "released",
+      "episodes": 25,
+      "episodes_aired": 25,
+      "aired_on": "2019-01-09",
+      "released_on": "2019-06-26"
+    },
+    {
+      "id": 37430,
+      "name": "Tensei shitara Slime Datta Ken",
+      "russian": "О моём перерождении в слизь",
+      "kind": "tv",
+      "score": "8.12",
+      "status": "released",
+      "episodes": 24,
+      "episodes_aired": 25,
+      "aired_on": "2018-10-02",
+      "released_on": "2019-03-19"
+    },
+    {
+      "id": 32937,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo! 2",
+      "russian": "Этот замечательный мир! 2",
+      "kind": "tv",
+      "score": "8.23",
+      "status": "released",
+      "episodes": 10,
+      "episodes_aired": 10,
+      "aired_on": "2017-01-12",
+      "released_on": "2017-03-16"
+    }
+  ]
+}

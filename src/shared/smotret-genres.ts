@@ -90,8 +90,38 @@ export const SMOTRET_GENRES: readonly SmotretGenre[] = [
   { id: 83, en: 'Villainess', ru: 'Злодейки' }
 ]
 
+/**
+ * The genres smotret-anime shows only to a signed-in caller: anonymously it
+ * strips them from every row (Citrus has no Shoujo Ai, Ranma ½ no Magical
+ * Sex Shift) and ignores them in `chips`. So the panel offers them, and main
+ * accepts them, only while a smotret-anime token is set. The ids are MAL's,
+ * as for the rest; `ru` is Shikimori's title, since smotret's own isn't
+ * visible without signing in. MAL has no anime genre 44 or 45.
+ */
+export const SMOTRET_TOKEN_GENRES: readonly SmotretGenre[] = [
+  { id: 12, en: 'Hentai', ru: 'Хентай' },
+  { id: 26, en: 'Shoujo Ai', ru: 'Сёдзё-ай' },
+  { id: 28, en: 'Shounen Ai', ru: 'Сёнен-ай' },
+  { id: 33, en: 'Yaoi', ru: 'Яой' },
+  { id: 34, en: 'Yuri', ru: 'Юри' },
+  { id: 65, en: 'Magical Sex Shift', ru: 'Магическая смена пола' },
+  { id: 81, en: 'Crossdressing', ru: 'Кроссдрессинг' }
+]
+
+export const SMOTRET_TOKEN_GENRE_IDS: ReadonlySet<number> = new Set(
+  SMOTRET_TOKEN_GENRES.map((g) => g.id)
+)
+
+/** The genres the panel lists: the signed-in ones join in id order. */
+export function searchGenres(signedIn: boolean): readonly SmotretGenre[] {
+  return signedIn
+    ? [...SMOTRET_GENRES, ...SMOTRET_TOKEN_GENRES].sort((a, b) => a.id - b.id)
+    : SMOTRET_GENRES
+}
+
+/** Every known genre, signed-in ones included, for labels. */
 export const SMOTRET_GENRE_BY_ID: ReadonlyMap<number, SmotretGenre> = new Map(
-  SMOTRET_GENRES.map((g) => [g.id, g])
+  [...SMOTRET_GENRES, ...SMOTRET_TOKEN_GENRES].map((g) => [g.id, g])
 )
 
 /** The types the search panel offers, in its order, with their labels. */

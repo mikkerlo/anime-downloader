@@ -1,0 +1,183 @@
+{
+  "_request": "GET /api/series/?myAnimeListId[]=… (the 5 MAL ids of shikimori/animes-search-anons.json)&limit=100&fields=id,title,titles,posterUrlSmall,numberOfEpisodes,type,typeTitle,year,season,myAnimeListScore,isAiring,isActive,myAnimeListId,genres",
+  "_captured": "2026-12-16 smotret-anime.app, unauthenticated",
+  "data": [
+    {
+      "id": 5754,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 10639,
+      "myAnimeListScore": -1,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2011",
+      "year": 2010,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Zan",
+        "ru": "Дева Зан",
+        "ja": "斬 -ZAN-"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/5754.35550944484.200x600.0.jpg",
+      "title": "Дева Зан / Zan",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        }
+      ]
+    },
+    {
+      "id": 39660,
+      "isActive": 1,
+      "isAiring": 0,
+      "myAnimeListId": 61813,
+      "myAnimeListScore": -1,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2027",
+      "year": 2027,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Ghost: Yoru no Hate",
+        "ru": "Призрак: Предел ночи",
+        "ja": "ghost／夜の果て",
+        "en": "ghost – end of night"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/39660.6146899214.200x600.0.jpg",
+      "title": "Призрак: Предел ночи / Ghost: Yoru no Hate"
+    },
+    {
+      "id": 18165,
+      "isActive": 0,
+      "isAiring": 0,
+      "myAnimeListId": 36419,
+      "myAnimeListScore": -1,
+      "numberOfEpisodes": 1,
+      "season": "Зима 2021",
+      "year": 0,
+      "type": "movie",
+      "typeTitle": "Фильм",
+      "titles": {
+        "romaji": "Katsugeki/Touken Ranbu Movie",
+        "ru": "Танец мечей. Фильм",
+        "ja": "劇場版 活撃/刀剣乱舞",
+        "en": "Katsugeki TOUKEN RANBU Movie"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/18165.12163859564.200x600.0.jpg",
+      "title": "Танец мечей. Фильм / Katsugeki/Touken Ranbu Movie",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 21,
+          "title": "Самураи",
+          "url": "https://smotret-anime.app/anime/genres/21-samurai"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 51,
+          "title": "Антропоморфизм",
+          "url": "https://smotret-anime.app/anime/genres/51-antropomorfizm"
+        }
+      ]
+    },
+    {
+      "id": 40965,
+      "isActive": 0,
+      "isAiring": 0,
+      "myAnimeListId": 62740,
+      "myAnimeListScore": -1,
+      "numberOfEpisodes": 0,
+      "season": "Зима 2026",
+      "year": 2026,
+      "type": "ona",
+      "typeTitle": "ONA",
+      "titles": {
+        "ru": "Отвага меча среди снегов",
+        "en": "Fierce Sabre in the Snow",
+        "ja": "雪中悍刀行",
+        "romaji": "Xue Zhong Han Dao Xing"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/40965.28548654524.200x600.0.jpg",
+      "title": "Отвага меча среди снегов / Xue Zhong Han Dao Xing",
+      "genres": [
+        {
+          "id": 13,
+          "title": "Исторический",
+          "url": "https://smotret-anime.app/anime/genres/13-istoricheskiy"
+        },
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 17,
+          "title": "Боевые искусства",
+          "url": "https://smotret-anime.app/anime/genres/17-boevye-iskusstva"
+        }
+      ]
+    },
+    {
+      "id": 41309,
+      "isActive": 0,
+      "isAiring": 0,
+      "myAnimeListId": 62945,
+      "myAnimeListScore": -1,
+      "numberOfEpisodes": 26,
+      "season": "Зима 2027",
+      "year": 2026,
+      "type": "ona",
+      "typeTitle": "ONA",
+      "titles": {
+        "romaji": "Di Yi Xulie 2",
+        "ru": "Первый порядок 2",
+        "en": "The First Order 2",
+        "ja": "第一序列2"
+      },
+      "posterUrlSmall": "https://smotret-anime.app/posters/41309.9578335734.200x600.0.jpg",
+      "title": "Первый порядок 2 / Di Yi Xulie 2",
+      "genres": [
+        {
+          "id": 1,
+          "title": "Экшен",
+          "url": "https://smotret-anime.app/anime/genres/1-ekshen"
+        },
+        {
+          "id": 2,
+          "title": "Приключения",
+          "url": "https://smotret-anime.app/anime/genres/2-priklyucheniya"
+        },
+        {
+          "id": 10,
+          "title": "Фэнтези",
+          "url": "https://smotret-anime.app/anime/genres/10-fentezi"
+        },
+        {
+          "id": 24,
+          "title": "Фантастика",
+          "url": "https://smotret-anime.app/anime/genres/24-fantastika"
+        }
+      ]
+    }
+  ]
+}

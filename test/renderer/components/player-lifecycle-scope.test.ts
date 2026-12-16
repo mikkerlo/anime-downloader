@@ -372,18 +372,56 @@ describe('#280 — structural facts the fix must not disturb', () => {
     }
   })
 
-  it('renders exactly one <PlayerView v-if> in App.vue, with no :key', () => {
+  function boundExpression(el: ElementNode, arg: string): string | null {
+    for (const p of el.props) {
+      const d = p as { type: number; name: string; arg?: { content?: string }; exp?: unknown }
+      if (d.type === 7 && d.name === 'bind' && d.arg?.content === arg)
+        return ((d.exp as { content?: string } | undefined)?.content ?? '').trim()
+    }
+    return null
+  }
+
+  function staticClass(el: ElementNode): string | null {
+    for (const p of el.props) {
+      const a = p as { type: number; name: string; value?: { content?: string } }
+      if (a.type === 6 && a.name === 'class') return a.value?.content ?? ''
+    }
+    return null
+  }
+
+  // #790: a second openPlayer() while a player is up must mount a fresh
+  // PlayerView, so the key is the store's per-open counter — a key built from
+  // playerState fields misses an identical re-open. And the views under the
+  // player leave the Tab order while it is open; nothing else App.vue renders
+  // (the overlays painted above the player) may join the inert set.
+  it('renders exactly one <PlayerView v-if> in App.vue, keyed by openSeq, with the views behind it inert', () => {
     const root = templateRoot(APP_VUE)
     const players: ElementNode[] = []
+    const inert: ElementNode[] = []
     for (const child of root.children)
       walk(child, (el) => {
         if (el.tag === 'PlayerView') players.push(el)
+        if (
+          el.props.some(
+            (p) =>
+              (p.type === 6 && p.name === 'inert') ||
+              (p.type === 7 && (p as { arg?: { content?: string } }).arg?.content === 'inert')
+          )
+        )
+          inert.push(el)
       })
 
     expect(players).toHaveLength(1)
     expect(directiveNames(players[0])).toContain('if')
     expect(directiveNames(players[0]).filter((n) => n === 'for')).toEqual([])
-    expect(hasKey(players[0])).toBe(false)
+    expect(hasKey(players[0])).toBe(true)
+    expect(boundExpression(players[0], 'key')).toBe('openSeq')
+
+    expect(inert.map((el) => (el.tag === 'Sidebar' ? 'Sidebar' : staticClass(el)))).toEqual([
+      'Sidebar',
+      'app-main'
+    ])
+    for (const el of inert) expect(boundExpression(el, 'inert')).toBe('!!playerState')
   })
 })
 

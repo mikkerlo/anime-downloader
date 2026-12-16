@@ -56,4 +56,19 @@ describe('usePlayerStore', () => {
     store.openPlayer(payload({ animeId: 2 }))
     expect(store.playerState?.animeId).toBe(2)
   })
+
+  // #790: App.vue keys PlayerView on openSeq, so every open request must bump
+  // it, including one whose payload matches the last, and a close must not.
+  it('bumps openSeq on every openPlayer, identical payloads included, and not on close', () => {
+    const store = usePlayerStore()
+    expect(store.openSeq).toBe(0)
+    store.openPlayer(payload())
+    expect(store.openSeq).toBe(1)
+    store.openPlayer(payload())
+    expect(store.openSeq).toBe(2)
+    store.closePlayer()
+    expect(store.openSeq).toBe(2)
+    store.openPlayer(payload({ animeId: 2 }))
+    expect(store.openSeq).toBe(3)
+  })
 })

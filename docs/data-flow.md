@@ -47,11 +47,14 @@ tracks its own selected-anime stack. Components call store actions
 directly — there is no @open-anime / @navigate emit chain through App.vue.
 
 Slice 4c adds two more stores:
-  usePlayerStore   — playerState (PlayerPayload | null), animePrefs.
-                     Actions: openPlayer(payload), closePlayer,
-                     saveAnimePrefs. AnimeDetailView calls openPlayer
-                     directly with a typed payload; the old playFile
-                     emit chain through App.vue is gone.
+  usePlayerStore   — playerState (PlayerPayload | null), openSeq,
+                     animePrefs. Actions: openPlayer(payload),
+                     closePlayer, saveAnimePrefs. AnimeDetailView calls
+                     openPlayer directly with a typed payload; the old
+                     playFile emit chain through App.vue is gone.
+                     openPlayer bumps openSeq on every call, and App.vue
+                     keys PlayerView on it, so each open is a fresh mount
+                     (#790).
   useSettingsStore — shortcuts (resolved keyboard bindings),
                      ffmpegDownloading/Progress, fpcalcDownloading/Progress,
                      updateStatus (auto-updater banner). Owns three

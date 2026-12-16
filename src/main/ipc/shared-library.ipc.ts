@@ -7,6 +7,7 @@
 
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { CHANNELS } from '@shared/ipc/channels'
+import { sameRoot } from '../lib/shared-library/mount-candidates'
 import type { AppDeps } from './index'
 
 async function pickFolder(sender: Electron.WebContents, title: string): Promise<string | null> {
@@ -45,22 +46,44 @@ export function register({
     }
   )
 
+  /** The merge after a root change, in the background: the caller never waits for it. */
+  const kickRun = (libraryId: string): void => {
+    if (!syncRunner) return
+    void syncRunner
+      .runLibrary(libraryId, 'attach')
+      .catch((err) => console.error('[sync] the attach run failed:', err))
+  }
+
+  /** `move`'s result, with the background run when the root actually changed (#789). */
+  async function moved(
+    libraryId: string,
+    move: () => Promise<SharedLibraryRelocateResult>
+  ): Promise<SharedLibraryRelocateResult> {
+    const before = attachedLibraryService.get(libraryId)?.root
+    const r = await move()
+    if (r.ok && (before === undefined || !sameRoot(before, r.library.root))) kickRun(libraryId)
+    return r
+  }
+
   ipcMain.handle(
     CHANNELS.SHARED_LIBRARY_ATTACH,
-    async (_event, libraryId: string, choice?: SharedLibraryAttachChoice, from?: unknown) => {
+    async (
+      _event,
+      libraryId: string,
+      choice?: SharedLibraryAttachChoice,
+      from?: unknown,
+      opts?: SharedLibraryAttachOptions
+    ) => {
       if (typeof libraryId !== 'string') return { ok: false, error: 'No library given.' }
       const c = choice === 'claim' || choice === 'videos' ? choice : undefined
       const r = await attachedLibraryService.attach(
         libraryId,
         c,
-        from === 'found' ? 'found' : 'opened'
+        from === 'found' ? 'found' : 'opened',
+        { confirmOlder: opts?.confirmOlder === true }
       )
       // The merge after attach (#584), in the background: the attach never waits for it.
-      if (r.ok && syncRunner) {
-        void syncRunner
-          .runLibrary(libraryId, 'attach')
-          .catch((err) => console.error('[sync] the attach run failed:', err))
-      }
+      if (r.ok) kickRun(libraryId)
       return r
     }
   )
@@ -145,7 +168,18 @@ export function register({
       if (typeof libraryId !== 'string') return { ok: false, error: 'No library given.' }
       const dir = await pickFolder(event.sender, 'Re-locate the Shared Library')
       if (!dir) return { ok: false, error: null }
-      return attachedLibraryService.relocate(libraryId, dir)
+      return moved(libraryId, () => attachedLibraryService.relocate(libraryId, dir))
+    }
+  )
+
+  // Back to the newest copy this PC has read (#789); the renderer never passes a path.
+  ipcMain.handle(
+    CHANNELS.SHARED_LIBRARY_SWITCH_TO_NEWEST,
+    (_event, libraryId: unknown): Promise<SharedLibraryRelocateResult> => {
+      if (typeof libraryId !== 'string') {
+        return Promise.resolve({ ok: false, error: 'No library given.' })
+      }
+      return moved(libraryId, () => attachedLibraryService.switchToNewest(libraryId))
     }
   )
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue';
+import { computed, ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useLibraryStore } from './stores/library';
 import { usePlayerStore } from './stores/player';
@@ -29,7 +29,7 @@ import SyncHistory from './components/sync/SyncHistory.vue';
 import ReconcileToast from './components/trackers/ReconcileToast.vue';
 import PrepareOfflinePanel from './components/settings/PrepareOfflinePanel.vue';
 import { usePrepareOfflineStore } from './stores/prepare-offline';
-import { foundText, useSharedLibrariesStore } from './stores/shared-libraries';
+import { foundText, newerReplicaText, useSharedLibrariesStore } from './stores/shared-libraries';
 import { useSyncStore } from './stores/sync';
 import { useTrackersStore } from './stores/trackers';
 import { formatBytes } from './utils';
@@ -40,7 +40,11 @@ const settingsStore = useSettingsStore();
 const shikimoriStore = useShikimoriStore();
 // Shared Libraries found on a newly mounted drive (#581): one toast per drive.
 const sharedLibraries = useSharedLibrariesStore();
-const { found: foundLibraries, openingFound } = storeToRefs(sharedLibraries);
+const { found: foundLibraries, openingFound, newerReplicas } = storeToRefs(sharedLibraries);
+// An older copy's newer copy reappeared (#789): the toast after the found one, never a switch on its own.
+const newerToast = computed(() =>
+  !cleanupToast.value && foundLibraries.value.length === 0 ? (newerReplicas.value[0] ?? null) : null
+);
 // The merge's toast, review sheet and history (#585), over any view.
 const syncStore = useSyncStore();
 const { reviewOpen, history: syncHistory } = storeToRefs(syncStore);
@@ -295,7 +299,36 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
-    <ReconcileToast :blocked="!!cleanupToast || foundLibraries.length > 0" />
+    <div
+      v-if="newerToast && newerToast.olderCopy"
+      class="cleanup-toast"
+      data-testid="newer-copy-toast"
+    >
+      <div class="cleanup-toast-body">
+        <div class="cleanup-toast-title">
+          {{ newerReplicaText(newerToast.name, newerToast.olderCopy) }}
+        </div>
+      </div>
+      <div class="cleanup-toast-actions">
+        <button
+          class="cleanup-toast-btn primary"
+          data-testid="newer-switch-back"
+          @click="sharedLibraries.switchToNewest(newerToast.libraryId)"
+        >
+          Switch back
+        </button>
+        <button
+          class="cleanup-toast-btn"
+          data-testid="newer-not-now"
+          @click="sharedLibraries.dropNewer(newerToast.libraryId)"
+        >
+          Not now
+        </button>
+      </div>
+    </div>
+    <ReconcileToast
+      :blocked="!!cleanupToast || foundLibraries.length > 0 || newerReplicas.length > 0"
+    />
     <OpenLibraryDialog
       v-if="openingFound"
       :found="openingFound"
@@ -304,7 +337,14 @@ onBeforeUnmount(() => {
     />
     <!-- A copy to this PC asks about an episode this PC already has (#579), over any view. -->
     <DuplicatePrompt />
-    <SyncToast :raised="!!cleanupToast || foundLibraries.length > 0 || anyReconcileFinished" />
+    <SyncToast
+      :raised="
+        !!cleanupToast ||
+        foundLibraries.length > 0 ||
+        newerReplicas.length > 0 ||
+        anyReconcileFinished
+      "
+    />
     <ConflictReviewSheet v-if="reviewOpen" />
     <SyncHistory v-if="syncHistory" />
     <!-- Prepare for offline (#592): opened from Settings or a missing-ffmpeg banner. -->

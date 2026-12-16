@@ -140,6 +140,7 @@ export const CHANNELS = {
   SHARED_LIBRARY_LIST: 'shared-library:list',
   SHARED_LIBRARY_PICK_AND_DISCOVER: 'shared-library:pick-and-discover',
   SHARED_LIBRARY_RELOCATE: 'shared-library:relocate',
+  SHARED_LIBRARY_SWITCH_TO_NEWEST: 'shared-library:switch-to-newest',
   SHARED_LIBRARY_SYNC_NOW: 'shared-library:sync-now',
 
   // Shell

@@ -264,6 +264,39 @@ export function relativeToOldMount(root: string, parents: string[]): { rel: stri
   return below && below.length >= 2 ? { rel: below.join(p.sep) } : null
 }
 
+/**
+ * Whether two library roots name the same folder (#789): resolved (no
+ * trailing separator, no `.` segments), and case-insensitive on Windows, so a
+ * root that never moved never reads as a root change. The sync runner's root
+ * rule and the older-copy check both use it.
+ */
+export function sameRoot(a: string, b: string, platform = process.platform): boolean {
+  const p = platform === 'win32' ? path.win32 : path.posix
+  const norm = (r: string): string => {
+    const n = p.resolve(r)
+    return platform === 'win32' ? n.toLowerCase() : n
+  }
+  return norm(a) === norm(b)
+}
+
+/**
+ * The volume a root is on, as the older-copy texts name it (#789): the mount
+ * folder below a mount parent (`SANDISK USB` for `/Volumes/SANDISK USB/anime/Lib`),
+ * else `E:` for a drive-letter path, otherwise the root's parent folder.
+ */
+export function volumeOf(root: string, parents: string[]): string {
+  const p = root.startsWith('\\\\') ? path.win32 : pathFlavour(root)
+  for (const parent of parents) {
+    if (pathFlavour(parent) !== p) continue
+    const r = p.relative(parent, root)
+    if (!r || r === '..' || r.startsWith(`..${p.sep}`) || p.isAbsolute(r)) continue
+    return r.split(p.sep)[0]
+  }
+  if (/^[A-Za-z]:[\\/]/.test(root)) return root.slice(0, 2).toUpperCase()
+  const dir = p.dirname(p.resolve(root))
+  return p.basename(dir) || dir
+}
+
 const defaultDeps = (): MountCandidateDeps => ({
   platform: process.platform,
   user: defaultUser(),

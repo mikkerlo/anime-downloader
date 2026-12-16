@@ -273,9 +273,7 @@ describe('a v2 library (#713): foreign to every Shikimori-only PC', () => {
       'owner',
       'access',
       'lastSeenAt',
-      'lastSyncAt',
-      // #789's one optional field, which an older app ignores.
-      'newestReplica'
+      'lastSyncAt'
     ])
     const claimed = make()
     await attachAt(claimed, copyFixtureLibrary(), 'claim')
@@ -1221,7 +1219,8 @@ describe('an older copy of an attached library (#789)', () => {
     const older: SharedLibraryOlderReplica = {
       newestRoot: stick,
       newestVolume: stickVolume,
-      newestAvailable: false,
+      // The stick is the library's connected root.
+      newestAvailable: true,
       generation: 6,
       newestGeneration: 9,
       titleCount: 2,
@@ -1245,7 +1244,7 @@ describe('an older copy of an attached library (#789)', () => {
       titleCount: 2,
       newestAvailable: false
     })
-    // Carried over the rebuilt record, so the mark that flags the copy survives the open.
+    // Kept on the rebuilt record, so the mark that flags the copy survives the open.
     expect(recordOf(m).newestReplica).toEqual({
       root: stick,
       generation: 9,
@@ -1254,6 +1253,17 @@ describe('an older copy of an attached library (#789)', () => {
       at: 1_000
     })
     expect(m.svc.list()[0].olderCopy?.newestVolume).toBe(stickVolume)
+  })
+
+  it('with the stick unplugged the copy is older but its newest is not connected; Use <volume> instead on a connected one keeps the stick', async () => {
+    const { m, stick, copy } = await stickAndCopy()
+    // Connected: the dialog's "Use <volume> instead" is a Switch back that moves nothing.
+    const kept = await m.svc.switchToNewest(FIXTURE_LIBRARY_ID)
+    expect(kept.ok && kept.library.root).toBe(stick)
+
+    m.svc.markUnavailable(FIXTURE_LIBRARY_ID, stick)
+    const [c] = await m.svc.discover(copy)
+    expect(c.olderThan).toMatchObject({ newestRoot: stick, newestAvailable: false })
   })
 
   it('the stick itself and a newer copy are not older: no olderThan, no confirm, no badge', async () => {
@@ -1266,24 +1276,41 @@ describe('an older copy of an attached library (#789)', () => {
     expect(newer.olderThan).toBeUndefined()
     const res = await m.svc.attach(FIXTURE_LIBRARY_ID)
     expect(res.ok && res.library.olderCopy).toBeUndefined()
-    expect(recordOf(m).newestReplica).toMatchObject({ root: copy, generation: 10 })
+    expect(res.ok && res.library.root).toBe(copy)
+    // The newest is the root's own read: nothing stored.
+    expect(recordOf(m)).not.toHaveProperty('newestReplica')
   })
 
-  it('a record from before #789 is seeded from the startup read; a library never attached gets no olderThan', async () => {
-    const root = copyFixtureLibrary()
-    setManifestGeneration(root, 4)
-    const first = make({ shikimoriUser: OWNER })
-    await attachAt(first, root)
-    const recs = first.store.get<Record<string, AttachedLibraryRecord>>('attachedLibraries')!
-    delete recs[FIXTURE_LIBRARY_ID].newestReplica
-    const again = make({ shikimoriUser: OWNER, attachedLibraries: recs })
-    await again.svc.init()
-    expect(recordOf(again).newestReplica).toMatchObject({ root, generation: 4, titleCount: 2 })
+  it('nothing is stored while the root is the newest; a library never attached gets no olderThan', async () => {
+    const { m } = await stickAndCopy()
+    expect(recordOf(m)).not.toHaveProperty('newestReplica')
+    await m.svc.init()
+    expect(recordOf(m)).not.toHaveProperty('newestReplica')
 
     const fresh = make({ shikimoriUser: OWNER })
-    const [c] = await fresh.svc.discover(root)
-    expect(c.generation).toBe(4)
+    const [c] = await fresh.svc.discover(copyFixtureLibrary())
+    expect(c.generation).toBe(1)
     expect(c.olderThan).toBeUndefined()
+  })
+
+  it('after a restart with the stick unplugged, its snapshot cache still makes the copy older; the mark survives a restart on the copy', async () => {
+    const { m, cache, stick, copy } = await stickAndCopy()
+    fs.renameSync(stick, `${stick}-away`)
+    const recs = m.store.get<Record<string, AttachedLibraryRecord>>('attachedLibraries')!
+    const again = make({ shikimoriUser: OWNER, attachedLibraries: recs }, { snapshotCache: cache })
+    await again.svc.init()
+    expect(again.svc.get(FIXTURE_LIBRARY_ID)!.available).toBe(false)
+    const [c] = await again.svc.discover(copy)
+    expect(c.olderThan).toMatchObject({ newestRoot: stick, newestGeneration: 9 })
+    await again.svc.attach(FIXTURE_LIBRARY_ID, undefined, 'opened', { confirmOlder: true })
+
+    const third = make(
+      { shikimoriUser: OWNER, attachedLibraries: again.store.get('attachedLibraries') },
+      { snapshotCache: cache }
+    )
+    await third.svc.init()
+    expect(third.svc.get(FIXTURE_LIBRARY_ID)!.olderCopy).toMatchObject({ newestRoot: stick })
+    expect(recordOf(third).newestReplica).toMatchObject({ root: stick, generation: 9 })
   })
 
   it('a write that takes the copy to the newest generation clears the badge (the documented risk)', async () => {
@@ -1293,7 +1320,7 @@ describe('an older copy of an attached library (#789)', () => {
     setManifestGeneration(copy, 9)
     await m.svc.refresh(FIXTURE_LIBRARY_ID, copy)
     expect(m.svc.get(FIXTURE_LIBRARY_ID)!.olderCopy).toBeUndefined()
-    expect(recordOf(m).newestReplica).toMatchObject({ root: copy, generation: 9 })
+    expect(recordOf(m)).not.toHaveProperty('newestReplica')
   })
 
   it('markNewer only flags: onChanged when the flag or its root changes, a miss elsewhere keeps it, and never for a library that is not an older copy', async () => {

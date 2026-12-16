@@ -42,7 +42,8 @@ import {
   type WritableVerdict
 } from './writable'
 import { isUnder, spawnPathFor as spawnPathForRoots, type SpawnPathImpl } from './spawn-path'
-import type { KnownLibrary } from './poller'
+import { mountParents, sameRoot, volumeOf } from '../../lib/shared-library/mount-candidates'
+import type { KnownLibrary, NewerReplica } from './poller'
 import type { SnapshotCache } from './snapshot-cache'
 
 export { checkWritable } from './writable'
@@ -68,6 +69,8 @@ export interface AttachedLibraryServiceDeps {
   syncBases?: Pick<SyncBaseStore, 'read'>
   /** Fills `stat` for `classifyMissing`; injectable for a test. */
   stat?: (p: string) => Promise<unknown>
+  /** `mountParents()` with the poller's overrides, for `volumeOf` (#789). */
+  mountParents?: string[]
 }
 
 export { DISCONNECT_CODES } from './writable'
@@ -93,11 +96,15 @@ export interface AttachedLibraryService {
    */
   refresh(libraryId: string, root: string): Promise<void>
   discover(dir: string): Promise<SharedLibraryCandidate[]>
-  /** `from: 'found'` attaches the root the poller found, not the last hand-opened one. */
+  /**
+   * `from: 'found'` attaches the root the poller found, not the last hand-opened one.
+   * An older copy (#789) without `confirmOlder` returns `olderReplica` and changes nothing.
+   */
   attach(
     libraryId: string,
     choice?: SharedLibraryAttachChoice,
-    from?: SharedLibraryAttachSource
+    from?: SharedLibraryAttachSource,
+    opts?: SharedLibraryAttachOptions
   ): Promise<SharedLibraryAttachResult>
   list(): AttachedLibraryInfo[]
   get(libraryId: string): AttachedLibraryInfo | null
@@ -157,6 +164,21 @@ export interface AttachedLibraryService {
   ): Promise<SharedLibraryForgetResult>
   /** Accepts `dir` (or a folder one level below) only when it holds this `libraryId`. */
   relocate(libraryId: string, dir: string): Promise<SharedLibraryRelocateResult>
+
+  // --- The newest replica (#789): an older copy, and the newer one's return
+  /**
+   * Moves an older copy's library back to its newest replica: the root the
+   * poller last saw it at, else `newestReplica.root`, accepted only while it
+   * holds this `libraryId` at a `generation` at least the newest's. Not an
+   * older copy: `ok` with nothing moved.
+   */
+  switchToNewest(libraryId: string): Promise<SharedLibraryRelocateResult>
+  /** Each available older copy's newer replica, at the root to look for it. */
+  newerReplicas(): NewerReplica[]
+  /** The poller saw (or lost) the newer replica at `root`; `onChanged` only on a change. */
+  markNewer(libraryId: string, root: string, available: boolean): void
+  /** The newest replica's `generation` (`newestOf`: the record's, else the root's last read); null with neither. */
+  newestGeneration(libraryId: string): number | null
 
   // --- Lifecycle (#582)
   /**
@@ -299,6 +321,9 @@ export function createAttachedLibraryService(
   const disconnectLogged = new Set<string>()
   const stat = deps.stat ?? ((p: string) => fsp.stat(p))
   const cache = deps.snapshotCache
+  const parents = deps.mountParents ?? mountParents()
+  // Where the poller last saw each older copy's newer replica (#789); in memory only.
+  const newerAt = new Map<string, string>()
 
   const isAvailable = (libraryId: string): boolean =>
     !!opened.get(libraryId)?.manifest && !unavailable.has(libraryId)
@@ -311,6 +336,81 @@ export function createAttachedLibraryService(
   const save = (next: Record<string, AttachedLibraryRecord>): void =>
     deps.store.set(STORE_KEY, next)
   const accounts = (): ConnectedAccount[] => connectedAccounts(deps.store)
+
+  /**
+   * The newest replica this PC has read for the library (#789), by manifest
+   * `generation`, which rises on every write (a state write included, so a
+   * Videos only library too). While the root is the newest, it is the root's
+   * own last read (this run's, else the snapshot cache's) and nothing is
+   * stored; `newestReplica` is kept on the record only while the root is an
+   * older copy, so a record never opened on one keeps exactly its keys.
+   */
+  function newestOf(
+    libraryId: string,
+    rec: AttachedLibraryRecord
+  ): SharedLibraryNewestReplica | null {
+    if (rec.newestReplica) return rec.newestReplica
+    const m = view(libraryId)?.manifest
+    if (!m) return null
+    return {
+      root: rec.root,
+      generation: m.generation,
+      stateGeneration: m.stateGeneration,
+      titleCount: m.titles.length,
+      at: rec.lastSeenAt
+    }
+  }
+
+  /**
+   * A read of `root` becoming the record's: below `prev` (the newest before
+   * it) at another root, `prev` is kept on the record; otherwise this read is
+   * the newest, and the field goes.
+   */
+  function noteReplica(
+    rec: AttachedLibraryRecord,
+    root: string,
+    m: SharedLibraryManifest,
+    prev: SharedLibraryNewestReplica | null
+  ): void {
+    if (prev && !sameRoot(root, prev.root) && m.generation < prev.generation) {
+      rec.newestReplica = prev
+    } else {
+      delete rec.newestReplica
+    }
+  }
+
+  /** `root` read at `generation` as an older copy of the library, or null when it isn't one. */
+  function olderOf(
+    libraryId: string,
+    rec: AttachedLibraryRecord,
+    root: string,
+    m: Pick<SharedLibraryManifest, 'generation' | 'titles'>
+  ): SharedLibraryOlderReplica | null {
+    const n = newestOf(libraryId, rec)
+    if (!n || sameRoot(root, n.root) || m.generation >= n.generation) return null
+    const seen = newerAt.get(libraryId)
+    const newestRoot = seen ?? n.root
+    // Seen by the poller, or the library's own connected root (a copy opened beside it).
+    const connected = sameRoot(n.root, rec.root) && isAvailable(libraryId)
+    return {
+      newestRoot,
+      newestVolume: volumeOf(newestRoot, parents),
+      newestAvailable: seen !== undefined || connected,
+      generation: m.generation,
+      newestGeneration: n.generation,
+      titleCount: m.titles.length,
+      newestTitleCount: n.titleCount
+    }
+  }
+
+  /** The library's current root as an older copy, from what it renders. */
+  function olderCopyOf(
+    libraryId: string,
+    rec: AttachedLibraryRecord
+  ): SharedLibraryOlderReplica | null {
+    const m = view(libraryId)?.manifest
+    return m ? olderOf(libraryId, rec, rec.root, m) : null
+  }
 
   /**
    * A claim lasts while the PC has no tracker account. A login to any tracker
@@ -423,6 +523,7 @@ export function createAttachedLibraryService(
 
   function infoOf(libraryId: string, rec: AttachedLibraryRecord): AttachedLibraryInfo {
     const o = view(libraryId)
+    const older = olderCopyOf(libraryId, rec)
     return {
       libraryId,
       root: rec.root,
@@ -443,7 +544,18 @@ export function createAttachedLibraryService(
       lastSyncAt: rec.lastSyncAt ?? null,
       pathOverflow: o?.pathOverflow ?? 0,
       mkvCount: o?.manifest?.items.filter((i) => containerOf(i.path) === 'mkv').length ?? 0,
-      titles: o ? titlesOf(o) : []
+      titles: o ? titlesOf(o) : [],
+      ...(older
+        ? {
+            olderCopy: {
+              newestRoot: older.newestRoot,
+              newestVolume: older.newestVolume,
+              newestTitleCount: older.newestTitleCount,
+              titleCount: older.titleCount,
+              newestAvailable: older.newestAvailable
+            }
+          }
+        : {})
     }
   }
 
@@ -498,12 +610,14 @@ export function createAttachedLibraryService(
    * Makes `r` the library's read. On an availability transition the access
    * check's result stands; otherwise a `write-failed` demotion is kept, since
    * only a transition re-checks it. Returns the transition to emit once the
-   * record is saved, or null.
+   * record is saved, or null. `prev` is the newest replica before this read
+   * (#789), taken while `rec.root` was still the old root.
    */
   function commit(
     libraryId: string,
     rec: AttachedLibraryRecord,
-    r: Reopened
+    r: Reopened,
+    prev: SharedLibraryNewestReplica | null = newestOf(libraryId, rec)
   ): AttachedLibraryTransition | null {
     const transition = !isAvailable(libraryId)
     const wasReadOnly = rec.access === 'read-only'
@@ -514,6 +628,7 @@ export function createAttachedLibraryService(
     }
     opened.set(libraryId, r.o)
     cached.delete(libraryId)
+    if (r.o.manifest) noteReplica(rec, r.o.root, r.o.manifest, prev)
     rec.access = access
     if (accessReason) rec.accessReason = accessReason
     else delete rec.accessReason
@@ -673,6 +788,8 @@ export function createAttachedLibraryService(
     const readOnly =
       read.status === 'read-only' ? { reason: read.reason, message: read.message } : undefined
     if (manifest) into.set(manifest.libraryId, root)
+    const rec = manifest ? records()[manifest.libraryId] : undefined
+    const olderThan = manifest && rec ? olderOf(manifest.libraryId, rec, root, manifest) : null
     return {
       root,
       libraryId: manifest?.libraryId ?? null,
@@ -682,7 +799,9 @@ export function createAttachedLibraryService(
       mode: manifest?.mode ?? null,
       titleCount: manifest?.titles.length ?? 0,
       identity: manifest ? identityOf(manifest, accounts()) : 'videos',
-      ...(readOnly ? { readOnly } : {})
+      ...(readOnly ? { readOnly } : {}),
+      generation: manifest?.generation ?? null,
+      ...(olderThan ? { olderThan } : {})
     }
   }
 
@@ -703,7 +822,8 @@ export function createAttachedLibraryService(
   async function attach(
     libraryId: string,
     choice?: SharedLibraryAttachChoice,
-    from: SharedLibraryAttachSource = 'opened'
+    from: SharedLibraryAttachSource = 'opened',
+    opts: SharedLibraryAttachOptions = {}
   ): Promise<SharedLibraryAttachResult> {
     const root = (from === 'found' ? found : discovered).get(libraryId)
     if (!root) return { ok: false, error: 'Open the folder again: this library was not found.' }
@@ -711,6 +831,16 @@ export function createAttachedLibraryService(
     const manifest = o.manifest
     if (!manifest || manifest.libraryId !== libraryId) {
       return { ok: false, error: 'This library changed on disk. Open the folder again.' }
+    }
+    // An older copy (#789) is opened only after the confirm; until then nothing changes.
+    const was = records()[libraryId]
+    const older = was ? olderOf(libraryId, was, root, manifest) : null
+    if (older && opts.confirmOlder !== true) {
+      return {
+        ok: false,
+        error: `This copy of ${was!.name} is older than the one you last used.`,
+        olderReplica: older
+      }
     }
     logRead(root, read)
     // A v1 owner's claim is `claim: { ownerId, at }`, a v2 owner's is
@@ -741,6 +871,10 @@ export function createAttachedLibraryService(
       lastSeenAt: now(),
       lastSyncAt: records()[libraryId]?.lastSyncAt ?? null
     }
+    // Taken before this read replaces the old root's, so opening an older copy
+    // keeps the newest one on the record, the mark that flags the copy (#789).
+    const current = records()[libraryId]
+    noteReplica(rec, root, manifest, current ? newestOf(libraryId, current) : null)
     const recs = records()
     const wasAvailable = isAvailable(libraryId)
     recs[libraryId] = rec
@@ -1014,8 +1148,9 @@ export function createAttachedLibraryService(
     if (!current || current.root !== rec.root || attaches.get(libraryId) !== before) {
       return isAvailable(libraryId) && current?.root === root
     }
+    const prev = newestOf(libraryId, current)
     current.root = root
-    const t = commit(libraryId, current, r)
+    const t = commit(libraryId, current, r, prev)
     save(recs)
     deps.onChanged?.()
     emitTransition(t)
@@ -1142,6 +1277,7 @@ export function createAttachedLibraryService(
     unavailable.delete(libraryId)
     seenAt.delete(libraryId)
     disconnectLogged.delete(libraryId)
+    newerAt.delete(libraryId)
     deps.onChanged?.()
     // 5. Every hook's own per-library data; one that rejects doesn't stop the rest.
     const results = await Promise.allSettled(hooks.map(async (hook) => hook.onForgotten(libraryId)))
@@ -1176,6 +1312,66 @@ export function createAttachedLibraryService(
         ? `This folder holds a different Shared Library, not ${rec.name}.`
         : 'This folder has no Shared Library, and neither do the folders directly inside it.'
     }
+  }
+
+  async function switchToNewest(libraryId: string): Promise<SharedLibraryRelocateResult> {
+    const rec = records()[libraryId]
+    if (!rec) return { ok: false, error: 'This library is no longer open on this PC.' }
+    const older = olderCopyOf(libraryId, rec)
+    if (!older) {
+      const library = get(libraryId)
+      return library ? { ok: true, library } : { ok: false, error: 'This library is not open.' }
+    }
+    const target = older.newestRoot
+    let manifest: SharedLibraryManifest | null = null
+    try {
+      const read = await readLibrary(target)
+      manifest = read.status === 'none' ? null : read.manifest
+    } catch (err) {
+      log.warn(`[shared-library] could not read ${target}`, err)
+      return { ok: false, error: "the library there couldn't be read." }
+    }
+    if (!manifest || manifest.libraryId !== libraryId) {
+      return { ok: false, error: `it no longer holds ${rec.name}.` }
+    }
+    if (manifest.generation < older.newestGeneration) {
+      return { ok: false, error: 'the copy there is no longer the newest one.' }
+    }
+    if (!(await reopenAt(libraryId, target))) {
+      return { ok: false, error: "the library there couldn't be read." }
+    }
+    newerAt.delete(libraryId)
+    const library = get(libraryId)
+    return library ? { ok: true, library } : { ok: false, error: 'This library is not open.' }
+  }
+
+  function newerReplicas(): NewerReplica[] {
+    const out: NewerReplica[] = []
+    for (const [libraryId, rec] of Object.entries(records())) {
+      if (!isAvailable(libraryId)) continue
+      const older = olderCopyOf(libraryId, rec)
+      if (older) out.push({ libraryId, root: older.newestRoot, available: older.newestAvailable })
+    }
+    return out
+  }
+
+  function markNewer(libraryId: string, root: string, available: boolean): void {
+    const prev = newerAt.get(libraryId)
+    if (available) {
+      const rec = records()[libraryId]
+      if (prev === root || !rec || !olderCopyOf(libraryId, rec)) return
+      newerAt.set(libraryId, root)
+    } else {
+      // A miss elsewhere never clears the root it was last seen at.
+      if (prev !== root) return
+      newerAt.delete(libraryId)
+    }
+    deps.onChanged?.()
+  }
+
+  function newestGeneration(libraryId: string): number | null {
+    const rec = records()[libraryId]
+    return rec ? (newestOf(libraryId, rec)?.generation ?? null) : null
   }
 
   function reportWriteFailure(libraryId: string, err: unknown): boolean {
@@ -1295,6 +1491,10 @@ export function createAttachedLibraryService(
     registerForgetHook,
     forget,
     relocate,
+    switchToNewest,
+    newerReplicas,
+    markNewer,
+    newestGeneration,
     reportWriteFailure,
     onAvailabilityChanged: (listener) => transitions.add(listener),
     classifyMissing,

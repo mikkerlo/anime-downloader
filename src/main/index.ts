@@ -197,20 +197,22 @@ const playerPresenceService = createPlayerPresenceService()
 // The merge runner (#584), created once the Shikimori sync service exists;
 // Forget waits for its run on the library through `syncIdle`.
 let syncRunner: SyncRunner | null = null
+// Drive detection (#581). `ANIME_DL_MOUNT_PARENTS` (unpackaged runs only, as
+// the API base overrides) points the candidates at test folders; the service
+// names an older copy's newest volume from the same parents (#789).
+const mountParentsEnv = !app.isPackaged
+  ? process.env.ANIME_DL_MOUNT_PARENTS?.split(path.delimiter).filter(Boolean)
+  : undefined
+const mountOverrides = mountParentsEnv?.length ? { parents: mountParentsEnv } : {}
 const attachedLibraryService = createAttachedLibraryService({
   store,
   checkFfmpeg: () => checkFfmpeg(),
   onChanged: () => broadcastToAll(EVENT_CHANNELS.SHARED_LIBRARIES_CHANGED),
   syncIdle: (libraryId) => syncRunner?.idle(libraryId) ?? Promise.resolve(),
   snapshotCache: createSnapshotCache({ dir: path.join(app.getPath('userData'), SNAPSHOT_DIR) }),
-  syncBases: createSyncBaseStore(path.join(app.getPath('userData'), 'sync-bases'), fs.promises)
+  syncBases: createSyncBaseStore(path.join(app.getPath('userData'), 'sync-bases'), fs.promises),
+  mountParents: mountParents(mountOverrides)
 })
-// Drive detection (#581). `ANIME_DL_MOUNT_PARENTS` (unpackaged runs only, as
-// the API base overrides) points the candidates at test folders.
-const mountParentsEnv = !app.isPackaged
-  ? process.env.ANIME_DL_MOUNT_PARENTS?.split(path.delimiter).filter(Boolean)
-  : undefined
-const mountOverrides = mountParentsEnv?.length ? { parents: mountParentsEnv } : {}
 const availabilityPoller = createAvailabilityPoller({
   target: attachedLibraryService,
   candidates: createMountCandidates(mountOverrides),

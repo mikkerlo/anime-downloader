@@ -1117,6 +1117,16 @@ describe('an older copy and the newer one (#789), with the real service', () => 
     expect(info(svc).root).toBe(copy)
   })
 
+  it('while the newer copy is unseen, a mount already offered is scanned again, so it is found there later', async () => {
+    const { svc, p, mounts, away } = await onTheCopy()
+    fs.mkdirSync(path.join(mounts, 'KINGSTON'))
+    await p.tick()
+    // Moved onto the mount offered a tick ago, one folder deep.
+    fs.renameSync(path.join(away, 'anime', 'Lib'), path.join(mounts, 'KINGSTON', 'Lib'))
+    await p.tick()
+    expect(info(svc).olderCopy).toMatchObject({ newestAvailable: true, newestVolume: 'KINGSTON' })
+  })
+
   it('a copy older than the newest one is not flagged as newer', async () => {
     const { svc, p, mounts, away } = await onTheCopy()
     setManifestGeneration(path.join(away, 'anime', 'Lib'), 7)

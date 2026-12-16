@@ -497,6 +497,10 @@ describe('an older copy (#789)', () => {
       false
     ])
     expect(rows[0].find('[data-testid="candidate-older-copy"]').text()).toBe('Older copy')
+    // The store's tooltip, as the tab and the Settings row show it.
+    expect(rows[0].find('[data-testid="candidate-older-copy"]').attributes('title')).toBe(
+      'Older than the copy on SANDISK USB'
+    )
   })
 
   it('the badge and note render from olderCopy, in the section and the Settings row; no Switch back until the newer one is seen', async () => {

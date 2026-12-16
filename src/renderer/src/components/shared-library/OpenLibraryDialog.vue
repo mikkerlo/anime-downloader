@@ -4,6 +4,7 @@ import IdentityWarning from './IdentityWarning.vue';
 import FfmpegMissingBanner from './FfmpegMissingBanner.vue';
 import {
   OLDER_COPY_BADGE,
+  olderCopyTitle,
   olderReplicaText,
   pathOverflowText,
   switchErrorText,
@@ -164,7 +165,7 @@ async function attach(choice?: SharedLibraryAttachChoice): Promise<void> {
               v-if="c.olderThan"
               class="sl-badge"
               data-testid="candidate-older-copy"
-              :title="`Older than the copy on ${c.olderThan.newestVolume}`"
+              :title="olderCopyTitle(c.olderThan)"
               >{{ OLDER_COPY_BADGE }}</span
             ></span
           >

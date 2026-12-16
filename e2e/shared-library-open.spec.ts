@@ -621,3 +621,73 @@ test('a drive disconnected mid-episode: the overlay, then Retry once it is back'
     }
   }
 })
+
+/**
+ * Player mode System with no app for the type (#788), on Linux: a stub
+ * `xdg-mime` first on `PATH` prints no default, so Play shows the notice and
+ * `xdg-open` (a stub that writes a marker) never runs. "Play in built-in
+ * player" plays the episode in the built-in player once. The `.mp4` title, so
+ * nothing depends on ffmpeg.
+ */
+test('System mode with no app for .mp4: the notice, then Play in built-in player', async () => {
+  test.skip(process.platform !== 'linux', 'the xdg-mime pre-check is Linux-only')
+  const profile = makeProfile({
+    prefix: 'anime-dl-shared-system-',
+    config: { playerMode: 'system', workOffline: true }
+  })
+  const drive = path.join(profile.root, 'drive', 'Fixture library')
+  fs.cpSync(FIXTURE, drive, { recursive: true })
+  const bin = path.join(profile.root, 'bin')
+  const marker = path.join(profile.root, 'xdg-open-ran')
+  fs.mkdirSync(bin)
+  fs.writeFileSync(path.join(bin, 'xdg-mime'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'xdg-open'), `#!/bin/sh\necho "$@" >> '${marker}'\n`, {
+    mode: 0o755
+  })
+
+  let launched: LaunchedApp | undefined
+  try {
+    launched = await launchApp(profile, {
+      env: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` }
+    })
+    const { app } = launched
+    await assertUserData(app, profile)
+    await app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [dir] })) as never
+    }, path.dirname(drive))
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+
+    await page.locator('.sidebar').getByRole('button', { name: 'Library', exact: true }).click()
+    await page.locator('.library-view').getByTestId('open-shared-library').click()
+    await page.getByTestId('use-videos').click()
+    await page.getByTestId('show-library').click()
+    const cards = page.getByTestId('drive-title')
+    await cards.filter({ hasText: 'Frieren' }).getByTestId('play-from-drive').click()
+
+    const notice = page.getByTestId('system-open-failed')
+    await expect(notice).toContainText(
+      'No app on this PC opens .mp4 files; switch to the built-in player in Settings → Player'
+    )
+    await expect(notice.getByTestId('system-open-settings')).toBeVisible()
+    await expect(page.locator('video')).toHaveCount(0)
+
+    await notice.getByTestId('system-open-play-builtin').click()
+    const video = page.locator('video').first()
+    await expect
+      .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState), { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(2)
+    expect(fs.existsSync(marker)).toBe(false)
+    // The one-off left the setting alone.
+    const config = JSON.parse(fs.readFileSync(path.join(profile.userData, 'config.json'), 'utf-8'))
+    expect(config.playerMode).toBe('system')
+    await page.locator('.close-btn').first().click()
+  } finally {
+    try {
+      if (launched) assertNoDownloads(launched)
+    } finally {
+      await launched?.app.close()
+      profile.cleanup()
+    }
+  }
+})

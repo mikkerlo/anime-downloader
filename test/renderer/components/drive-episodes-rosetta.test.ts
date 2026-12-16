@@ -91,7 +91,7 @@ describe('a drive .mkv with an ffmpeg that needs Rosetta 2 (#652)', () => {
     const { play } = usePlayFromDrive()
     await expect(
       play('lib-1', 202, { episodeInt: '1', translationId: 9101 }, detail)
-    ).resolves.toBe(FFMPEG_NEEDS_ROSETTA_REASON)
+    ).resolves.toEqual({ message: FFMPEG_NEEDS_ROSETTA_REASON })
     expect(playerFindLocalFile).not.toHaveBeenCalled()
   })
 
@@ -100,6 +100,6 @@ describe('a drive .mkv with an ffmpeg that needs Rosetta 2 (#652)', () => {
     const { play } = usePlayFromDrive()
     await expect(
       play('lib-1', 202, { episodeInt: '1', translationId: 9101 }, detail)
-    ).resolves.toBe(FFMPEG_MISSING_REASON)
+    ).resolves.toEqual({ message: FFMPEG_MISSING_REASON })
   })
 })

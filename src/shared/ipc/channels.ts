@@ -95,6 +95,7 @@ export const CHANNELS = {
   FILE_CHECK_EPISODES: 'file:check-episodes',
   FILE_DELETE_EPISODE: 'file:delete-episode',
   FILE_OPEN: 'file:open',
+  FILE_OPEN_IN_SYSTEM_PLAYER: 'file:open-in-system-player',
   FILE_SHOW_IN_FOLDER: 'file:show-in-folder',
 
   // Home
@@ -115,6 +116,7 @@ export const CHANNELS = {
   PREPARE_OFFLINE_START: 'prepare-offline:start',
 
   // Player
+  PLAYER_CHECK_FILE: 'player:check-file',
   PLAYER_CLEANUP_REMUX: 'player:cleanup-remux',
   PLAYER_CLOSE_STREAM_SESSION: 'player:close-stream-session',
   PLAYER_CLOSED: 'player:closed',

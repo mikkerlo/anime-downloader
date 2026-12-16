@@ -49,7 +49,7 @@ export function useDriveDisconnect(deps: {
   retryEnabled: ComputedRef<boolean>
   onMseDisconnected: () => void
   /** A `<video>` `error` or stall (`waiting`) on a file from an attached drive. */
-  onVideoError: () => Promise<'overlay' | 'generic' | 'ignored'>
+  onVideoError: (isStale?: () => boolean) => Promise<'overlay' | 'generic' | 'ignored'>
   retry: () => Promise<void>
 } {
   const disconnected = ref(false)
@@ -76,23 +76,43 @@ export function useDriveDisconnect(deps: {
     show(deps.getLibraryId())
   }
 
-  // One check at a time: a stall followed by its `error` is one disconnect.
-  let checking: Promise<'overlay' | 'generic' | 'ignored'> | null = null
+  // One check per library at a time: a stall followed by its `error` is one
+  // disconnect. Every caller is kept with its staleness test (#788); a caller
+  // that passed none, such as a stall, is fresh for good.
+  let checking: {
+    libraryId: string
+    run: Promise<'overlay' | 'generic' | 'ignored'>
+    callers: ((() => boolean) | null)[]
+  } | null = null
 
-  function onVideoError(): Promise<'overlay' | 'generic' | 'ignored'> {
+  /**
+   * `isStale` is asked after the wait. Only when every caller's source has
+   * changed meanwhile is nothing saved or shown, so a successor's error that
+   * joins a predecessor's wait still gets its overlay; each caller re-checks
+   * its own source before acting on the result. An overlay main raised during
+   * the wait (`onMseDisconnected`, which already saved before its reset) also
+   * means no second save (#788).
+   */
+  function onVideoError(isStale?: () => boolean): Promise<'overlay' | 'generic' | 'ignored'> {
     const id = deps.getLibraryId()
     if (!id || disconnected.value) return Promise.resolve('ignored')
-    if (checking) return checking
-    const run = (async (): Promise<'overlay' | 'generic'> => {
+    if (checking && checking.libraryId === id) {
+      checking.callers.push(isStale ?? null)
+      return checking.run
+    }
+    const callers: ((() => boolean) | null)[] = [isStale ?? null]
+    const run = (async (): Promise<'overlay' | 'generic' | 'ignored'> => {
       if (!(await deps.waitForUnavailable(id, deps.waitMs ?? DISCONNECT_WAIT_MS))) return 'generic'
+      if (disconnected.value || callers.every((s) => s !== null && s())) return 'ignored'
       // The source has errored or stalled but still holds its clock.
       deps.savePosition()
       show(id)
       return 'overlay'
     })()
-    checking = run
+    const entry = { libraryId: id, run, callers }
+    checking = entry
     void run.finally(() => {
-      if (checking === run) checking = null
+      if (checking === entry) checking = null
     })
     return run
   }

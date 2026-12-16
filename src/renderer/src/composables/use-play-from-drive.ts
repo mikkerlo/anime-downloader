@@ -21,31 +21,44 @@ function translationsOf(ep: AttachedTitleEpisode): {
   }))
 }
 
+/**
+ * Why Play couldn't open the episode. `systemOpenFailed` is set when the system
+ * player didn't take the file (#788), so the page offers the built-in player.
+ */
+export type PlayFromDriveFailure = { message: string; systemOpenFailed?: true }
+
 export function usePlayFromDrive(): {
   play: (
     libraryId: string,
     animeId: number,
     target: { episodeInt: string; translationId: number },
-    detail?: AttachedTitleDetail | null
-  ) => Promise<string | null>
+    detail?: AttachedTitleDetail | null,
+    opts?: { builtin?: boolean }
+  ) => Promise<PlayFromDriveFailure | null>
 } {
   const playerStore = usePlayerStore()
   const shared = useSharedLibrariesStore()
 
-  /** Opens the player; returns why it couldn't, or null. */
+  /**
+   * Opens the player; returns why it couldn't, or null. `builtin` plays in the
+   * built-in player this once, whatever `playerMode` says.
+   */
   async function play(
     libraryId: string,
     animeId: number,
     target: { episodeInt: string; translationId: number },
-    detail?: AttachedTitleDetail | null
-  ): Promise<string | null> {
+    detail?: AttachedTitleDetail | null,
+    opts: { builtin?: boolean } = {}
+  ): Promise<PlayFromDriveFailure | null> {
     const title = detail ?? (await window.api.sharedLibraryGetTitle(libraryId, animeId))
-    if (!title) return 'This title is no longer on the drive.'
+    if (!title) return { message: 'This title is no longer on the drive.' }
     const index = title.episodes.findIndex((e) => e.episodeInt === target.episodeInt)
     const ep = title.episodes[index]
     const item = ep?.items.find((i) => i.translationId === target.translationId)
-    if (!ep || !item) return 'This episode is no longer on the drive.'
-    if (item.container === 'mkv' && !(await shared.checkFfmpeg())) return shared.ffmpegMissingReason
+    if (!ep || !item) return { message: 'This episode is no longer on the drive.' }
+    if (item.container === 'mkv' && !(await shared.checkFfmpeg())) {
+      return { message: shared.ffmpegMissingReason }
+    }
     const animeName = title.anime.title
     const found = await window.api.playerFindLocalFile(
       animeName,
@@ -54,11 +67,16 @@ export function usePlayFromDrive(): {
       ep.episodeFull,
       animeId
     )
-    if (!found) return "This episode's file can't be opened from the drive."
-    const playerMode = (await window.api.getSetting('playerMode')) as string
+    if (!found) return { message: "This episode's file can't be opened from the drive." }
+    const playerMode = opts.builtin
+      ? 'builtin'
+      : ((await window.api.getSetting('playerMode')) as string)
     if (playerMode !== 'builtin') {
-      const err = await window.api.fileOpen(found.filePath)
-      return err || null
+      const result = await window.api.fileOpenInSystemPlayer(found.filePath)
+      if (result.ok) return null
+      return result.kind === 'not-found'
+        ? { message: result.message }
+        : { message: result.message, systemOpenFailed: true }
     }
     playerStore.openPlayer({
       filePath: found.filePath,

@@ -2,6 +2,7 @@ import { ipcMain, shell } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import { CHANNELS } from '@shared/ipc/channels'
+import { defaultSystemOpenDeps, openInSystemApp } from '../lib/system-open'
 import type { AppDeps } from './index'
 
 export function register({
@@ -23,6 +24,16 @@ export function register({
       return 'File not found'
     }
     return shell.openPath(filePath)
+  })
+
+  // Play in the system player (#788): the OS's answer mapped to a message the
+  // renderer can show with a way forward.
+  ipcMain.handle(CHANNELS.FILE_OPEN_IN_SYSTEM_PLAYER, async (_event, filePath: string) => {
+    const result = await openInSystemApp(filePath, defaultSystemOpenDeps())
+    if (!result.ok && result.kind === 'not-found') {
+      invalidateFileCacheByDirName(path.basename(path.dirname(filePath)))
+    }
+    return result
   })
 
   ipcMain.handle(CHANNELS.FILE_SHOW_IN_FOLDER, (_event, filePath: string) => {

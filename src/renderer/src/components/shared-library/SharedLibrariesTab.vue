@@ -23,7 +23,8 @@ import {
   syncStatusText,
   useSharedLibrariesStore
 } from '../../stores/shared-libraries';
-import { usePlayFromDrive } from '../../composables/use-play-from-drive';
+import { usePlayFromDrive, type PlayFromDriveFailure } from '../../composables/use-play-from-drive';
+import SystemOpenFailedNotice from '../shared/SystemOpenFailedNotice.vue';
 import { useSyncStore } from '../../stores/sync';
 import { formatAgo } from '../../utils';
 
@@ -52,7 +53,9 @@ const {
 const sync = useSyncStore();
 const { conflictCount } = storeToRefs(sync);
 const { play } = usePlayFromDrive();
-const error = ref('');
+const failure = ref<PlayFromDriveFailure | null>(null);
+// The title the notice is about, for its "Play in built-in player" (#788).
+let lastPlay: { libraryId: string; animeId: number; target: AttachedPlayTarget } | null = null;
 // The import dialog: one title (Copy to this PC) or every title (Import all).
 const copying = ref<{ libraryId: string; animeIds: number[] | null } | null>(null);
 
@@ -64,7 +67,16 @@ const ROLE_NOTE: Partial<Record<AttachedLibraryRole, string>> = {
 async function playTitle(lib: AttachedLibraryInfo, title: AttachedLibraryTitle): Promise<void> {
   const target = shared.playTarget(title);
   if (!target || !lib.available) return;
-  error.value = (await play(lib.libraryId, title.animeId, target)) ?? '';
+  lastPlay = { libraryId: lib.libraryId, animeId: title.animeId, target };
+  failure.value = null;
+  failure.value = await play(lib.libraryId, title.animeId, target);
+}
+
+async function playBuiltin(): Promise<void> {
+  const last = lastPlay;
+  if (!last) return;
+  failure.value = null;
+  failure.value = await play(last.libraryId, last.animeId, last.target, null, { builtin: true });
 }
 
 /** Why Play is off, or undefined when it plays (#582: an unplugged drive first). */
@@ -102,7 +114,13 @@ function playBlockedTitle(
         Sync history
       </button>
     </header>
-    <p v-if="error" class="sl-error">{{ error }}</p>
+    <SystemOpenFailedNotice
+      v-if="failure?.systemOpenFailed"
+      class="sl-error"
+      :message="failure.message"
+      @play-builtin="playBuiltin"
+    />
+    <p v-else-if="failure" class="sl-error">{{ failure.message }}</p>
     <section
       v-for="lib in libraries"
       :key="lib.libraryId"
@@ -166,7 +184,7 @@ function playBlockedTitle(
         >
           Import all
         </button>
-        <LibraryActionsMenu :library="lib" @error="error = $event" />
+        <LibraryActionsMenu :library="lib" @error="failure = $event ? { message: $event } : null" />
       </header>
       <p v-if="ROLE_NOTE[lib.role]" class="sl-muted">{{ ROLE_NOTE[lib.role] }}</p>
       <div v-if="lib.olderCopy" class="sl-warn older-note" data-testid="older-copy-note">

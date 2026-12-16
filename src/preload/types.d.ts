@@ -162,6 +162,8 @@ interface Api {
     episodeInts: string[]
   ) => Promise<Record<string, EpisodeFileEntry[]>>
   fileOpen: (filePath: string) => Promise<string>
+  /** Play in the system's default app, with a mapped message when it can't (#788). */
+  fileOpenInSystemPlayer: (filePath: string) => Promise<SystemOpenResult>
   fileShowInFolder: (filePath: string) => Promise<void>
   fileDeleteEpisode: (
     animeName: string,
@@ -219,7 +221,9 @@ interface Api {
   onChapterInjectProgress: (callback: (data: ChapterInjectProgress) => void) => Unsubscribe
 
   shellOpenExternal: (url: string) => Promise<boolean>
-  shellOpenExternalFile: (filePath: string) => Promise<{ ok: boolean; error?: string }>
+  shellOpenExternalFile: (
+    filePath: string
+  ) => Promise<{ ok: boolean; error?: string; kind?: SystemOpenFailureKind }>
 
   // Player
   playerGetStreamUrl: (
@@ -239,6 +243,8 @@ interface Api {
     episodeLabel: string,
     animeId?: number
   ) => Promise<PlayerLocalFileResult | null>
+  /** After a `<video>` error: is the playing file still there (#788)? */
+  playerCheckFile: (filePath: string) => Promise<PlayerFileCheck>
   /** Report a local file opened/closed in the built-in player — gates deferred .part finalize (#63). */
   playerOpened: (filePath: string) => Promise<void>
   playerClosed: (filePath: string) => Promise<void>

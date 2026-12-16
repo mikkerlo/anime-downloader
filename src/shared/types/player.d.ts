@@ -27,6 +27,18 @@ interface PlayerLocalFileResult {
 // under an attached Shared Library root that can no longer be read.
 type PlayerFailureReason = 'drive-disconnected'
 
+// `player:check-file` (#788): whether the playing file is still there after a
+// `<video>` error. `reason` is set when it's on an attached drive that went away.
+interface PlayerFileCheck {
+  exists: boolean
+  reason?: PlayerFailureReason
+}
+
+// Opening a file in the system's default app (#788): `no-app` when the OS says
+// no app takes the type, `not-found` for a missing file, `failed` otherwise.
+type SystemOpenFailureKind = 'no-app' | 'not-found' | 'failed'
+type SystemOpenResult = { ok: true } | { ok: false; kind: SystemOpenFailureKind; message: string }
+
 // An open's or the legacy remux's failure reply.
 interface PlayerOpenError {
   error: string

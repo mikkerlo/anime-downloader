@@ -6,7 +6,8 @@ import {
   notConnectedTitle,
   useSharedLibrariesStore
 } from '../../stores/shared-libraries';
-import { usePlayFromDrive } from '../../composables/use-play-from-drive';
+import { usePlayFromDrive, type PlayFromDriveFailure } from '../../composables/use-play-from-drive';
+import SystemOpenFailedNotice from '../shared/SystemOpenFailedNotice.vue';
 import ImportDialog from './ImportDialog.vue';
 
 // One attached library's episodes of a title (#578), with Play from drive and,
@@ -18,7 +19,9 @@ const props = defineProps<{ title: AttachedTitleDetail; exclude?: ReadonlySet<st
 const shared = useSharedLibrariesStore();
 const { ffmpegAvailable, ffmpegMissingReason } = storeToRefs(shared);
 const { play } = usePlayFromDrive();
-const error = ref('');
+const failure = ref<PlayFromDriveFailure | null>(null);
+// The episode the notice is about, for its "Play in built-in player" (#788).
+let lastTarget: { episodeInt: string; translationId: number } | null = null;
 const copying = ref(false);
 
 const episodes = computed(() =>
@@ -33,15 +36,24 @@ function blockedTitle(item: AttachedTitleItem): string | undefined {
   return item.container === 'mkv' && !ffmpegAvailable.value ? ffmpegMissingReason.value : undefined;
 }
 
-async function playItem(ep: AttachedTitleEpisode, item: AttachedTitleItem): Promise<void> {
+async function playTarget(
+  target: { episodeInt: string; translationId: number },
+  builtin: boolean
+): Promise<void> {
   if (unplugged.value) return;
-  error.value =
-    (await play(
-      props.title.libraryId,
-      props.title.animeId,
-      { episodeInt: ep.episodeInt, translationId: item.translationId },
-      props.title
-    )) ?? '';
+  lastTarget = target;
+  failure.value = null;
+  failure.value = await play(props.title.libraryId, props.title.animeId, target, props.title, {
+    builtin
+  });
+}
+
+function playItem(ep: AttachedTitleEpisode, item: AttachedTitleItem): Promise<void> {
+  return playTarget({ episodeInt: ep.episodeInt, translationId: item.translationId }, false);
+}
+
+function playBuiltin(): void {
+  if (lastTarget) void playTarget(lastTarget, true);
 }
 </script>
 
@@ -63,7 +75,13 @@ async function playItem(ep: AttachedTitleEpisode, item: AttachedTitleItem): Prom
         Copy to this PC
       </button>
     </div>
-    <p v-if="error" class="sl-error">{{ error }}</p>
+    <SystemOpenFailedNotice
+      v-if="failure?.systemOpenFailed"
+      class="sl-error"
+      :message="failure.message"
+      @play-builtin="playBuiltin"
+    />
+    <p v-else-if="failure" class="sl-error">{{ failure.message }}</p>
     <div v-for="ep in episodes" :key="ep.episodeInt" class="drive-row">
       <span class="ep-label">{{ ep.episodeFull }}</span>
       <div class="ep-items">

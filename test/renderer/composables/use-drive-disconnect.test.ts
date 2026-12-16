@@ -143,6 +143,107 @@ describe('a <video> error on an attached title (anime-video://)', () => {
     expect(pause).toHaveBeenCalledTimes(1)
   })
 
+  it("main's overlay raised during the wait: the wait saves nothing and shows nothing more (#788)", async () => {
+    const { d, savePosition, pause } = await rig()
+    vi.useFakeTimers()
+    const outcome = d.onVideoError()
+    await vi.advanceTimersByTimeAsync(3_000)
+    // `use-mse-player` saved before its reset, then raised the overlay.
+    d.onMseDisconnected()
+    await poll(false)
+    expect(await outcome).toBe('ignored')
+    expect(savePosition).not.toHaveBeenCalled()
+    expect(pause).toHaveBeenCalledTimes(1)
+  })
+
+  it('a staleness test that holds after the wait: no save, no overlay (#788)', async () => {
+    const { d, savePosition, pause } = await rig()
+    vi.useFakeTimers()
+    let stale = false
+    const outcome = d.onVideoError(() => stale)
+    await vi.advanceTimersByTimeAsync(3_000)
+    stale = true
+    await poll(false)
+    expect(await outcome).toBe('ignored')
+    expect(d.disconnected.value).toBe(false)
+    expect(savePosition).not.toHaveBeenCalled()
+    expect(pause).not.toHaveBeenCalled()
+  })
+
+  it('a joiner shares the running check, and when every caller is stale nothing is saved', async () => {
+    const { d, savePosition } = await rig()
+    vi.useFakeTimers()
+    let stale1 = false
+    let stale2 = false
+    const first = d.onVideoError(() => stale1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    const second = d.onVideoError(() => stale2)
+    expect(second).toBe(first)
+    stale1 = true
+    stale2 = true
+    await poll(false)
+    expect(await first).toBe('ignored')
+    expect(savePosition).not.toHaveBeenCalled()
+  })
+
+  it('a stale original followed by a fresh joiner: the overlay, for the joiner (#788 review)', async () => {
+    const { d, savePosition, pause } = await rig()
+    vi.useFakeTimers()
+    let ep1Stale = false
+    const ep1 = d.onVideoError(() => ep1Stale)
+    await vi.advanceTimersByTimeAsync(3_000)
+    // The user moved on to ep2, whose source errors in turn.
+    ep1Stale = true
+    const ep2 = d.onVideoError(() => false)
+    await poll(false)
+    expect(await ep2).toBe('overlay')
+    expect(await ep1).toBe('overlay')
+    expect(d.disconnected.value).toBe(true)
+    expect(savePosition).toHaveBeenCalledTimes(1)
+    expect(pause).toHaveBeenCalledTimes(1)
+  })
+
+  it('a caller with no staleness test (a stall) counts as fresh', async () => {
+    const { d, savePosition } = await rig()
+    vi.useFakeTimers()
+    let stale = false
+    const error = d.onVideoError(() => stale)
+    await vi.advanceTimersByTimeAsync(1_000)
+    const stall = d.onVideoError()
+    expect(stall).toBe(error)
+    stale = true
+    await poll(false)
+    expect(await stall).toBe('overlay')
+    expect(savePosition).toHaveBeenCalledTimes(1)
+  })
+
+  it("a caller on another library doesn't join: it starts its own check", async () => {
+    const waits: { id: string; resolve: (v: boolean) => void }[] = []
+    let libraryId = 'lib-a'
+    const savePosition = vi.fn()
+    const d = useDriveDisconnect({
+      getLibraryId: () => libraryId,
+      isAvailable: () => true,
+      waitForUnavailable: (id) => new Promise<boolean>((resolve) => waits.push({ id, resolve })),
+      savePosition,
+      pause: vi.fn(),
+      reopen: vi.fn(async () => true)
+    })
+    let aStale = false
+    const a = d.onVideoError(() => aStale)
+    aStale = true
+    libraryId = 'lib-b'
+    const b = d.onVideoError(() => false)
+    expect(b).not.toBe(a)
+    expect(waits.map((w) => w.id)).toEqual(['lib-a', 'lib-b'])
+    waits[0].resolve(true)
+    expect(await a).toBe('ignored')
+    waits[1].resolve(true)
+    expect(await b).toBe('overlay')
+    expect(d.libraryId.value).toBe('lib-b')
+    expect(savePosition).toHaveBeenCalledTimes(1)
+  })
+
   it('the wait covers a whole poll interval and the tick after it', () => {
     expect(DISCONNECT_WAIT_MS).toBeGreaterThan(10_000)
   })

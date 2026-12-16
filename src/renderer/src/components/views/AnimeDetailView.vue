@@ -5,6 +5,7 @@ import { storeToRefs } from 'pinia';
 import CleanupModal from '../shared/CleanupModal.vue';
 import ExportDialog from '../shared-library/ExportDialog.vue';
 import OfflineNotice from '../shared/OfflineNotice.vue';
+import SystemOpenFailedNotice from '../shared/SystemOpenFailedNotice.vue';
 import { anyConnectedSource } from '../shared/view-sources';
 import { useLibraryStore } from '../../stores/library';
 import { useOfflineStore } from '../../stores/offline';
@@ -248,6 +249,8 @@ provide(EpisodeDownloadsKey, downloads);
 const {
   downloading,
   errorMessage,
+  systemOpenFailed,
+  openFailedInBuiltin,
   downloadBlockedReason,
   continueReady,
   continueLabel,
@@ -1018,7 +1021,13 @@ const ratings = computed(() =>
             </button>
           </div>
 
-          <div v-if="errorMessage" class="error-banner">{{ errorMessage }}</div>
+          <SystemOpenFailedNotice
+            v-if="systemOpenFailed"
+            class="error-banner"
+            :message="errorMessage"
+            @play-builtin="openFailedInBuiltin"
+          />
+          <div v-else-if="errorMessage" class="error-banner">{{ errorMessage }}</div>
 
           <div class="section-head">
             <h3>Episodes</h3>

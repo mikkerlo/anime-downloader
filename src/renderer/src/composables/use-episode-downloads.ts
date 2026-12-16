@@ -73,6 +73,7 @@ export function useEpisodeDownloads(deps: {
 }): {
   downloading: Ref<boolean>
   errorMessage: Ref<string>
+  systemOpenFailed: ComputedRef<boolean>
   downloadBlockedReason: ComputedRef<string | null>
   continueTarget: ComputedRef<EpisodeSummary | null>
   continueReady: ComputedRef<boolean>
@@ -100,7 +101,8 @@ export function useEpisodeDownloads(deps: {
   downloadEpisode: (row: EpisodeRow) => Promise<void>
   cancelEpisodeDownload: (episodeLabel: string) => Promise<void>
   cancelAllDownloads: () => Promise<void>
-  openFile: (row: EpisodeRow) => Promise<void>
+  openFile: (row: EpisodeRow, opts?: { builtin?: boolean }) => Promise<void>
+  openFailedInBuiltin: () => Promise<void>
   playStream: (row: EpisodeRow) => Promise<void>
   canPlayPartial: (row: EpisodeRow) => boolean
   playPartial: (row: EpisodeRow) => Promise<void>
@@ -111,6 +113,13 @@ export function useEpisodeDownloads(deps: {
 } {
   const downloading = ref(false)
   const errorMessage = ref('')
+  // The system player didn't take the file (#788): `errorMessage` is its mapped
+  // text while this matches, so another message replacing it drops the notice.
+  const systemOpenFailedText = ref('')
+  let systemOpenFailedRow: EpisodeRow | null = null
+  const systemOpenFailed = computed(
+    () => !!errorMessage.value && errorMessage.value === systemOpenFailedText.value
+  )
   // Offline nothing new is enqueued; pause, cancel and merge stay available.
   const downloadBlockedReason = computed(() =>
     deps.isOffline?.value ? 'Downloads need an internet connection' : null
@@ -427,12 +436,17 @@ export function useEpisodeDownloads(deps: {
     await window.api.downloadCancelByEpisode(deps.getAnimeName())
   }
 
-  async function openFile(row: EpisodeRow): Promise<void> {
+  /** `builtin` plays in the built-in player this once, whatever `playerMode` says (#788). */
+  async function openFile(row: EpisodeRow, opts: { builtin?: boolean } = {}): Promise<void> {
     if (!row.selectedTr) return
     const info = getFileForTranslation(row.episode.episodeInt, row.selectedTr.id)
     if (!info) return
+    // The notice stays until the next Play.
+    if (systemOpenFailed.value) errorMessage.value = ''
+    systemOpenFailedText.value = ''
+    systemOpenFailedRow = null
 
-    if (deps.playerMode.value === 'builtin') {
+    if (opts.builtin || deps.playerMode.value === 'builtin') {
       const name = deps.anime.value ? deps.getAnimeName() : ''
       const localSubs = await window.api.playerGetLocalSubtitles(info.filePath)
       const allEps = buildAllEpisodes()
@@ -453,12 +467,22 @@ export function useEpisodeDownloads(deps: {
         malId: deps.anime.value?.myAnimeListId ?? 0
       })
     } else {
-      const result = await window.api.fileOpen(info.filePath)
-      if (result) {
-        errorMessage.value = result
+      const result = await window.api.fileOpenInSystemPlayer(info.filePath)
+      if (result.ok) return
+      errorMessage.value = result.message
+      if (result.kind === 'not-found') {
         await checkFileStatus()
+      } else {
+        systemOpenFailedText.value = result.message
+        systemOpenFailedRow = row
       }
     }
+  }
+
+  /** The notice's "Play in built-in player": the episode it is about. */
+  async function openFailedInBuiltin(): Promise<void> {
+    const row = systemOpenFailedRow
+    if (row) await openFile(row, { builtin: true })
   }
 
   async function playStream(row: EpisodeRow): Promise<void> {
@@ -609,6 +633,7 @@ export function useEpisodeDownloads(deps: {
   return {
     downloading,
     errorMessage,
+    systemOpenFailed,
     downloadBlockedReason,
     continueTarget,
     continueReady,
@@ -634,6 +659,7 @@ export function useEpisodeDownloads(deps: {
     cancelEpisodeDownload,
     cancelAllDownloads,
     openFile,
+    openFailedInBuiltin,
     playStream,
     canPlayPartial,
     playPartial,

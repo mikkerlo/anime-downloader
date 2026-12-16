@@ -5,6 +5,11 @@ import {
   useDriveDisconnect,
   DRIVE_DISCONNECTED_TEXT
 } from '../../composables/use-drive-disconnect';
+import {
+  usePlaybackError,
+  PLAYBACK_DECODE_TEXT,
+  PLAYBACK_GONE_TEXT
+} from '../../composables/use-playback-error';
 import { useSharedLibrariesStore } from '../../stores/shared-libraries';
 import { useAnime4K } from '../../composables/use-anime4k';
 import { usePlayerKeyboard, type PlayerAction } from '../../composables/use-player-keyboard';
@@ -153,6 +158,45 @@ const {
   retrying: driveRetrying,
   retryError: driveRetryError
 } = driveDisconnect;
+
+// Any other `<video>` error on a local file (#788): the file gone, or one that
+// can't be read or decoded. The #582 check runs first; the guards are read
+// again after each of its awaits, so a swap meanwhile leaves the successor alone.
+const playbackError = usePlaybackError({
+  getFilePath: () => activeFilePath.value,
+  isPartial: () => isPartial.value,
+  isSourceSwapInFlight: () =>
+    navigating.value || switchingTranslation.value || mkvPreparesInFlight > 0 || remuxing.value,
+  isOverlayUp: () => !!remuxError.value || hevcPromptOpen.value,
+  isUnmounted: () => unmounted,
+  getSourceToken: () =>
+    [
+      activeFilePath.value,
+      prepareEpoch,
+      translationEpoch,
+      navigationEpoch,
+      streamSessionId.value
+    ].join('\n'),
+  driveDisconnect,
+  checkFile: (filePath) => window.api.playerCheckFile(filePath),
+  savePosition: () => void saveProgress(true),
+  pause: () => videoRef.value?.pause(),
+  // The translation switch's three steps. The kill is sent before the two
+  // resets, all in one tick, so no successor's session can start in between.
+  teardownMse: () => {
+    if (unmounted) return;
+    if (!remuxedPath.value && !streamSessionId.value) return;
+    void window.api.playerCleanupRemux().catch(() => {});
+    clearRemux();
+    msePlayer.resetMseState();
+  },
+  reopen: () => reopenAfterDisconnect()
+});
+const {
+  kind: playbackErrorKind,
+  retrying: playbackRetrying,
+  retryError: playbackRetryError
+} = playbackError;
 const {
   mseSrcUrl,
   mkvBuffering,
@@ -1481,7 +1525,9 @@ async function prepareMkvForPlayback(filePath: string): Promise<{ ok: true } | P
             return { ok: true };
           }
           // Keep the player open so the error can surface in remuxError UI.
-          return { ok: false, error: res.error || 'Failed to open externally' };
+          // Not main's message: that one says to switch to the built-in
+          // player, which is where the user already is (#788).
+          return { ok: false, error: hevcExternalFailedText(res.kind) };
         }
         if (choice === 'cancel') {
           emit('close');
@@ -1534,6 +1580,15 @@ function askHevcChoice(): Promise<HevcPromptChoice> {
     hevcPromptResolver = resolve;
     hevcPromptOpen.value = true;
   });
+}
+
+// The HEVC prompt's "Open in external player" didn't open the file (#788).
+function hevcExternalFailedText(kind: SystemOpenFailureKind | undefined): string {
+  const lead =
+    kind === 'no-app'
+      ? 'No app on this computer opens this file.'
+      : "The external player didn't open this file.";
+  return `${lead} Play the episode again and choose "Transcode this file", or set HEVC transcoding on play to Always in Settings → Player.`;
 }
 
 function resolveHevcPrompt(choice: HevcPromptChoice): void {
@@ -1678,11 +1733,13 @@ async function reopenAfterDisconnect(): Promise<boolean> {
   return true;
 }
 
-// A `<video>` error on a file from an attached drive (`anime-video://`): the
-// overlay only once the store reports the library unavailable (#582).
+// A `<video>` error on a local file, MSE (`.mkv`) and `anime-video://` alike:
+// the #582 overlay once the store reports an attached library unavailable, and
+// otherwise the playback-error overlay (#788). On MSE the element stops
+// acking, so main's stream error never arrives and this is the only signal.
 function onVideoElementError(): void {
   syncplay.endEpisodeSwitchHold();
-  if (activeFilePath.value && !isMkv.value) void driveDisconnect.onVideoError();
+  if (activeFilePath.value) void playbackError.onElementError(videoRef.value?.error ?? null);
 }
 
 function togglePlay(): void {
@@ -3376,6 +3433,29 @@ const bufferedProgress = computed(() => {
             {{ driveRetrying ? 'Retrying…' : 'Retry' }}
           </button>
           <button class="remux-close-btn" data-testid="drive-close" @click="emit('close')">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Any other playback error on a local file (#788). Never retries by itself. -->
+    <div v-if="playbackErrorKind" class="remux-overlay" data-testid="playback-error">
+      <div class="remux-modal">
+        <p class="remux-title remux-error-title">
+          {{ playbackErrorKind === 'gone' ? PLAYBACK_GONE_TEXT : PLAYBACK_DECODE_TEXT }}
+        </p>
+        <p v-if="playbackRetryError" class="remux-hint">{{ playbackRetryError }}</p>
+        <div class="hevc-prompt-buttons">
+          <button
+            class="remux-close-btn"
+            data-testid="playback-retry"
+            :disabled="playbackRetrying"
+            @click="playbackError.retry()"
+          >
+            {{ playbackRetrying ? 'Retrying…' : 'Retry' }}
+          </button>
+          <button class="remux-close-btn" data-testid="playback-close" @click="emit('close')">
             Close
           </button>
         </div>

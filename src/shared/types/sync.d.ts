@@ -175,6 +175,12 @@ interface SyncLibraryResult {
   // Path F entries written in this run.
   rewatchesSuperseded: number
   /**
+   * Set whenever the library leg's rollback check ran (#789): `behind` is the
+   * in-scope fields whose drive value was older than this PC's base, and
+   * `written` whether this run's drive write landed (it heals them).
+   */
+  olderReplica?: { behind: number; written: boolean }
+  /**
    * The derived leg the renderer reads (#715): from `shikimori*` on a Shikimori
    * leg, from `tracker` otherwise. The runner adds it to what it hands out
    * (the run-finished broadcast, a run's result, `status`); never logged.

@@ -19,7 +19,8 @@ import { cleanup, tempRoot } from '../helpers/shared-library'
 import {
   FIXTURE_LIBRARY,
   FIXTURE_LIBRARY_ID,
-  copyFixtureLibrary
+  copyFixtureLibrary,
+  setManifestGeneration
 } from '../helpers/attached-library'
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown
@@ -35,6 +36,8 @@ let getMergeStatus: ReturnType<typeof vi.fn>
 let getPartialVideoPath: ReturnType<typeof vi.fn>
 let harness: ReturnType<typeof makeHarness>
 let deps: AppDeps
+// The merge runner's one entry these flows kick (#584, #789).
+let runLibrary: ReturnType<typeof vi.fn>
 
 function call<T>(channel: string, ...args: unknown[]): Promise<T> {
   return Promise.resolve(handlers.get(channel)!({ sender: { id: 1 } }, ...args) as T)
@@ -72,6 +75,7 @@ beforeEach(() => {
   drive = copyFixtureLibrary()
   getMergeStatus = vi.fn().mockReturnValue(null)
   getPartialVideoPath = vi.fn().mockReturnValue(null)
+  runLibrary = vi.fn(async () => ({ libraries: [] }))
   harness = makeHarness({
     shikimoriUser: OWNER,
     downloadDir,
@@ -113,7 +117,8 @@ beforeEach(() => {
     playerPresenceService: { open: vi.fn(), close: vi.fn() },
     getFfmpegPath: () => '',
     getFfprobePath: () => '',
-    attachedLibraryService
+    attachedLibraryService,
+    syncRunner: { runLibrary }
   } as unknown as AppDeps
   ;(BrowserWindow as unknown as { fromWebContents: () => null }).fromWebContents = () => null
   ;(ipcMain.handle as unknown as ReturnType<typeof vi.fn>).mockClear()
@@ -152,6 +157,96 @@ describe('the open flow over IPC', () => {
       dir: null,
       candidates: []
     })
+  })
+})
+
+describe('an older copy over IPC (#789)', () => {
+  async function discoverAt(dir: string): Promise<SharedLibraryCandidate[]> {
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [dir] })
+    return (await call<SharedLibraryDiscovery>(CHANNELS.SHARED_LIBRARY_PICK_AND_DISCOVER))
+      .candidates
+  }
+  const listed = async (): Promise<AttachedLibraryInfo> =>
+    (await call<AttachedLibraryInfo[]>(CHANNELS.SHARED_LIBRARY_LIST))[0]
+
+  it('T12: attach of an older copy returns olderReplica and leaves the root; confirmOlder moves it; list shows olderCopy; switch-to-newest moves it back and kicks one run', async () => {
+    const copy = path.join(tempRoot(), 'copy', 'Fixture library')
+    fs.cpSync(drive, copy, { recursive: true })
+    setManifestGeneration(drive, 9)
+    setManifestGeneration(copy, 6)
+    expect((await open()).ok).toBe(true)
+    runLibrary.mockClear()
+
+    const [c] = await discoverAt(copy)
+    expect(c.olderThan).toMatchObject({ newestRoot: drive, generation: 6, newestGeneration: 9 })
+    const refused = await call<SharedLibraryAttachResult>(
+      CHANNELS.SHARED_LIBRARY_ATTACH,
+      FIXTURE_LIBRARY_ID
+    )
+    expect(refused.ok).toBe(false)
+    expect('olderReplica' in refused && refused.olderReplica.newestRoot).toBe(drive)
+    expect((await listed()).root).toBe(drive)
+    expect(runLibrary).not.toHaveBeenCalled()
+
+    const opened = await call<SharedLibraryAttachResult>(
+      CHANNELS.SHARED_LIBRARY_ATTACH,
+      FIXTURE_LIBRARY_ID,
+      undefined,
+      undefined,
+      { confirmOlder: true }
+    )
+    expect(opened.ok && opened.library.root).toBe(copy)
+    expect((await listed()).olderCopy).toMatchObject({ newestRoot: drive, titleCount: 2 })
+    runLibrary.mockClear()
+
+    const back = await call<SharedLibraryRelocateResult>(
+      CHANNELS.SHARED_LIBRARY_SWITCH_TO_NEWEST,
+      FIXTURE_LIBRARY_ID
+    )
+    expect(back.ok && back.library.root).toBe(drive)
+    expect((await listed()).olderCopy).toBeUndefined()
+    expect(runLibrary.mock.calls).toEqual([[FIXTURE_LIBRARY_ID, 'attach']])
+
+    // Already the newest: nothing moves, so no run.
+    runLibrary.mockClear()
+    const again = await call<SharedLibraryRelocateResult>(
+      CHANNELS.SHARED_LIBRARY_SWITCH_TO_NEWEST,
+      FIXTURE_LIBRARY_ID
+    )
+    expect(again.ok).toBe(true)
+    expect(runLibrary).not.toHaveBeenCalled()
+    // A failed switch: no run either.
+    expect(await call(CHANNELS.SHARED_LIBRARY_SWITCH_TO_NEWEST, 'not-attached')).toMatchObject({
+      ok: false
+    })
+    expect(runLibrary).not.toHaveBeenCalled()
+  })
+
+  it('C5: Re-locate kicks one run when the root changed, and none when it did not', async () => {
+    expect((await open()).ok).toBe(true)
+    ;(BrowserWindow as unknown as { fromWebContents: () => object }).fromWebContents = () => ({})
+    const elsewhere = path.join(tempRoot(), 'moved')
+    fs.cpSync(drive, path.join(elsewhere, 'Fixture library'), { recursive: true })
+
+    runLibrary.mockClear()
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [drive] })
+    const same = await call<SharedLibraryRelocateResult>(
+      CHANNELS.SHARED_LIBRARY_RELOCATE,
+      FIXTURE_LIBRARY_ID
+    )
+    expect(same.ok && same.library.root).toBe(drive)
+    expect(runLibrary).not.toHaveBeenCalled()
+
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({
+      canceled: false,
+      filePaths: [elsewhere]
+    })
+    const moved = await call<SharedLibraryRelocateResult>(
+      CHANNELS.SHARED_LIBRARY_RELOCATE,
+      FIXTURE_LIBRARY_ID
+    )
+    expect(moved.ok && moved.library.root).toBe(path.join(elsewhere, 'Fixture library'))
+    expect(runLibrary.mock.calls).toEqual([[FIXTURE_LIBRARY_ID, 'attach']])
   })
 })
 

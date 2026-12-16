@@ -6,6 +6,8 @@ import {
   createMountCandidates,
   mountParents,
   relativeToOldMount,
+  sameRoot,
+  volumeOf,
   withBudget
 } from '../../../src/main/lib/shared-library/mount-candidates'
 
@@ -183,5 +185,30 @@ describe('relativeToOldMount (#620): a root below its old mount', () => {
     ['a Windows root against posix parents', 'D:\\Anime\\Lib', LINUX, null]
   ] as const)('%s', (_, root, parents, rel) => {
     expect(relativeToOldMount(root, [...parents])).toEqual(rel === null ? null : { rel })
+  })
+})
+
+describe('volumeOf (#789): the volume an older-copy text names', () => {
+  const LINUX = ['/media/u', '/run/media/u', '/mnt']
+  it.each([
+    ['macOS, two folders deep', '/Volumes/SANDISK USB/anime/Lib', ['/Volumes'], 'SANDISK USB'],
+    ['Linux, at the mount', '/media/u/STICK', LINUX, 'STICK'],
+    ['Linux, under /mnt', '/mnt/usb/Anime/Lib/', LINUX, 'usb'],
+    ['Windows, a letter', 'e:\\Anime\\Lib', [], 'E:'],
+    ['Windows, the drive root', 'F:\\', [], 'F:'],
+    ['Windows with the override', 'C:\\tmp\\m\\STICK\\Anime\\Lib', ['C:\\tmp\\m'], 'STICK'],
+    ['under no parent: the parent folder', '/home/u/backup/Lib', LINUX, 'backup'],
+    ['UNC: the parent folder', '\\\\server\\share\\Lib', [], 'share']
+  ] as const)('%s', (_, root, parents, volume) => {
+    expect(volumeOf(root, [...parents])).toBe(volume)
+  })
+})
+
+describe('sameRoot (#789): one folder, however it is spelled', () => {
+  it('resolved, and case-insensitive on Windows only', () => {
+    expect(sameRoot('/media/u/STICK/Lib/', '/media/u/STICK/Lib', 'linux')).toBe(true)
+    expect(sameRoot('/media/u/stick/Lib', '/media/u/STICK/Lib', 'linux')).toBe(false)
+    expect(sameRoot('E:\\Anime\\Lib\\', 'e:\\anime\\lib', 'win32')).toBe(true)
+    expect(sameRoot('E:\\Anime\\Lib', 'F:\\Anime\\Lib', 'win32')).toBe(false)
   })
 })

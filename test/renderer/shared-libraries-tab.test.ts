@@ -270,7 +270,8 @@ describe('OpenLibraryDialog', () => {
       ownerProvider: identity === 'videos' ? null : 'shikimori',
       mode: identity === 'videos' ? 'videos' : 'metadata',
       titleCount: 2,
-      identity
+      identity,
+      generation: 1
     }
   }
 

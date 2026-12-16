@@ -20,6 +20,14 @@
 //    (cached by signature), and `reopenAt` only when it holds that
 //    `libraryId`. This re-finds a library exported into a subfolder after a
 //    drive-letter or mount-name change (#620).
+// 4. the newer replica of each available library whose root is an older copy
+//    (#789): one `stat` of its last path, at any depth, plus step 3's probe and
+//    step 2's finds for it. A find holding that `libraryId` at a `generation`
+//    at least the newest's is flagged (`markNewer`); the root never moves.
+//
+// Steps 2 and 3 never move a library onto a find whose `generation` is below
+// the newest one this PC has read (#789): the user opens an older copy through
+// Open, after its confirm.
 //
 // The cost guard is async. Every filesystem call is `fs.promises`; each check
 // races a 1 s budget, so a sleeping disk or a hung mount never blocks the main
@@ -54,6 +62,15 @@ export interface KnownLibrary {
   available: boolean
 }
 
+/** An available library whose root is an older copy (#789), and where to look for the newer one. */
+export interface NewerReplica {
+  libraryId: string
+  // Where the newer copy was last seen, else `newestReplica.root`.
+  root: string
+  // Seen there on the last check.
+  available: boolean
+}
+
 /** What the poller needs from `AttachedLibraryService`. */
 export interface PollerTarget {
   known(): KnownLibrary[]
@@ -65,6 +82,12 @@ export interface PollerTarget {
   /** The library at `root`, as the open flow lists it; null when there is none. */
   identify(root: string): Promise<SharedLibraryCandidate | null>
   isDismissed(libraryId: string): boolean
+  /** Every available library whose root is an older copy (#789). */
+  newerReplicas(): NewerReplica[]
+  /** The newer replica is (or is no longer) at `root`; it only flags, never moves the root. */
+  markNewer(libraryId: string, root: string, available: boolean): void
+  /** The highest manifest `generation` this PC has read for the library; null without one. */
+  newestGeneration(libraryId: string): number | null
 }
 
 export interface AvailabilityPollerDeps {
@@ -221,6 +244,34 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
     return identifyBySig(root, (await statManifest(root)) ?? '')
   }
 
+  /** A find below the newest copy this PC has read (#789): never moved onto on its own. */
+  function isOlder(c: SharedLibraryCandidate): boolean {
+    const newest = c.libraryId ? target.newestGeneration(c.libraryId) : null
+    return newest !== null && c.generation !== null && c.generation < newest
+  }
+
+  /** `c` holds `libraryId` at a `generation` at least the newest one's. */
+  const isNewer = (c: SharedLibraryCandidate | null, libraryId: string): boolean =>
+    !!c && c.libraryId === libraryId && c.generation !== null && !isOlder(c)
+
+  /** The newer replica's last path (#789): one `stat`, at any depth. Only flags. */
+  function newerJob(n: NewerReplica): Job {
+    return {
+      key: n.root,
+      run: async (late) => {
+        const sig = await statManifest(n.root)
+        if (late()) return
+        if (sig === null) {
+          target.markNewer(n.libraryId, n.root, false)
+          return
+        }
+        const c = await identifyBySig(n.root, sig)
+        if (late()) return
+        target.markNewer(n.libraryId, n.root, isNewer(c, n.libraryId))
+      }
+    }
+  }
+
   async function rootsOn(dir: string): Promise<string[]> {
     if (!offered.has(dir) && !deepRoots.has(dir) && deps.candidates.kindOf?.(dir) === 'local') {
       const token = {}
@@ -250,29 +301,48 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
         }
         if (late()) return
         const known = new Map(target.known().map((k) => [k.libraryId, k]))
+        // Older copies whose newer replica hasn't been seen (#789).
+        const newer = new Map(
+          target
+            .newerReplicas()
+            .filter((n) => !n.available)
+            .map((n) => [n.libraryId, n])
+        )
         const unknown: SharedLibraryCandidate[] = []
         for (const c of found) {
           const k = known.get(c.libraryId!)
           if (!k) {
             if (!target.isDismissed(c.libraryId!)) unknown.push(c)
           } else if (!k.available && k.root !== c.root) {
+            // Never onto an older copy (#789): Open, with its confirm, picks one.
+            if (isOlder(c)) continue
             await target.reopenAt(c.libraryId!, c.root)
+          } else if (k.root !== c.root && newer.has(k.libraryId) && isNewer(c, k.libraryId)) {
+            target.markNewer(k.libraryId, c.root, true)
           }
         }
-        // The relative-path probe: an unavailable library's path below its old mount, here.
+        // The relative-path probe: an unavailable library's path below its old
+        // mount, here, and an older copy's newer replica's (#789).
         for (const k of target.known()) {
           if (late()) return
-          if (k.available) continue
-          const below = relativeToOldMount(k.root, parents)
+          const n = k.available ? newer.get(k.libraryId) : undefined
+          if (k.available && !n) continue
+          const from = n ? n.root : k.root
+          const below = relativeToOldMount(from, parents)
           if (!below) continue
-          const probe = pathFlavour(k.root).join(dir, below.rel)
-          if (probe === k.root) continue
+          const probe = pathFlavour(from).join(dir, below.rel)
+          if (probe === from || probe === k.root) continue
           const sig = await statManifest(probe)
           if (late()) return
           if (sig === null) continue
           const c = await identifyBySig(probe, sig)
           if (late()) return
           if (c?.libraryId !== k.libraryId) continue
+          if (n) {
+            if (isNewer(c, k.libraryId)) target.markNewer(k.libraryId, probe, true)
+            continue
+          }
+          if (isOlder(c)) continue
           const now = target.known().find((x) => x.libraryId === k.libraryId)
           if (!now || now.available) continue
           await target.reopenAt(k.libraryId, probe)
@@ -292,6 +362,8 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
     const ids = new Set(known.map((k) => k.libraryId))
     for (const map of [seen, refused]) for (const id of map.keys()) if (!ids.has(id)) map.delete(id)
     await runPool(known.map(knownJob))
+    const newer = target.newerReplicas()
+    await runPool(newer.map(newerJob))
 
     let mounts: string[] = []
     try {
@@ -305,10 +377,13 @@ export function createAvailabilityPoller(deps: AvailabilityPollerDeps): Availabi
     for (const dir of scanning.keys()) if (!present.has(dir)) scanning.delete(dir)
     const under = (root: string, dir: string): boolean =>
       root === dir || root.startsWith(/[\\/]$/.test(dir) ? dir : dir + path.sep)
+    // A newer replica's root is kept wherever it is, so its manifest is identified once.
+    const watched = new Set(newer.map((n) => n.root))
     for (const root of identified.keys()) {
-      if (!mounts.some((d) => under(root, d))) identified.delete(root)
+      if (!watched.has(root) && !mounts.some((d) => under(root, d))) identified.delete(root)
     }
-    const searching = target.known().some((k) => !k.available)
+    const searching =
+      target.known().some((k) => !k.available) || target.newerReplicas().some((n) => !n.available)
     await runPool(mounts.filter((d) => searching || !offered.has(d)).map(candidateJob))
   }
 

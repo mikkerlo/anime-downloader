@@ -9,13 +9,17 @@ import LibraryActionsMenu from './LibraryActionsMenu.vue';
 import { useLibraryStore } from '../../stores/library';
 import {
   DRIVE_NOT_CONNECTED,
+  OLDER_COPY_BADGE,
   READ_ONLY_BADGE,
   ROLE_BADGE,
   lastSyncWhen,
   notConnectedTitle,
+  olderCopyText,
+  olderCopyTitle,
   pathOverflowText,
   rateText,
   readOnlyTitle,
+  switchErrorText,
   syncStatusText,
   useSharedLibrariesStore
 } from '../../stores/shared-libraries';
@@ -37,7 +41,15 @@ const emit = defineEmits<{ toggleStar: [anime: AnimeSearchResult] }>();
 
 const libraryStore = useLibraryStore();
 const shared = useSharedLibrariesStore();
-const { libraries, ffmpegAvailable, ffmpegNeedsRosetta, syncStatus, syncing } = storeToRefs(shared);
+const {
+  libraries,
+  ffmpegAvailable,
+  ffmpegNeedsRosetta,
+  syncStatus,
+  syncing,
+  switching,
+  switchErrors
+} = storeToRefs(shared);
 const sync = useSyncStore();
 const { conflictCount } = storeToRefs(sync);
 const { play } = usePlayFromDrive();
@@ -134,6 +146,13 @@ function playBlockedTitle(
           :title="readOnlyTitle(lib)"
           >{{ READ_ONLY_BADGE }}</span
         >
+        <span
+          v-if="lib.olderCopy"
+          class="sl-badge"
+          data-testid="older-copy-badge"
+          :title="olderCopyTitle(lib.olderCopy)"
+          >{{ OLDER_COPY_BADGE }}</span
+        >
         <span v-if="!lib.available" class="sl-muted" data-testid="last-seen"
           >Last seen {{ formatAgo(lib.lastSeenAt) }}</span
         >
@@ -168,6 +187,33 @@ function playBlockedTitle(
         <LibraryActionsMenu :library="lib" @error="failure = $event ? { message: $event } : null" />
       </header>
       <p v-if="ROLE_NOTE[lib.role]" class="sl-muted">{{ ROLE_NOTE[lib.role] }}</p>
+      <div v-if="lib.olderCopy" class="sl-warn older-note" data-testid="older-copy-note">
+        <span>{{ olderCopyText(lib.name, lib.olderCopy) }}</span>
+        <button
+          v-if="lib.olderCopy.newestAvailable"
+          class="sl-btn"
+          data-testid="switch-back"
+          :disabled="switching.includes(lib.libraryId)"
+          @click="shared.switchToNewest(lib.libraryId)"
+        >
+          Switch back to {{ lib.olderCopy.newestVolume }}
+        </button>
+      </div>
+      <p
+        v-if="lib.olderCopy && switchErrors[lib.libraryId]"
+        class="sl-error older-note"
+        data-testid="switch-back-error"
+      >
+        <span>{{ switchErrorText(lib.olderCopy.newestVolume, switchErrors[lib.libraryId]) }}</span>
+        <button
+          class="sl-btn"
+          data-testid="switch-back-retry"
+          :disabled="switching.includes(lib.libraryId)"
+          @click="shared.switchToNewest(lib.libraryId)"
+        >
+          Retry
+        </button>
+      </p>
       <p v-if="lib.message" class="sl-warn" data-testid="read-only-message">{{ lib.message }}</p>
       <p v-if="lib.pathOverflow > 0" class="sl-warn" data-testid="path-overflow">
         {{ pathOverflowText(lib.pathOverflow) }}
@@ -298,6 +344,13 @@ function playBlockedTitle(
 
 .grow {
   flex: 1;
+}
+
+.older-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .card-wrap {

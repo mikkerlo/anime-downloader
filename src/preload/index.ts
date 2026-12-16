@@ -680,13 +680,15 @@ const api = {
   sharedLibraryAttach: (
     libraryId: string,
     choice?: SharedLibraryAttachChoice,
-    from?: SharedLibraryAttachSource
+    from?: SharedLibraryAttachSource,
+    opts?: SharedLibraryAttachOptions
   ) =>
     ipcRenderer.invoke(
       CHANNELS.SHARED_LIBRARY_ATTACH,
       libraryId,
       choice,
-      from
+      from,
+      opts
     ) as Promise<SharedLibraryAttachResult>,
   sharedLibraryList: () =>
     ipcRenderer.invoke(CHANNELS.SHARED_LIBRARY_LIST) as Promise<AttachedLibraryInfo[]>,
@@ -707,6 +709,12 @@ const api = {
   sharedLibraryRelocate: (libraryId: string) =>
     ipcRenderer.invoke(
       CHANNELS.SHARED_LIBRARY_RELOCATE,
+      libraryId
+    ) as Promise<SharedLibraryRelocateResult>,
+  // The newest copy's return (#789)
+  sharedLibrarySwitchToNewest: (libraryId: string) =>
+    ipcRenderer.invoke(
+      CHANNELS.SHARED_LIBRARY_SWITCH_TO_NEWEST,
       libraryId
     ) as Promise<SharedLibraryRelocateResult>,
   sharedLibraryDismissPrompt: (libraryIds: string[]) =>

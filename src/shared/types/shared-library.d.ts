@@ -239,6 +239,35 @@ interface AttachedLibraryRecord {
   trackerClaim?: { provider: string; userId: string; at: number }
   lastSeenAt: number
   lastSyncAt: number | null
+  // The manifest with the highest `generation` this PC has read for this
+  // `libraryId`, at another root (#789). Set only while `root` is an older copy;
+  // otherwise the newest is the root's own last read, and nothing is stored.
+  newestReplica?: SharedLibraryNewestReplica
+}
+
+/** `AttachedLibraryRecord.newestReplica` (#789): the newest copy this PC has read. */
+interface SharedLibraryNewestReplica {
+  root: string
+  generation: number
+  stateGeneration: number | null
+  titleCount: number
+  at: number
+}
+
+/**
+ * A root that is an older copy of an attached library (#789): its manifest
+ * `generation` is below the newest one this PC has read, at another root.
+ * `newestAvailable` is true once the poller has seen that newer copy again.
+ */
+interface SharedLibraryOlderReplica {
+  newestRoot: string
+  // A drive letter, the mount folder below a mount parent, else the root's parent folder.
+  newestVolume: string
+  newestAvailable: boolean
+  generation: number
+  newestGeneration: number
+  titleCount: number
+  newestTitleCount: number
 }
 
 /** What the open flow found in one library root, before attaching it. */
@@ -256,6 +285,10 @@ interface SharedLibraryCandidate {
   // `choose`: a With-metadata library on a PC with no tracker account (#714).
   identity: 'videos' | 'owner' | 'foreign' | 'choose'
   readOnly?: { reason: SharedLibraryReadOnlyReason; message: string }
+  // The manifest's `generation` (#789); null with no manifest to attach.
+  generation: number | null
+  // Set when this `libraryId` is attached and this root is an older copy of it (#789).
+  olderThan?: SharedLibraryOlderReplica
 }
 
 /** `shared-library:pick-and-discover`: `dir` is null when the dialog was cancelled. */
@@ -322,6 +355,23 @@ interface AttachedLibraryInfo {
   pathOverflow: number
   mkvCount: number
   titles: AttachedLibraryTitle[]
+  // The root is an older copy (#789): the newest copy this PC has read is elsewhere.
+  olderCopy?: AttachedLibraryOlderCopy
+}
+
+/** `AttachedLibraryInfo.olderCopy` (#789). */
+interface AttachedLibraryOlderCopy {
+  newestRoot: string
+  newestVolume: string
+  newestTitleCount: number
+  titleCount: number
+  newestAvailable: boolean
+}
+
+/** `shared-library:attach`'s options (#789). */
+interface SharedLibraryAttachOptions {
+  // Open an older copy anyway, after the confirm.
+  confirmOlder?: boolean
 }
 
 type SharedLibraryAttachResult =
@@ -332,6 +382,8 @@ type SharedLibraryAttachResult =
       ffmpegMissing?: { mkvCount: number; needsRosetta?: true }
     }
   | { ok: false; error: string }
+  // An older copy without `confirmOlder` (#789): nothing changed.
+  | { ok: false; error: string; olderReplica: SharedLibraryOlderReplica }
 
 interface AttachedTitleItem {
   translationId: number

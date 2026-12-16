@@ -30,6 +30,7 @@ import { inspectLibrary, readMeta } from '../../lib/shared-library/read'
 import { isTrackerOwner, ownerKey, ownerOf, sameOwnerKey } from '../../lib/shared-library/owner'
 import { writeState as defaultWriteState } from '../../lib/shared-library/write'
 import { toAnimeSearchResult } from '../../lib/shared-library/format'
+import { sameRoot } from '../../lib/shared-library/mount-candidates'
 import { createSyncBaseStore, type SyncBase } from '../../lib/sync-state/bases'
 import { applySyncDoc } from '../../lib/sync-state/apply'
 import { FIELD_TABLE, sameValue, type SkipContext } from '../../lib/sync-state/field-table'
@@ -313,19 +314,8 @@ function errCode(err: unknown): string | undefined {
   return (err as NodeJS.ErrnoException | null)?.code
 }
 
-/**
- * Whether two library roots name the same folder for the root rule (#789):
- * resolved (no trailing separator, no `.` segments), and case-insensitive on
- * Windows, so a root that never moved never reads as a root change.
- */
-export function sameRoot(a: string, b: string, platform = process.platform): boolean {
-  const p = platform === 'win32' ? path.win32 : path.posix
-  const norm = (r: string): string => {
-    const n = p.resolve(r)
-    return platform === 'win32' ? n.toLowerCase() : n
-  }
-  return norm(a) === norm(b)
-}
+// The root rule's root comparison (#789), shared with the older-copy check.
+export { sameRoot }
 
 const WATCHED_PATH = /^titles\.([^.]+)\.watch\.(.+)\.watched$/
 

@@ -107,11 +107,52 @@ export function syncStatusText(
   } else if (last && (last.drive === 'ok' || syncLegOf(last).status === 'ok')) {
     parts.push(`${plural(last.counts.applied, 'change', 'changes')} synced`)
   }
+  // An older replica (#789): healed from this PC, or left behind by a failed or read-only write.
+  const older = last?.olderReplica
+  if (older && older.behind > 0) {
+    parts.push(
+      older.written
+        ? `Updated ${plural(older.behind, 'older value', 'older values')} on this drive from this PC`
+        : `${plural(older.behind, 'value', 'values')} on this drive ${older.behind === 1 ? 'is' : 'are'} older than on this PC`
+    )
+  }
   if (entry.needReview > 0) parts.push(`${entry.needReview} need review`)
   return parts.join(', ')
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+
+/** The older-copy badge (#789), beside the role and read-only badges; it has no dismiss. */
+export const OLDER_COPY_BADGE = 'Older copy'
+export function olderCopyTitle(copy: Pick<AttachedLibraryOlderCopy, 'newestVolume'>): string {
+  return `Older than the copy on ${copy.newestVolume}`
+}
+
+/** The note under an older copy's section header (#789). */
+export function olderCopyText(
+  name: string,
+  copy: Pick<AttachedLibraryOlderCopy, 'newestVolume'>
+): string {
+  return `This is an older copy of ${name}. The newest copy this PC used is on ${copy.newestVolume}. Titles added there don't show here.`
+}
+
+/** The toast once the newer copy reappears (#789). */
+export function newerReplicaText(
+  name: string,
+  copy: Pick<AttachedLibraryOlderCopy, 'newestVolume'>
+): string {
+  return `A newer copy of ${name} is on ${copy.newestVolume}`
+}
+
+/** A failed Switch back (#789): the section's inline error, beside Retry. */
+export function switchErrorText(volume: string, error: string): string {
+  return `Couldn't switch to ${volume}: ${error}`
+}
+
+/** The Open flow's confirm before an older copy (#789). */
+export function olderReplicaText(o: SharedLibraryOlderReplica): string {
+  return `The newest copy this PC has read is on ${o.newestVolume} (${plural(o.newestTitleCount, 'title', 'titles')}; this copy has ${o.titleCount}). Titles and progress added there won't show while you use this copy. Nothing on this PC is changed.`
+}
 
 /** The Forget confirmation (#581): no warning with nothing pending; a zero part is left out. */
 export function forgetConfirmText(name: string, pending: SharedLibraryPendingCount): string {
@@ -166,9 +207,38 @@ export const useSharedLibrariesStore = defineStore('shared-libraries', () => {
     return map
   })
 
+  // Older copies whose newer copy just reappeared (#789), for App.vue's toast:
+  // raised once per false → true flip of `olderCopy.newestAvailable`.
+  const newerIds = ref<string[]>([])
+  const newerReplicas = computed(() =>
+    newerIds.value
+      .map((id) => libraries.value.find((l) => l.libraryId === id))
+      .filter((l): l is AttachedLibraryInfo => !!l?.olderCopy?.newestAvailable)
+  )
+  // Before the first list, every older copy counts as not yet seen, so one
+  // found at startup still raises the toast.
+  let listed = false
+  // Switch back in flight, and each library's last failed one (#789).
+  const switching = ref<string[]>([])
+  const switchErrors = ref<Record<string, string>>({})
+
   async function refresh(): Promise<void> {
     const list = await window.api.sharedLibraryList()
+    const prev = new Map(libraries.value.map((l) => [l.libraryId, l]))
     libraries.value = Array.isArray(list) ? list : []
+    const flipped = libraries.value.filter((l) => {
+      if (!l.olderCopy?.newestAvailable) return false
+      if (!listed) return true
+      const was = prev.get(l.libraryId)?.olderCopy
+      return !!was && !was.newestAvailable
+    })
+    listed = true
+    newerIds.value = [
+      ...newerIds.value.filter((id) => !flipped.some((l) => l.libraryId === id)),
+      ...flipped.map((l) => l.libraryId)
+    ].filter((id) =>
+      libraries.value.some((l) => l.libraryId === id && l.olderCopy?.newestAvailable)
+    )
     if (!ffmpegChecked && libraries.value.length > 0) void checkFfmpeg()
     // A library attached meanwhile (by the toast or by hand) is no longer offered.
     const attached = new Set(libraries.value.map((l) => l.libraryId))
@@ -198,6 +268,37 @@ export const useSharedLibrariesStore = defineStore('shared-libraries', () => {
     await window.api.sharedLibraryDismissPrompt(
       f.candidates.map((c) => c.libraryId).filter((id): id is string => !!id)
     )
+  }
+
+  /** The newer-copy toast's Not now (#789): the section's Switch back stays. */
+  function dropNewer(libraryId: string): void {
+    newerIds.value = newerIds.value.filter((id) => id !== libraryId)
+  }
+
+  /**
+   * Switch back to the newest copy (#789), only ever on the user's click. A
+   * failure is kept for the section's inline error and Retry.
+   */
+  async function switchToNewest(libraryId: string): Promise<SharedLibraryRelocateResult> {
+    dropNewer(libraryId)
+    switching.value = [...switching.value.filter((id) => id !== libraryId), libraryId]
+    const clearError = (): void => {
+      const rest = { ...switchErrors.value }
+      delete rest[libraryId]
+      switchErrors.value = rest
+    }
+    try {
+      const r = await window.api.sharedLibrarySwitchToNewest(libraryId)
+      if (r.ok) clearError()
+      else switchErrors.value = { ...switchErrors.value, [libraryId]: r.error ?? 'unknown error' }
+      return r
+    } catch (err) {
+      switchErrors.value = { ...switchErrors.value, [libraryId]: String(err) }
+      return { ok: false, error: String(err) }
+    } finally {
+      switching.value = switching.value.filter((id) => id !== libraryId)
+      await refresh().catch(() => {})
+    }
   }
 
   async function checkFfmpeg(): Promise<boolean> {
@@ -326,6 +427,11 @@ export const useSharedLibrariesStore = defineStore('shared-libraries', () => {
     addFound,
     dropFound,
     openFound,
-    dontAskFound
+    dontAskFound,
+    newerReplicas,
+    dropNewer,
+    switching,
+    switchErrors,
+    switchToNewest
   }
 })

@@ -3,8 +3,10 @@ import { ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import LibraryActionsMenu from './LibraryActionsMenu.vue';
 import {
+  OLDER_COPY_BADGE,
   READ_ONLY_BADGE,
   lastSyncWhen,
+  olderCopyTitle,
   readOnlyTitle,
   useSharedLibrariesStore
 } from '../../stores/shared-libraries';
@@ -51,6 +53,13 @@ const MODE_LABEL: Record<SharedLibraryMode, string> = {
               data-testid="settings-read-only-badge"
               :title="readOnlyTitle(lib)"
               >{{ READ_ONLY_BADGE }}</span
+            >
+            <span
+              v-if="lib.olderCopy"
+              class="sl-badge"
+              data-testid="settings-older-copy-badge"
+              :title="olderCopyTitle(lib.olderCopy)"
+              >{{ OLDER_COPY_BADGE }}</span
             >
           </td>
           <td class="root" :title="lib.root">{{ lib.root }}</td>

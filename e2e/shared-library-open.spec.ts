@@ -331,6 +331,139 @@ test('a library found on a drive, unplugged, re-plugged at a new path, then forg
 })
 
 /**
+ * An older copy (#789), the single-app pattern of the test above: the stick
+ * (`STICK/anime/<name>`, two folders deep) is attached from its found toast,
+ * hand-copied outside every mount parent, and then written once more as
+ * another PC's export would (one more title, the manifest `generation` up by
+ * one), so the copy is older. With the stick unplugged, opening the copy asks
+ * first and, opened anyway, carries the badge. The stick coming back offers
+ * Switch back, and the root stays on the copy until it is clicked.
+ */
+test('an older copy warns, shows the badge, and the original coming back offers Switch back without switching', async () => {
+  const profile = makeProfile({ prefix: 'anime-dl-shared-older-', config: { workOffline: true } })
+  const mounts = path.join(profile.root, 'mounts')
+  const stickMount = path.join(mounts, 'STICK')
+  const stick = path.join(stickMount, 'anime', 'Fixture library')
+  fs.mkdirSync(path.dirname(stick), { recursive: true })
+  fs.cpSync(FIXTURE, stick, { recursive: true })
+  const away = path.join(profile.root, 'unplugged')
+  const copyParent = path.join(profile.root, 'home', 'backup')
+  const copy = path.join(copyParent, 'Fixture library')
+
+  let launched: LaunchedApp | undefined
+  try {
+    launched = await launchApp(profile, { env: { ANIME_DL_MOUNT_PARENTS: mounts } })
+    const { app } = launched
+    await assertUserData(app, profile)
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    const focus = (): Promise<void> =>
+      app.evaluate(({ app: electronApp }) => {
+        electronApp.emit('browser-window-focus')
+      })
+    const rootNow = (): Promise<string | undefined> =>
+      page.evaluate(async () => (await window.api.sharedLibraryList())[0]?.root)
+
+    // 1. Mount the stick and attach it from its found toast.
+    const found = page.getByTestId('library-found-toast')
+    await expect(found).toContainText('found on STICK', { timeout: 20_000 })
+    await found.getByTestId('found-open').click()
+    await page.getByTestId('use-videos').click()
+    await page.getByTestId('show-library').click()
+    const section = page.getByTestId('shared-library-section')
+    await expect(section.getByTestId('availability-dot')).toHaveAttribute('data-available', 'true')
+    await expect(section.getByTestId('older-copy-badge')).toHaveCount(0)
+
+    // 2. A hand copy, then one more write to the stick: the copy is older now.
+    // A tick first, so the poller's known-root check holds the attach's
+    // manifest signature and reads the write as a change.
+    await focus()
+    await page.waitForTimeout(1_000)
+    fs.mkdirSync(copyParent, { recursive: true })
+    fs.cpSync(stick, copy, { recursive: true })
+    const manifestFile = path.join(stick, '.anime-dl', 'manifest.json')
+    const m = JSON.parse(fs.readFileSync(manifestFile, 'utf8'))
+    m.generation += 1
+    m.titles.push({ animeId: 303, name: 'Added on the stick' })
+    fs.writeFileSync(manifestFile, JSON.stringify(m, null, 2) + '\n')
+    await expect
+      .poll(
+        async () => {
+          await focus()
+          return page.getByTestId('drive-title').count()
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(3)
+
+    // 3. Unplug the stick.
+    fs.renameSync(stickMount, away)
+    await focus()
+    await expect(section.getByTestId('availability-dot')).toHaveAttribute(
+      'data-available',
+      'false',
+      { timeout: 15_000 }
+    )
+
+    // 4. Open the copy: the confirm, then Open anyway gives the badge.
+    await app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [dir] })) as never
+    }, copyParent)
+    await page.locator('.library-view').getByTestId('open-shared-library').click()
+    await expect(page.getByTestId('older-copy-title')).toHaveText(
+      'This copy of Fixture library is older than the one you last used'
+    )
+    await expect(page.getByTestId('older-copy-text')).toContainText(
+      'The newest copy this PC has read is on STICK (3 titles; this copy has 2).'
+    )
+    await expect(page.getByTestId('use-newest')).toHaveCount(0)
+    await page.getByTestId('open-anyway').click()
+    await page.getByTestId('use-videos').click()
+    await page.getByTestId('show-library').click()
+    await expect(section.getByTestId('older-copy-badge')).toHaveText('Older copy')
+    await expect(section.getByTestId('older-copy-note')).toContainText(
+      'This is an older copy of Fixture library. The newest copy this PC used is on STICK.'
+    )
+    await expect(section.getByTestId('switch-back')).toHaveCount(0)
+    await expect(page.getByTestId('drive-title')).toHaveCount(2)
+    expect(await rootNow()).toBe(copy)
+
+    // 5. Re-plug the stick: the toast and the button, and the root stays on the copy.
+    fs.renameSync(away, stickMount)
+    await focus()
+    const newer = page.getByTestId('newer-copy-toast')
+    await expect(newer).toHaveText(/A newer copy of Fixture library is on STICK/, {
+      timeout: 15_000
+    })
+    await expect(section.getByTestId('switch-back')).toHaveText('Switch back to STICK')
+    for (let i = 0; i < 3; i++) {
+      await focus()
+      await page.waitForTimeout(500)
+    }
+    expect(await rootNow()).toBe(copy)
+    await expect(section.getByTestId('older-copy-badge')).toHaveText('Older copy')
+
+    // Not now only hides the toast; the section's button stays.
+    await newer.getByTestId('newer-not-now').click()
+    await expect(newer).toHaveCount(0)
+    expect(await rootNow()).toBe(copy)
+
+    // 6. Switch back: the badge goes, and the stick's titles are back.
+    await section.getByTestId('switch-back').click()
+    await expect(section.getByTestId('older-copy-badge')).toHaveCount(0, { timeout: 15_000 })
+    await expect(page.getByTestId('drive-title')).toHaveCount(3)
+    expect(await rootNow()).toBe(stick)
+  } finally {
+    try {
+      if (launched) assertNoDownloads(launched)
+    } finally {
+      await launched?.app.close()
+      profile.cleanup()
+    }
+  }
+})
+
+/**
  * The bounded deep scan (#787): an unknown library two folders below a newly
  * mounted local drive (`<mount>/anime/<name>`, as an export into a subfolder
  * leaves it) raises the found toast. The candidates are classified for real

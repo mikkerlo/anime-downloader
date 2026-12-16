@@ -467,12 +467,14 @@ interface Api {
   sharedLibraryPickAndDiscover: () => Promise<SharedLibraryDiscovery>
   /**
    * `choice` is the no-account answer: videos only, or a local claim. `from:
-   * 'found'` attaches the root the found-on-a-drive toast offered (#581).
+   * 'found'` attaches the root the found-on-a-drive toast offered (#581). An
+   * older copy needs `confirmOlder` (#789); without it, `olderReplica` and nothing changes.
    */
   sharedLibraryAttach: (
     libraryId: string,
     choice?: SharedLibraryAttachChoice,
-    from?: SharedLibraryAttachSource
+    from?: SharedLibraryAttachSource,
+    opts?: SharedLibraryAttachOptions
   ) => Promise<SharedLibraryAttachResult>
   sharedLibraryList: () => Promise<AttachedLibraryInfo[]>
   sharedLibraryGetTitle: (libraryId: string, animeId: number) => Promise<AttachedTitleDetail | null>
@@ -484,6 +486,8 @@ interface Api {
   ) => Promise<SharedLibraryForgetResult>
   /** Folder picker; accepted only when it holds this `libraryId`. */
   sharedLibraryRelocate: (libraryId: string) => Promise<SharedLibraryRelocateResult>
+  /** Back to the newest copy this PC has read, while it is newer (#789). */
+  sharedLibrarySwitchToNewest: (libraryId: string) => Promise<SharedLibraryRelocateResult>
   /** "Don't ask for this drive", by `libraryId`. */
   sharedLibraryDismissPrompt: (libraryIds: string[]) => Promise<void>
   onSharedLibraryFound: (callback: (found: SharedLibraryFound) => void) => Unsubscribe

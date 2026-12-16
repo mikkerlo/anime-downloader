@@ -133,13 +133,13 @@ describe('the bottom slot', () => {
     found.value = []
   })
 
-  it('App.vue mounts it in the bottom slot, behind cleanup and found, and raises SyncToast for it', () => {
-    const app = readFileSync(APP_VUE, 'utf8')
+  it('App.vue mounts it in the bottom slot, behind cleanup, found and newer-copy (#789), and raises SyncToast for it', () => {
+    const app = readFileSync(APP_VUE, 'utf8').replace(/\s+/g, ' ')
     expect(app).toContain(
-      '<ReconcileToast :blocked="!!cleanupToast || foundLibraries.length > 0" />'
+      '<ReconcileToast :blocked="!!cleanupToast || foundLibraries.length > 0 || newerReplicas.length > 0" />'
     )
     expect(app).toContain(
-      '<SyncToast :raised="!!cleanupToast || foundLibraries.length > 0 || anyReconcileFinished" />'
+      '<SyncToast :raised=" !!cleanupToast || foundLibraries.length > 0 || newerReplicas.length > 0 || anyReconcileFinished " />'
     )
   })
 

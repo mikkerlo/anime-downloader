@@ -15,6 +15,21 @@ export function copyFixtureLibrary(): string {
   return root
 }
 
+/**
+ * Rewrites the manifest at `root` at `generation` (#789): as another write
+ * would leave it, with `addTitle` listed too.
+ */
+export function setManifestGeneration(
+  root: string,
+  generation: number,
+  addTitle?: { animeId: number; name: string }
+): void {
+  const file = path.join(root, '.anime-dl', 'manifest.json')
+  const m = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const titles = addTitle ? [...m.titles, addTitle] : m.titles
+  fs.writeFileSync(file, JSON.stringify({ ...m, generation, titles }, null, 2) + '\n')
+}
+
 /** Every file and directory under `root`: content hash, size and mtime. */
 export function mtimeSnapshot(root: string): Record<string, string> {
   const out: Record<string, string> = {}

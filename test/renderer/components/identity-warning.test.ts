@@ -17,7 +17,8 @@ const candidate: SharedLibraryCandidate = {
   ownerProvider: 'shikimori',
   mode: 'metadata',
   titleCount: 2,
-  identity: 'choose'
+  identity: 'choose',
+  generation: 1
 }
 
 const account = (trackerId: TrackerId, connected: boolean): TrackerAccount => ({

@@ -27,7 +27,11 @@ import {
 import type { DeepScan } from '../../src/main/lib/shared-library/discover'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 import { cleanup, tempRoot } from '../helpers/shared-library'
-import { FIXTURE_LIBRARY_ID, copyFixtureLibrary } from '../helpers/attached-library'
+import {
+  FIXTURE_LIBRARY_ID,
+  copyFixtureLibrary,
+  setManifestGeneration
+} from '../helpers/attached-library'
 
 const L = 'aaaaaaaa-0000-4000-8000-000000000001'
 const U = 'bbbbbbbb-0000-4000-8000-000000000002'
@@ -44,6 +48,9 @@ function world(known: Record<string, { root: string; available: boolean }>) {
   const drive = new Map<string, string>()
   const state = structuredClone(known)
   const dismissed = new Set<string>()
+  // A root's manifest `generation` (1 unless set), and each library's newest one (#789).
+  const gens = new Map<string, number>()
+  const newest = new Map<string, number>()
   const cand = (root: string): SharedLibraryCandidate => ({
     root,
     libraryId: drive.get(root)!,
@@ -52,7 +59,8 @@ function world(known: Record<string, { root: string; available: boolean }>) {
     ownerProvider: 'shikimori',
     mode: 'metadata',
     titleCount: 1,
-    identity: 'choose'
+    identity: 'choose',
+    generation: gens.get(root) ?? 1
   })
   const target: PollerTarget = {
     known: () => Object.entries(state).map(([libraryId, s]) => ({ libraryId, ...s })),
@@ -66,7 +74,10 @@ function world(known: Record<string, { root: string; available: boolean }>) {
     }),
     markSeen: vi.fn(),
     identify: vi.fn(async (root: string) => (drive.has(root) ? cand(root) : null)),
-    isDismissed: (id) => dismissed.has(id)
+    isDismissed: (id) => dismissed.has(id),
+    newerReplicas: () => [],
+    markNewer: vi.fn(),
+    newestGeneration: (id) => newest.get(id) ?? null
   }
   const sep = (dir: string): string => (/[\\/]$/.test(dir) ? dir : `${dir}/`)
   const deps = {
@@ -90,7 +101,7 @@ function world(known: Record<string, { root: string; available: boolean }>) {
       })
     )
   }
-  return { drive, state, dismissed, target, deps }
+  return { drive, state, dismissed, gens, newest, target, deps }
 }
 
 /** A candidates list that also gives a verdict, as `createMountCandidates` does. */
@@ -989,5 +1000,188 @@ describe('with the real service (the behaviour difference)', () => {
         FIXTURE_LIBRARY_ID
       ].root
     ).toBe(moved)
+  })
+})
+
+describe('an older copy and the newer one (#789), with the real service', () => {
+  /**
+   * `mounts` is the one mount parent (`/media/u`). The stick, two folders
+   * below its mount, is attached at generation 9; a hand copy at generation
+   * 6, outside every mount, is opened anyway once the stick is unplugged.
+   */
+  async function onTheCopy(over: { classify?: ClassifyMountsFn } = {}) {
+    const mounts = path.join(tempRoot(), 'mounts')
+    const stick = path.join(mounts, 'STICK', 'anime', 'Lib')
+    fs.mkdirSync(path.dirname(stick), { recursive: true })
+    fs.cpSync(copyFixtureLibrary(), stick, { recursive: true })
+    const copy = path.join(tempRoot(), 'home', 'Lib copy')
+    fs.cpSync(stick, copy, { recursive: true })
+    setManifestGeneration(copy, 6)
+    setManifestGeneration(stick, 9)
+    const store = new InMemoryStorage({
+      shikimoriUser: null,
+      downloadedAnime: {},
+      attachedLibraries: {},
+      sharedLibraryPromptDismissed: []
+    })
+    const onChanged = vi.fn()
+    const parents = mountParents({ parents: [mounts] })
+    const svc = createAttachedLibraryService({
+      store,
+      checkFfmpeg: async () => ({ available: true }),
+      log: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      onChanged,
+      mountParents: parents
+    })
+    const [c] = await svc.discover(stick)
+    if (!(await svc.attach(c.libraryId!, 'videos')).ok) throw new Error('attach')
+    const away = path.join(tempRoot(), 'unplugged')
+    fs.renameSync(path.join(mounts, 'STICK'), away)
+    await svc.discover(copy)
+    const res = await svc.attach(FIXTURE_LIBRARY_ID, 'videos', 'opened', { confirmOlder: true })
+    if (!res.ok) throw new Error(res.error)
+    const target = { ...svc, identify: vi.fn(svc.identify) }
+    const p = createAvailabilityPoller({
+      target,
+      candidates: createMountCandidates({
+        parents: [mounts],
+        classifyMounts: over.classify ?? (async () => new Map())
+      }),
+      mountParents: parents,
+      onFound: vi.fn()
+    })
+    await p.tick()
+    return { svc, target, onChanged, p, mounts, stick, copy, away }
+  }
+
+  type ClassifyMountsFn = (ps: string[]) => Promise<Map<string, MountKind>>
+  const info = (svc: ReturnType<typeof createAttachedLibraryService>) =>
+    svc.get(FIXTURE_LIBRARY_ID)!
+  async function ticks(p: { tick(): Promise<void> }, n: number): Promise<void> {
+    for (let i = 0; i < n; i++) await p.tick()
+  }
+
+  it('T9: the newest root reappearing at depth 2 marks newestAvailable and fires onChanged once; the root is unchanged after ten ticks', async () => {
+    const { svc, onChanged, p, mounts, copy, away } = await onTheCopy()
+    expect(info(svc).olderCopy?.newestAvailable).toBe(false)
+    onChanged.mockClear()
+    fs.renameSync(away, path.join(mounts, 'STICK'))
+    await p.tick()
+    expect(info(svc).olderCopy).toMatchObject({ newestAvailable: true, newestVolume: 'STICK' })
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    await ticks(p, 10)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(info(svc).root).toBe(copy)
+    expect(info(svc).available).toBe(true)
+
+    // Unplugged again: the flag clears.
+    fs.renameSync(path.join(mounts, 'STICK'), away)
+    await p.tick()
+    expect(info(svc).olderCopy?.newestAvailable).toBe(false)
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('T10: the same under a new mount name (STICK2) through the relative-path probe; Switch back goes there', async () => {
+    const { svc, onChanged, p, mounts, copy, away } = await onTheCopy()
+    onChanged.mockClear()
+    fs.renameSync(away, path.join(mounts, 'STICK2'))
+    await p.tick()
+    const moved = path.join(mounts, 'STICK2', 'anime', 'Lib')
+    expect(info(svc).olderCopy).toMatchObject({
+      newestAvailable: true,
+      newestRoot: moved,
+      newestVolume: 'STICK2'
+    })
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    await ticks(p, 10)
+    expect(info(svc).root).toBe(copy)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+
+    const res = await svc.switchToNewest(FIXTURE_LIBRARY_ID)
+    expect(res.ok && res.library.root).toBe(moved)
+    expect(info(svc).olderCopy).toBeUndefined()
+  })
+
+  it('a newer copy that step 2 finds at another path on a new mount is flagged, never moved to', async () => {
+    const { svc, p, mounts, copy, away } = await onTheCopy()
+    // Depth 1 on a new mount: step 2's find; the probe's `anime/Lib` misses there.
+    fs.mkdirSync(path.join(mounts, 'KINGSTON'))
+    fs.renameSync(path.join(away, 'anime', 'Lib'), path.join(mounts, 'KINGSTON', 'Lib'))
+    await p.tick()
+    expect(info(svc).olderCopy).toMatchObject({
+      newestAvailable: true,
+      newestRoot: path.join(mounts, 'KINGSTON', 'Lib'),
+      newestVolume: 'KINGSTON'
+    })
+    await ticks(p, 10)
+    expect(info(svc).root).toBe(copy)
+  })
+
+  it('a copy older than the newest one is not flagged as newer', async () => {
+    const { svc, p, mounts, away } = await onTheCopy()
+    setManifestGeneration(path.join(away, 'anime', 'Lib'), 7)
+    fs.renameSync(away, path.join(mounts, 'STICK'))
+    await ticks(p, 3)
+    expect(info(svc).olderCopy?.newestAvailable).toBe(false)
+  })
+
+  it('T16: an unavailable library is never moved onto an older copy; the same stick under a new name still reopens', async () => {
+    const mounts = path.join(tempRoot(), 'mounts')
+    const stick = path.join(mounts, 'STICK', 'anime', 'Lib')
+    fs.mkdirSync(path.dirname(stick), { recursive: true })
+    fs.cpSync(copyFixtureLibrary(), stick, { recursive: true })
+    setManifestGeneration(stick, 9)
+    const store = new InMemoryStorage({
+      shikimoriUser: null,
+      downloadedAnime: {},
+      attachedLibraries: {},
+      sharedLibraryPromptDismissed: []
+    })
+    const parents = mountParents({ parents: [mounts] })
+    const svc = createAttachedLibraryService({
+      store,
+      checkFfmpeg: async () => ({ available: true }),
+      log: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      mountParents: parents
+    })
+    const [c] = await svc.discover(stick)
+    if (!(await svc.attach(c.libraryId!, 'videos')).ok) throw new Error('attach')
+    const target = { ...svc, identify: vi.fn(svc.identify) }
+    const p = createAvailabilityPoller({
+      target,
+      candidates: createMountCandidates({
+        parents: [mounts],
+        classifyMounts: async () => new Map()
+      }),
+      mountParents: parents,
+      onFound: vi.fn()
+    })
+    await p.tick()
+    expect(info(svc).available).toBe(true)
+
+    // Unplugged; older copies (generation 6) at step 2's depth 1 and at the probe's path.
+    const away = path.join(tempRoot(), 'unplugged')
+    fs.renameSync(path.join(mounts, 'STICK'), away)
+    const shallow = path.join(mounts, 'OLD', 'Lib')
+    const deep = path.join(mounts, 'OLD2', 'anime', 'Lib')
+    for (const root of [shallow, deep]) {
+      fs.mkdirSync(path.dirname(root), { recursive: true })
+      fs.cpSync(path.join(away, 'anime', 'Lib'), root, { recursive: true })
+      setManifestGeneration(root, 6)
+    }
+    await ticks(p, 10)
+    expect(info(svc).root).toBe(stick)
+    expect(info(svc).available).toBe(false)
+    // Refused silently, and identified once each while their manifests are unchanged.
+    const identified = (root: string): number =>
+      target.identify.mock.calls.filter(([r]) => r === root).length
+    expect(identified(shallow)).toBe(1)
+    expect(identified(deep)).toBe(1)
+
+    // The stick itself, under a new mount name, is not older: it reopens there.
+    fs.renameSync(away, path.join(mounts, 'STICK2'))
+    await p.tick()
+    expect(info(svc).available).toBe(true)
+    expect(info(svc).root).toBe(path.join(mounts, 'STICK2', 'anime', 'Lib'))
   })
 })

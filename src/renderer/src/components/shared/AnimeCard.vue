@@ -214,6 +214,16 @@ const statusTitle = computed(() =>
   box-shadow: 0 0 0 2px var(--accent);
 }
 
+/* A long type title plus the score (#798) wraps whole parts, never inside one. */
+.acard-meta {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.acard-meta > span {
+  white-space: nowrap;
+}
+
 .acard-score {
   color: var(--star);
 }

@@ -15,6 +15,8 @@ export interface SmotretStub extends StubServer {
   readonly base: string
   /** `METHOD path` of every request, in order. */
   readonly calls: string[]
+  /** `METHOD path?search` of every request, in order (#798: the search filters). */
+  readonly urls: string[]
   /** Pathname → the 200 JSON body served for it; every other path is a 404. */
   readonly routes: Map<string, unknown>
 }
@@ -23,11 +25,13 @@ export async function startSmotretStub(
   opts: { routes?: Record<string, unknown> } = {}
 ): Promise<SmotretStub> {
   const calls: string[] = []
+  const urls: string[] = []
   const routes = new Map(Object.entries(opts.routes ?? {}))
   const server = await startStubServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://stub')
     void readBody(req).then(() => {
       calls.push(`${req.method} ${url.pathname}`)
+      urls.push(`${req.method} ${url.pathname}${url.search}`)
       if (routes.has(url.pathname)) sendJson(res, 200, routes.get(url.pathname))
       else sendJson(res, 404, { message: 'stub' })
     })
@@ -43,6 +47,7 @@ export async function startSmotretStub(
     close: server.close,
     base: `${server.origin}/smotret/api`,
     calls,
+    urls,
     routes
   }
 }

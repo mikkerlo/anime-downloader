@@ -6,8 +6,18 @@
 // values are not a lowering everywhere; a newer `at` (an edit on the replica
 // after the copy) is still a change. `dismissed` has no clock and takes the
 // base's value whenever the generation is lower. Pure.
+//
+// `behind` (#789) is the replaced paths whose value differs from the
+// replica's: an equal value with an older clock is replaced but not behind.
+// The runner heals those on the drive. `dismissed` is compared by value, so a
+// replaced `dismissed` is always behind.
+//
+// `takeDismissed` (#794 review): the runner also adjusts on a root change
+// alone, where a drive newer by generation may carry another PC's dismissals.
+// It passes false there, and `dismissed` is left to the 3-way merge.
 
 import { RATE_FIELDS } from '../sync-state/project'
+import { sameValue } from '../sync-state/field-table'
 
 export function isRollback(stateGeneration: number | null, baseGeneration: number | null): boolean {
   return stateGeneration !== null && baseGeneration !== null && stateGeneration < baseGeneration
@@ -32,12 +42,18 @@ function olderStone(
 /** `replica` with every field that predates the base's clock for it replaced by the base's. */
 export function rollbackAdjust(
   replica: SyncDoc,
-  base: SyncDoc
-): { doc: SyncDoc; replaced: string[] } {
+  base: SyncDoc,
+  takeDismissed = true
+): { doc: SyncDoc; replaced: string[]; behind: string[] } {
   const doc = structuredClone(replica)
   const replaced: string[] = []
+  const behind: string[] = []
+  const valueOf = (f: unknown): unknown => (f as { value?: unknown } | undefined)?.value
   const note = <T>(path: string, before: T, after: T): T => {
-    if (before !== after) replaced.push(path)
+    if (before !== after) {
+      replaced.push(path)
+      if (!sameValue(valueOf(before), valueOf(after))) behind.push(path)
+    }
     return after
   }
   for (const [id, title] of Object.entries(doc.titles)) {
@@ -70,10 +86,11 @@ export function rollbackAdjust(
         )
       }
     }
-    if (b.dismissed !== undefined || title.dismissed !== undefined) {
+    if (takeDismissed && (b.dismissed !== undefined || title.dismissed !== undefined)) {
       const next = b.dismissed
       if (JSON.stringify(next ?? []) !== JSON.stringify(title.dismissed ?? [])) {
         replaced.push(`titles.${id}.dismissed`)
+        behind.push(`titles.${id}.dismissed`)
       }
       if (next) title.dismissed = [...next]
       else delete title.dismissed
@@ -94,5 +111,5 @@ export function rollbackAdjust(
       older(doc.priorityOrder, base.priorityOrder)!
     )
   }
-  return { doc, replaced }
+  return { doc, replaced, behind }
 }

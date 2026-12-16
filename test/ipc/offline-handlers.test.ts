@@ -137,7 +137,8 @@ afterEach(() => {
 
 describe('Work offline stops every foreground fetch (#567)', () => {
   const cases: Array<[string, string, unknown[]]> = [
-    ['SEARCH_ANIME', CHANNELS.SEARCH_ANIME, ['steins']],
+    ['SEARCH_ADVANCED', CHANNELS.SEARCH_ADVANCED, [{ query: 'steins' }]],
+    ['SEARCH_ADVANCED (filters only)', CHANNELS.SEARCH_ADVANCED, [{ genres: [2] }]],
     ['GET_ANIME', CHANNELS.GET_ANIME, [7]],
     ['TRACKER_GET_RATE (Shikimori)', CHANNELS.TRACKER_GET_RATE, ['shikimori', 42]],
     ['TRACKER_UPDATE_RATE (Shikimori)', CHANNELS.TRACKER_UPDATE_RATE, [42, RATE_4]],
@@ -196,7 +197,7 @@ describe('Work offline stops every foreground fetch (#567)', () => {
     const h = harness()
     h.offline.setManual(true)
     h.offline.setManual(false)
-    await h.invoke(CHANNELS.SEARCH_ANIME, 'steins').catch(() => {})
+    await h.invoke(CHANNELS.SEARCH_ADVANCED, { query: 'steins' }).catch(() => {})
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 })

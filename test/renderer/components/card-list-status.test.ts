@@ -52,7 +52,7 @@ function stubApi(
   const target = {
     ...offline.api,
     ...trackers.api,
-    searchAnime: vi.fn().mockResolvedValue({ data: [] }),
+    searchAdvanced: vi.fn().mockResolvedValue({ data: [] }),
     searchLocal: vi.fn().mockResolvedValue({ results: [], corpusSize: 0 }),
     getCachedPosterIds: vi.fn().mockResolvedValue([]),
     libraryHas: vi.fn().mockResolvedValue(false),
@@ -98,7 +98,7 @@ beforeEach(() => {
 describe('Search — the card list-status pill (#783)', () => {
   it('a planned title reads "Planned"; a title not on the list has no pill', async () => {
     stubApi(
-      { searchAnime: vi.fn().mockResolvedValue({ data: [anime(101), anime(102)] }) },
+      { searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(101), anime(102)] }) },
       shikimoriOnly([listed('shikimori', 9001, 101, 'planned')])
     )
     const wrapper = mount(SearchView)
@@ -115,7 +115,7 @@ describe('Search — the card list-status pill (#783)', () => {
   it('follows a rate update, then a refresh that drops the title', async () => {
     const trackers = shikimoriOnly([listed('shikimori', 9001, 101, 'planned')])
     stubApi(
-      { searchAnime: vi.fn().mockResolvedValue({ data: [anime(101), anime(102)] }) },
+      { searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(101), anime(102)] }) },
       trackers
     )
     const wrapper = mount(SearchView)
@@ -136,7 +136,7 @@ describe('Search — the card list-status pill (#783)', () => {
 
   it('a queued pending status shows before any rate update', async () => {
     const trackers = shikimoriOnly([listed('shikimori', 9001, 101, 'planned')])
-    stubApi({ searchAnime: vi.fn().mockResolvedValue({ data: [anime(101)] }) }, trackers)
+    stubApi({ searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(101)] }) }, trackers)
     const wrapper = mount(SearchView)
     await search(wrapper)
 
@@ -153,7 +153,7 @@ describe('Search — the card list-status pill (#783)', () => {
     const ids = Array.from({ length: 20 }, (_, i) => 101 + i)
     const results = ids.map((id, i) => anime(id, i % 2 ? 'Movie' : 'TV'))
     stubApi(
-      { searchAnime: vi.fn().mockResolvedValue({ data: results }) },
+      { searchAdvanced: vi.fn().mockResolvedValue({ data: results }) },
       shikimoriOnly(ids.map((id) => listed('shikimori', 9000 + id, id, 'planned')))
     )
     const wrapper = mount(SearchView)
@@ -176,7 +176,7 @@ describe('Search — the card list-status pill (#783)', () => {
 
   it('a parent re-render passes each card the same listRate object', async () => {
     stubApi(
-      { searchAnime: vi.fn().mockResolvedValue({ data: [anime(101), anime(102, 'Movie')] }) },
+      { searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(101), anime(102, 'Movie')] }) },
       shikimoriOnly([listed('shikimori', 9001, 101, 'watching', 3)])
     )
     const wrapper = mount(SearchView)
@@ -205,7 +205,7 @@ describe('Search — the card list-status pill (#783)', () => {
       }
     })
     stubApi(
-      { searchAnime: vi.fn().mockResolvedValue({ data: [anime(101), anime(103)] }) },
+      { searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(101), anime(103)] }) },
       trackers
     )
     const wrapper = mount(SearchView)

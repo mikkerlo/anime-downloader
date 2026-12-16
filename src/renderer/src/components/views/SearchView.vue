@@ -34,7 +34,7 @@ defineExpose({ focusInput });
 const results = ref<AnimeSearchResult[]>([]);
 const loading = ref(false);
 const searched = ref(false);
-// The last submit's `searchAnime` failure (#781); cleared on each submit.
+// The last submit's `searchAdvanced` failure (#781); cleared on each submit.
 const remoteError = ref<string | null>(null);
 const starredIds = reactive(new Set<number>());
 const priorityIds = reactive(new Set<number>());
@@ -218,7 +218,7 @@ async function search(): Promise<void> {
   if (short) clearLocal();
   else localDone = runLocal(q);
   try {
-    const response = await window.api.searchAnime(q);
+    const response = await window.api.searchAdvanced({ query: q });
     results.value = response.data;
   } catch (err) {
     console.error('Search failed:', err);

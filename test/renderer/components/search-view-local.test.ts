@@ -48,7 +48,7 @@ function stubApi(
     ...offlineApi(mode).api,
     // The trackers store the cards' list-status pill reads (#783).
     ...trackersApi().api,
-    searchAnime: vi.fn().mockResolvedValue({ data: [] }),
+    searchAdvanced: vi.fn().mockResolvedValue({ data: [] }),
     searchLocal: vi.fn().mockResolvedValue({ results: [], corpusSize: 0 }),
     getCachedPosterIds: vi.fn().mockResolvedValue([]),
     libraryHas: vi.fn().mockResolvedValue(false),
@@ -78,7 +78,7 @@ beforeEach(() => {
 })
 
 describe('SearchView — offline local search (#571)', () => {
-  it('offline with matches: shows the local results with local posters and badges, and never calls searchAnime', async () => {
+  it('offline with matches: shows the local results with local posters and badges, and never calls searchAdvanced', async () => {
     const api = stubApi(
       {
         searchLocal: vi.fn().mockResolvedValue({
@@ -99,7 +99,7 @@ describe('SearchView — offline local search (#571)', () => {
     await submit(wrapper, 'anime')
 
     expect(api.searchLocal).toHaveBeenCalledWith('anime')
-    expect(api.searchAnime).not.toHaveBeenCalled()
+    expect(api.searchAdvanced).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="offline-notice"]').exists()).toBe(false)
     const cards = wrapper.findAll('[data-testid="local-card"]')
     expect(cards).toHaveLength(2)
@@ -126,7 +126,7 @@ describe('SearchView — offline local search (#571)', () => {
       'Type at least 2 characters'
     )
     expect(api.searchLocal).not.toHaveBeenCalled()
-    expect(api.searchAnime).not.toHaveBeenCalled()
+    expect(api.searchAdvanced).not.toHaveBeenCalled()
   })
 
   it('offline with no matches: the local-empty wording, not the network notice', async () => {
@@ -408,7 +408,7 @@ describe('SearchView — "In your library" online (#571)', () => {
         order.push('local')
         return { results: [local(2, ['starred']), local(5, ['downloaded'])], corpusSize: 9 }
       }),
-      searchAnime: vi.fn(async () => {
+      searchAdvanced: vi.fn(async () => {
         order.push('remote')
         return { data: [anime(1), anime(2), anime(3), anime(5)] }
       })
@@ -432,7 +432,7 @@ describe('SearchView — "In your library" online (#571)', () => {
     const locals = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => local(id, ['starred']))
     stubApi({
       searchLocal: vi.fn().mockResolvedValue({ results: locals, corpusSize: 8 }),
-      searchAnime: vi.fn().mockResolvedValue({ data: [anime(7), anime(8), anime(9)] })
+      searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(7), anime(8), anime(9)] })
     })
     const wrapper = mount(SearchView)
     await flushPromises()
@@ -449,20 +449,20 @@ describe('SearchView — "In your library" online (#571)', () => {
 
   it('a 1-character query online runs the remote search as today and hides the section', async () => {
     const api = stubApi({
-      searchAnime: vi.fn().mockResolvedValue({ data: [anime(1)] })
+      searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(1)] })
     })
     const wrapper = mount(SearchView)
     await flushPromises()
     await submit(wrapper, 'x')
 
     expect(api.searchLocal).not.toHaveBeenCalled()
-    expect(api.searchAnime).toHaveBeenCalledWith('x')
+    expect(api.searchAdvanced).toHaveBeenCalledWith({ query: 'x' })
     expect(wrapper.find('[data-testid="local-section"]').exists()).toBe(false)
     expect(cardIds(wrapper, '.remote-grid')).toEqual([1])
   })
 
   it('no local hits: no section, and the remote results render as before', async () => {
-    stubApi({ searchAnime: vi.fn().mockResolvedValue({ data: [anime(1), anime(2)] }) })
+    stubApi({ searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(1), anime(2)] }) })
     const wrapper = mount(SearchView)
     await flushPromises()
     await submit(wrapper, 'anime')
@@ -476,7 +476,7 @@ describe('SearchView — "In your library" online (#571)', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     stubApi({
       searchLocal: vi.fn().mockRejectedValue(new Error('boom')),
-      searchAnime: vi.fn().mockResolvedValue({ data: [anime(1)] })
+      searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(1)] })
     })
     const wrapper = mount(SearchView)
     await flushPromises()
@@ -602,7 +602,7 @@ describe('SearchView — titles on an attached Shared Library (#583)', () => {
         results: [driveTitle(101, [onDrive(LIB_A, 'Stick')])],
         corpusSize: 1
       }),
-      searchAnime: vi.fn().mockResolvedValue({ data: [anime(101), anime(7)] })
+      searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(101), anime(7)] })
     })
     const wrapper = mount(SearchView)
     await flushPromises()

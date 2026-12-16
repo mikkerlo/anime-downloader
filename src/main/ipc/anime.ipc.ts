@@ -4,6 +4,7 @@ import type { AppDeps } from './index'
 import type { EpisodeDetail } from '../smotret-api'
 import { OfflineError } from '../lib/net'
 import { buildCorpus, searchLocal, type LocalSearchSnapshot } from '../lib/local-search'
+import { sanitizeAdvancedFilters, sanitizeCursor, searchAdvanced } from '../lib/smotret-search'
 
 export function register({
   store,
@@ -28,9 +29,16 @@ export function register({
 
   ipcMain.handle(CHANNELS.VALIDATE_TOKEN, () => smotretApi.validateToken())
 
-  ipcMain.handle(CHANNELS.SEARCH_ANIME, async (_event, query: string) => {
-    return smotretApi.searchAnime(query)
-  })
+  // The filtered catalogue search (#798); a plain title search is `{ query }`.
+  // The filters are sanitized, never thrown on, and the cursor is the `next`
+  // the renderer was handed, or the first page when it doesn't fit.
+  ipcMain.handle(
+    CHANNELS.SEARCH_ADVANCED,
+    (_event, rawFilters: unknown, rawCursor?: unknown): Promise<AdvancedSearchResponse> => {
+      const filters = sanitizeAdvancedFilters(rawFilters)
+      return searchAdvanced(smotretApi, filters, sanitizeCursor(rawCursor, filters))
+    }
+  )
 
   // Local search (#571): one read of each key per call, so one clone of
   // `animeCache` per search. Fine on submit; an as-you-type search would need a

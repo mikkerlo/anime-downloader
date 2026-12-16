@@ -51,6 +51,7 @@ export function makeHarness(initialStore: Record<string, unknown> = {}): Harness
  * coverage is loud.
  */
 export interface SmotretApiStub {
+  searchSeries: ReturnType<typeof vi.fn>
   searchAnime: ReturnType<typeof vi.fn>
   getAnime: ReturnType<typeof vi.fn>
   getEpisode: ReturnType<typeof vi.fn>
@@ -71,6 +72,7 @@ function notStubbed(name: string): ReturnType<typeof vi.fn> {
 
 export function makeSmotretApiStub(): SmotretApiStub {
   return {
+    searchSeries: notStubbed('searchSeries'),
     searchAnime: notStubbed('searchAnime'),
     getAnime: notStubbed('getAnime'),
     getEpisode: notStubbed('getEpisode'),

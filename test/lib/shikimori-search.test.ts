@@ -307,6 +307,60 @@ describe('createShikimoriSearch', () => {
     expect(res.data.map((r) => r.id)).toEqual([magic.id])
   })
 
+  // PR #800 review: any of several genres is filtered here, over smotret's `genres`.
+  it('any of two genres keeps a row with either one and drops a row with neither', async () => {
+    const page = shiki('animes-search-isekai-pg13').body
+    const rows = lookup('isekai-pg13').map((r, i) => ({
+      ...r,
+      genres: [
+        [{ id: 62, title: 'Исекай' }],
+        [{ id: 10, title: 'Фэнтези' }],
+        [{ id: 1, title: 'Экшен' }],
+        [],
+        [{ id: 4, title: 'Комедия' }]
+      ][i]
+    }))
+    serve({ shikimori: [{ body: page }], smotret: [{ body: { data: rows } }] })
+    const res = await search()({ ageRatings: ['pg_13'], genres: [62, 10], genreMatch: 'any' })
+    expect(urls()[0].searchParams.has('genre_v2')).toBe(false)
+    // In Shikimori's order: the two rows with one genre each, not the others.
+    const kept = new Set([rows[0].myAnimeListId, rows[1].myAnimeListId])
+    expect(res.data.map((r) => r.myAnimeListId)).toEqual(
+      page.map((p) => p.id).filter((id) => kept.has(id))
+    )
+    expect(res.data).toHaveLength(2)
+  })
+
+  // PR #800 review: a missing title only counts as "matching" when main
+  // applies no filter of its own, since it can't be checked against one.
+  describe('the hidden count, with filters main applies itself', () => {
+    const page = shiki('animes-search-rating-popularity').body
+    const missing = new Set([page[1].id, page[7].id, page[30].id])
+    const rows = lookup('rating-popularity').filter((r) => !missing.has(r.myAnimeListId!))
+    const hidden = async (extra: AdvancedSearchFilters): Promise<number | undefined> => {
+      serve({ shikimori: [{ body: page }], smotret: [{ body: { data: rows } }] })
+      return (await search()({ ...AGE, ...extra })).hiddenCount
+    }
+
+    it('"Only titles with episodes": a title smotret lacks has none, so none count', async () => {
+      expect(await hidden({ onlyWithEpisodes: true })).toBe(0)
+    })
+
+    it('any of several genres: unchecked, so none count', async () => {
+      expect(await hidden({ genres: [1, 10], genreMatch: 'any' })).toBe(0)
+    })
+
+    it('a genre Shikimori lacks (Magic), included or excluded: none count', async () => {
+      expect(await hidden({ genres: [16] })).toBe(0)
+      expect(await hidden({ excludeGenres: [16] })).toBe(0)
+    })
+
+    it('genres Shikimori filters itself still count (the control)', async () => {
+      expect(await hidden({ genres: [1], excludeGenres: [62] })).toBe(3)
+      expect(await hidden({})).toBe(3)
+    })
+  })
+
   it('a page cached under one sign-in scope is not served under another', async () => {
     let scope = 'anonymous'
     const smotret = new SmotretApi(() => '')

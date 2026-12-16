@@ -239,10 +239,15 @@ export function createShikimoriSearch(
     const split = splitGenres(filters)
     const data: AdvancedSearchResult[] = []
     let hiddenCount = 0
+    // A missing title was never checked against the filters applied here (the
+    // genres left to smotret's `genres`, or "only with episodes", which it
+    // can't meet), so it only counts as "matching" when there are none.
+    const countHidden =
+      !filters.onlyWithEpisodes && split.include.length === 0 && split.exclude.length === 0
     for (const r of matching) {
       const row = byMal.get(r.id)
       if (!row) {
-        hiddenCount++
+        if (countHidden) hiddenCount++
         continue
       }
       if (filters.onlyWithEpisodes && row.isActive !== 1) continue

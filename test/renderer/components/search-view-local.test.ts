@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Search over the titles this PC has (#571): offline the local results replace
 // the remote ones, online they are the "In your library" section above them.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SearchView from '../../../src/renderer/src/components/views/SearchView.vue'
@@ -683,5 +683,331 @@ describe('SearchView — a title on this PC and on a drive asks for the bare pos
     expect(
       wrapper.find('[data-testid="local-card"] [data-testid="poster-fallback"]').exists()
     ).toBe(true)
+  })
+})
+
+// #798: filters and paging on the remote search.
+describe('SearchView — filters and paging (#798)', () => {
+  const CARD_KEYS = [
+    'id',
+    'numberOfEpisodes',
+    'posterUrlSmall',
+    'season',
+    'title',
+    'titles',
+    'type',
+    'typeTitle',
+    'year'
+  ]
+
+  function row(id: number, extra: Partial<AdvancedSearchResult> = {}): AdvancedSearchResult {
+    return {
+      ...anime(id),
+      myAnimeListScore: 8.6,
+      myAnimeListId: 9000 + id,
+      isAiring: 0,
+      genres: [{ id: 2, title: 'Приключения' }],
+      ...extra
+    }
+  }
+
+  function reply(ids: number[], next: AdvancedSearchCursor | null = null): AdvancedSearchResponse {
+    return { data: ids.map((id) => row(id)), next, source: 'smotret' }
+  }
+
+  function stubWith(
+    overrides: Record<string, unknown>,
+    offline = offlineApi()
+  ): Record<string, Fn> {
+    const target = {
+      ...offline.api,
+      ...trackersApi().api,
+      searchAdvanced: vi.fn().mockResolvedValue(reply([])),
+      searchLocal: vi.fn().mockResolvedValue({ results: [], corpusSize: 0 }),
+      getCachedPosterIds: vi.fn().mockResolvedValue([]),
+      libraryHas: vi.fn().mockResolvedValue(false),
+      libraryGetPriority: vi.fn().mockResolvedValue([]),
+      libraryToggle: vi.fn().mockResolvedValue(true),
+      librarySetPriority: vi.fn().mockResolvedValue(['1']),
+      ...overrides
+    }
+    ;(window as unknown as { api: unknown }).api = new Proxy(target, {
+      get: (t, prop, recv) => (prop in t ? Reflect.get(t, prop, recv) : () => () => {})
+    })
+    return target as unknown as Record<string, Fn>
+  }
+
+  async function openFilters(wrapper: VueWrapper): Promise<void> {
+    if (!wrapper.find('[data-testid="search-filter-panel"]').exists()) {
+      await wrapper.find('[data-testid="filters-toggle"]').trigger('click')
+    }
+  }
+
+  async function debounce(): Promise<void> {
+    vi.advanceTimersByTime(400)
+    await flushPromises()
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('genres with an empty query call searchAdvanced: browsing, with no submit', async () => {
+    const api = stubWith({ searchAdvanced: vi.fn().mockResolvedValue(reply([1, 2])) })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('.gp-chip[data-genre-id="2"]').trigger('click')
+    expect(api.searchAdvanced).not.toHaveBeenCalled()
+    await debounce()
+
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(1)
+    expect(api.searchAdvanced).toHaveBeenCalledWith({ genres: [2] })
+    expect(api.searchLocal).not.toHaveBeenCalled()
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([1, 2])
+    expect(wrapper.find('[data-testid="filters-count"]').text()).toBe('1')
+    expect(wrapper.find('[data-testid="active-chip"]').text()).toContain('Adventure')
+  })
+
+  it('an empty submit with no filter still runs nothing', async () => {
+    const api = stubWith({})
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await submit(wrapper, '   ')
+    expect(api.searchAdvanced).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Search for anime to get started.')
+  })
+
+  it('rapid filter changes inside the debounce run once, with all of them', async () => {
+    const api = stubWith({})
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="type-movie"]').setValue(true)
+    vi.advanceTimersByTime(300)
+    await wrapper.find('[data-testid="status-ongoing"]').trigger('click')
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(api.searchAdvanced).not.toHaveBeenCalled()
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(1)
+    expect(api.searchAdvanced).toHaveBeenCalledWith({ types: ['movie'], status: 'ongoing' })
+  })
+
+  it('a filter change uses the last submitted query, not the box’s unsubmitted text', async () => {
+    const api = stubWith({})
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await submit(wrapper, 'frieren')
+    expect(api.searchAdvanced).toHaveBeenLastCalledWith({ query: 'frieren' })
+
+    await wrapper.find('input.search-input').setValue('half-typ')
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="type-tv"]').setValue(true)
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(2)
+    expect(api.searchAdvanced).toHaveBeenLastCalledWith({ query: 'frieren', types: ['tv'] })
+  })
+
+  it('the "In your library" section is hidden while a filter is active, and the remote drops nothing', async () => {
+    const api = stubWith({
+      searchLocal: vi.fn().mockResolvedValue({ results: [local(2, ['starred'])], corpusSize: 4 }),
+      searchAdvanced: vi.fn().mockResolvedValue(reply([1, 2, 3]))
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await submit(wrapper, 'anime')
+    expect(cardIds(wrapper, '.local-grid')).toEqual([2])
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([1, 3])
+
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="type-movie"]').setValue(true)
+    await debounce()
+    expect(wrapper.find('[data-testid="local-section"]').exists()).toBe(false)
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([1, 2, 3])
+    expect(api.searchLocal).toHaveBeenCalledTimes(1)
+
+    // Clearing the last filter brings the section back for the same query.
+    await wrapper.find('[data-testid="active-chip-remove"]').trigger('click')
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenLastCalledWith({ query: 'anime' })
+    expect(api.searchLocal).toHaveBeenCalledTimes(2)
+    expect(cardIds(wrapper, '.local-grid')).toEqual([2])
+  })
+
+  it('Clear all with no query goes back to the start, with no extra search', async () => {
+    const api = stubWith({ searchAdvanced: vi.fn().mockResolvedValue(reply([1])) })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="type-movie"]').setValue(true)
+    await wrapper.find('[data-testid="status-ongoing"]').trigger('click')
+    await debounce()
+    expect(wrapper.findAll('[data-testid="active-chip"]')).toHaveLength(2)
+
+    await wrapper.find('[data-testid="clear-all-filters"]').trigger('click')
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="active-chips"]').exists()).toBe(false)
+    expect(wrapper.find('.remote-grid').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Search for anime to get started.')
+  })
+
+  it('a failed first page shows the error with a Retry that searches again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const api = stubWith({
+      searchAdvanced: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('smotret down'))
+        .mockResolvedValueOnce(reply([4, 5]))
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await submit(wrapper, 'x')
+    const err = wrapper.find('[data-testid="search-remote-error"]')
+    expect(err.find('p').text()).toBe("Couldn't search smotret-anime. smotret down")
+
+    await err.find('[data-testid="search-retry"]').trigger('click')
+    await flushPromises()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(2)
+    expect(api.searchAdvanced.mock.calls[1]).toEqual(api.searchAdvanced.mock.calls[0])
+    expect(wrapper.find('[data-testid="search-remote-error"]').exists()).toBe(false)
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([4, 5])
+  })
+
+  it('starring, prioritizing and opening a remote card pass exactly the AnimeSearchResult keys', async () => {
+    const api = stubWith({ searchAdvanced: vi.fn().mockResolvedValue(reply([1])) })
+    const wrapper = mount(SearchView)
+    const library = useLibraryStore()
+    library.navigate('search')
+    await flushPromises()
+    await submit(wrapper, 'x')
+
+    await wrapper.find('.remote-grid .star-btn').trigger('click')
+    await flushPromises()
+    expect(api.libraryToggle).toHaveBeenCalledTimes(1)
+    const starred = api.libraryToggle.mock.calls[0][0] as Record<string, unknown>
+    expect(Object.keys(starred).sort()).toEqual(CARD_KEYS)
+    expect(starred).toEqual(anime(1))
+
+    await wrapper.find('.remote-grid .priority-btn').trigger('click')
+    await flushPromises()
+    const prioritized = api.librarySetPriority.mock.calls[0][0] as Record<string, unknown>
+    expect(Object.keys(prioritized).sort()).toEqual(CARD_KEYS)
+
+    await wrapper.find('.remote-grid .acard').trigger('click')
+    expect(Object.keys(library.openedSnapshot(1)!).sort()).toEqual(CARD_KEYS)
+  })
+
+  it('the card meta line shows the known MAL score, and nothing for -1', async () => {
+    stubWith({
+      searchAdvanced: vi.fn().mockResolvedValue({
+        data: [row(1, { myAnimeListScore: 8.6 }), row(2, { myAnimeListScore: -1 })],
+        next: null,
+        source: 'smotret'
+      })
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await submit(wrapper, 'x')
+    const cards = wrapper.findAll('.remote-grid .acard')
+    expect(cards[0].find('[data-testid="card-score"]').text()).toBe('· ★ 8.60')
+    expect(cards[1].find('[data-testid="card-score"]').exists()).toBe(false)
+  })
+
+  it('Load more appends the next page from the cursor, and stars only the appended rows', async () => {
+    const first = Array.from({ length: 50 }, (_, i) => 100 + i)
+    const api = stubWith({
+      searchAdvanced: vi
+        .fn()
+        .mockResolvedValueOnce(reply(first, { phase: 'all', offset: 50 }))
+        .mockResolvedValueOnce(reply([200, 201, 202]))
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('.gp-chip[data-genre-id="2"]').trigger('click')
+    await debounce()
+    expect(wrapper.find('[data-testid="search-count"]').text()).toBe('· 50+ titles')
+    expect(api.libraryHas).toHaveBeenCalledTimes(50)
+    expect(api.libraryGetPriority).toHaveBeenCalledTimes(1)
+
+    await wrapper.find('[data-testid="search-load-more"]').trigger('click')
+    await flushPromises()
+    expect(api.searchAdvanced).toHaveBeenLastCalledWith(
+      { genres: [2] },
+      { phase: 'all', offset: 50 }
+    )
+    expect(wrapper.findAll('.remote-grid .acard')).toHaveLength(53)
+    expect(api.libraryHas).toHaveBeenCalledTimes(53)
+    expect(api.libraryHas.mock.calls.slice(50).map(([id]) => id)).toEqual([200, 201, 202])
+    expect(wrapper.find('[data-testid="search-count"]').text()).toBe('· 53 titles')
+    expect(wrapper.find('[data-testid="search-load-more"]').exists()).toBe(false)
+  })
+
+  it('a failed Load more keeps every loaded card and shows its error with Retry under the grid', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const api = stubWith({
+      searchAdvanced: vi
+        .fn()
+        .mockResolvedValueOnce(reply([1, 2], { phase: 'all', offset: 50 }))
+        .mockRejectedValueOnce(new Error('HTTP 404'))
+        .mockResolvedValueOnce(reply([3]))
+    })
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await submit(wrapper, 'x')
+    await wrapper.find('[data-testid="search-load-more"]').trigger('click')
+    await flushPromises()
+
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([1, 2])
+    const more = wrapper.find('[data-testid="search-more-error"]')
+    expect(more.text()).toContain("Couldn't load more from smotret-anime. HTTP 404")
+    expect(wrapper.find('[data-testid="search-remote-error"]').exists()).toBe(false)
+
+    await more.find('[data-testid="search-more-retry"]').trigger('click')
+    await flushPromises()
+    expect(api.searchAdvanced.mock.calls[2]).toEqual([{ query: 'x' }, { phase: 'all', offset: 50 }])
+    expect(cardIds(wrapper, '.remote-grid')).toEqual([1, 2, 3])
+    expect(wrapper.find('[data-testid="search-more-error"]').exists()).toBe(false)
+  })
+
+  it('offline: the panel is disabled with its note; a filter change runs once on the online edge', async () => {
+    const offline = offlineApi('online')
+    const api = stubWith({ searchAdvanced: vi.fn().mockResolvedValue(reply([1])) }, offline)
+    const wrapper = mount(SearchView)
+    await flushPromises()
+    await openFilters(wrapper)
+    await wrapper.find('[data-testid="type-movie"]').setValue(true)
+    await wrapper.find('[data-testid="status-ongoing"]').trigger('click')
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(1)
+
+    offline.emit('offline-manual')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="filters-offline-note"]').text()).toBe(
+      'Filters need an internet connection. Searching titles saved on this PC.'
+    )
+    expect((wrapper.find('[data-testid="type-tv"]').element as HTMLInputElement).disabled).toBe(
+      true
+    )
+    // The chips stay usable: removing one offline waits for the connection.
+    await wrapper.findAll('[data-testid="active-chip-remove"]')[0].trigger('click')
+    await debounce()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(1)
+
+    offline.emit('online')
+    await flushPromises()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(2)
+    expect(api.searchAdvanced).toHaveBeenLastCalledWith({ status: 'ongoing' })
+    offline.emit('offline-auto')
+    await flushPromises()
+    offline.emit('online')
+    await flushPromises()
+    expect(api.searchAdvanced).toHaveBeenCalledTimes(2)
   })
 })

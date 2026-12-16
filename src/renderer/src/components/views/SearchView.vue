@@ -3,22 +3,40 @@ import { ref, reactive, computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import AnimeCard from '../shared/AnimeCard.vue';
 import OfflineNotice from '../shared/OfflineNotice.vue';
+import SearchFilterPanel from '../search/SearchFilterPanel.vue';
+import ActiveFilterChips from '../search/ActiveFilterChips.vue';
 import { useLibraryStore } from '../../stores/library';
 import { useOfflineStore } from '../../stores/offline';
+import { useSearchStore, type SearchPanelFilters } from '../../stores/search';
 import { useTrackersStore } from '../../stores/trackers';
 import { POSTER_SCHEME } from '../../utils';
-import { ipcErrorText } from '../../lib/ipc-error';
 
 const libraryStore = useLibraryStore();
 // The cards' list-status pill (#783): the primary's live status, by smotret id.
 const trackersStore = useTrackersStore();
 const { isOffline } = storeToRefs(useOfflineStore());
-// A search submitted offline runs once on the next online edge (#568).
+// The remote search's filters, submitted query and pages (#798). The store
+// outlives this view's state only across a remount; Search is `v-show`.
+const searchStore = useSearchStore();
+const {
+  filters,
+  results,
+  next,
+  loading,
+  loadingMore,
+  error: remoteError,
+  moreError,
+  searched,
+  isActive: filtersActive,
+  activeChips
+} = storeToRefs(searchStore);
+// A search submitted offline, or a filter changed offline, runs once on the
+// next online edge (#568).
 let pendingOfflineQuery = false;
 watch(isOffline, (offline) => {
   if (!offline && pendingOfflineQuery) {
     pendingOfflineQuery = false;
-    void search();
+    void runSearch();
   }
 });
 
@@ -31,26 +49,47 @@ function focusInput(): void {
 }
 
 defineExpose({ focusInput });
-const results = ref<AnimeSearchResult[]>([]);
-const loading = ref(false);
-const searched = ref(false);
-// The last submit's `searchAdvanced` failure (#781); cleared on each submit.
-const remoteError = ref<string | null>(null);
 const starredIds = reactive(new Set<number>());
 const priorityIds = reactive(new Set<number>());
 
-// Client-side type filter over the current result set (distinct typeTitles).
-const typeFilter = ref('all');
-const availableTypes = computed(() => {
-  const set = new Set<string>();
-  for (const a of results.value) if (a.typeTitle) set.add(a.typeTitle);
-  return Array.from(set);
-});
-const filteredResults = computed(() =>
-  typeFilter.value === 'all'
-    ? results.value
-    : results.value.filter((a) => a.typeTitle === typeFilter.value)
+// The filter panel, collapsed by default. A filter change re-runs after a
+// 400 ms debounce, with the last submitted query, never the box's unsubmitted
+// text.
+const filtersOpen = ref(false);
+const FILTER_DEBOUNCE_MS = 400;
+let filterTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelFilterRun(): void {
+  if (filterTimer !== null) clearTimeout(filterTimer);
+  filterTimer = null;
+}
+
+watch(
+  filters,
+  () => {
+    cancelFilterRun();
+    filterTimer = setTimeout(() => {
+      filterTimer = null;
+      onFiltersChanged();
+    }, FILTER_DEBOUNCE_MS);
+  },
+  { deep: true }
 );
+
+function onFiltersChanged(): void {
+  if (!searchStore.query && !filtersActive.value) {
+    // Nothing left to search: back to the start.
+    pendingOfflineQuery = false;
+    searchStore.reset();
+    clearLocal();
+    return;
+  }
+  void runSearch();
+}
+
+function setFilter(key: keyof SearchPanelFilters, value: unknown): void {
+  searchStore.setFilter(key, value as never);
+}
 
 // Local search over the titles this PC has (#571). Offline it replaces the
 // remote results; online it is the "In your library" section above them.
@@ -108,10 +147,11 @@ const shownLocal = computed(() =>
     ? localResults.value
     : localResults.value.slice(0, LOCAL_SECTION_MAX)
 );
-// Remote results already shown in "In your library" are dropped by id.
+// Remote results already shown in "In your library" are dropped by id. With a
+// filter active the section is hidden, so nothing is dropped.
 const remoteResults = computed(() => {
   const shown = new Set(shownLocal.value.map((a) => a.id));
-  return filteredResults.value.filter((a) => !shown.has(a.id));
+  return results.value.filter((a) => !shown.has(a.id));
 });
 
 // The Starred badge follows the star, not the snapshot the search returned.
@@ -193,14 +233,23 @@ async function setLocalFilter(
   }
 }
 
-async function search(): Promise<void> {
-  const q = query.value.trim();
-  if (!q) return;
+function submit(): void {
+  searchStore.setQuery(query.value);
+  void runSearch();
+}
+
+// The submitted query with the current filters. An empty query is a search
+// too when a filter is set: that is browsing (#798).
+async function runSearch(): Promise<void> {
+  cancelFilterRun();
+  const q = searchStore.query;
+  const filtered = filtersActive.value;
+  if (!q && !filtered) return;
   const short = [...q].length < LOCAL_MIN_CODE_POINTS;
   if (isOffline.value) {
     pendingOfflineQuery = true;
-    tooShort.value = short;
-    if (short) {
+    tooShort.value = !!q && short;
+    if (!q || short) {
       clearLocal();
       return;
     }
@@ -209,42 +258,48 @@ async function search(): Promise<void> {
   }
 
   tooShort.value = false;
-  loading.value = true;
-  searched.value = true;
-  remoteError.value = null;
-  typeFilter.value = 'all';
-  // The local query goes first, so its section paints while the remote loads.
+  // "In your library" is a title-match aid: it runs only for a query with no
+  // filter. Its query goes first, so its section paints while the remote loads.
   let localDone: Promise<void> = Promise.resolve();
-  if (short) clearLocal();
+  if (short || filtered) clearLocal();
   else localDone = runLocal(q);
+  if (await searchStore.run()) await overlay(results.value, true);
+  await localDone;
+}
+
+// The star/priority overlay on its own (#781): its failure keeps the results.
+// "Load more" passes the appended rows only.
+async function overlay(rows: AdvancedSearchResult[], withPriority: boolean): Promise<void> {
   try {
-    const response = await window.api.searchAdvanced({ query: q });
-    results.value = response.data;
-  } catch (err) {
-    console.error('Search failed:', err);
-    results.value = [];
-    remoteError.value = ipcErrorText(err);
-  }
-  // The star/priority overlay on its own (#781): its failure keeps the results.
-  try {
-    if (!remoteError.value) {
-      // One call for the whole result set — cheaper than the N sequential
-      // `libraryHas` round-trips below, which predate it.
-      await loadPriority();
-      for (const anime of results.value) {
-        if (await window.api.libraryHas(anime.id)) {
-          starredIds.add(anime.id);
-        } else {
-          starredIds.delete(anime.id);
-        }
+    // One call for the whole priority list, cheaper than the N sequential
+    // `libraryHas` round-trips below, which predate it.
+    if (withPriority) await loadPriority();
+    for (const anime of rows) {
+      if (await window.api.libraryHas(anime.id)) {
+        starredIds.add(anime.id);
+      } else {
+        starredIds.delete(anime.id);
       }
     }
   } catch (err) {
     console.error('Search star overlay failed:', err);
-  } finally {
-    loading.value = false;
   }
-  await localDone;
+}
+
+async function loadMore(): Promise<void> {
+  await overlay(await searchStore.loadMore(), false);
+}
+
+async function retry(): Promise<void> {
+  const firstPage = !moreError.value;
+  await overlay(await searchStore.retry(), firstPage);
+}
+
+// The `library` record shape: a search row carries the filters' extra fields
+// (#798), and starring stores the card as given, so only these keys go.
+function searchCard(a: AnimeSearchResult): AnimeSearchResult {
+  const { id, title, titles, posterUrlSmall, numberOfEpisodes, type, typeTitle, year, season } = a;
+  return { id, title, titles, posterUrlSmall, numberOfEpisodes, type, typeTitle, year, season };
 }
 
 // A local hit without its search-only fields, so starring it from here stores
@@ -252,11 +307,11 @@ async function search(): Promise<void> {
 // `anime-poster://<id>`, as the Shared Libraries tab stars it: that form keeps
 // serving from the snapshot cache once the drive is unplugged (#582).
 function plain(a: LocalSearchResult): AnimeSearchResult {
-  const { id, title, titles, numberOfEpisodes, type, typeTitle, year, season } = a;
-  const posterUrlSmall = a.posterUrlSmall.startsWith(`${POSTER_SCHEME}shared/`)
-    ? `${POSTER_SCHEME}${id}`
-    : a.posterUrlSmall;
-  return { id, title, titles, posterUrlSmall, numberOfEpisodes, type, typeTitle, year, season };
+  const card = searchCard(a);
+  if (a.posterUrlSmall.startsWith(`${POSTER_SCHEME}shared/`)) {
+    card.posterUrlSmall = `${POSTER_SCHEME}${a.id}`;
+  }
+  return card;
 }
 
 async function toggleStar(anime: AnimeSearchResult): Promise<void> {
@@ -286,8 +341,8 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
   <main class="search-view">
     <header class="topbar">
       <h2>Search</h2>
-      <span v-if="searched && !loading && !isOffline" class="sub"
-        >· {{ results.length }} titles</span
+      <span v-if="searched && !loading && !isOffline" class="sub" data-testid="search-count"
+        >· {{ results.length }}{{ next ? '+' : '' }} titles</span
       >
       <span
         v-else-if="isOffline && !(localSearched && corpusSize === 0)"
@@ -297,28 +352,63 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
       >
     </header>
     <div class="body">
-      <form class="search-wrap" @submit.prevent="search">
-        <svg
-          class="search-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+      <div class="search-row">
+        <form class="search-wrap" @submit.prevent="submit">
+          <svg
+            class="search-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+            />
+          </svg>
+          <input
+            ref="searchInput"
+            v-model="query"
+            type="text"
+            class="search-input"
+            placeholder="Search anime by title…"
           />
-        </svg>
-        <input
-          ref="searchInput"
-          v-model="query"
-          type="text"
-          class="search-input"
-          placeholder="Search anime by title…"
-        />
-      </form>
+        </form>
+        <button
+          type="button"
+          class="filters-toggle"
+          :class="{ open: filtersOpen }"
+          :aria-expanded="filtersOpen"
+          data-testid="filters-toggle"
+          @click="filtersOpen = !filtersOpen"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 5h18M6 12h12M10 19h4" />
+          </svg>
+          Filters
+          <span v-if="activeChips.length > 0" class="tab-badge" data-testid="filters-count">{{
+            activeChips.length
+          }}</span>
+        </button>
+      </div>
+      <SearchFilterPanel
+        v-if="filtersOpen"
+        :filters="filters"
+        :disabled="isOffline"
+        @set="setFilter"
+      />
+      <ActiveFilterChips
+        :chips="activeChips"
+        @remove="searchStore.clearFilter"
+        @clear-all="searchStore.clearAll"
+      />
 
       <template v-if="isOffline">
         <div v-if="tooShort" class="status-text" data-testid="local-too-short">
@@ -459,27 +549,6 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
         >
           <h3>Search results</h3>
         </div>
-        <div v-if="availableTypes.length > 1" class="filter-row">
-          <div class="pill-tabs">
-            <button
-              class="pill-tab"
-              :class="{ active: typeFilter === 'all' }"
-              @click="typeFilter = 'all'"
-            >
-              All
-            </button>
-            <button
-              v-for="t in availableTypes"
-              :key="t"
-              class="pill-tab"
-              :class="{ active: typeFilter === t }"
-              @click="typeFilter = t"
-            >
-              {{ t }}
-            </button>
-          </div>
-        </div>
-
         <div v-if="loading" class="status-text">Searching…</div>
         <div v-else-if="remoteResults.length > 0" class="poster-grid remote-grid">
           <AnimeCard
@@ -489,9 +558,9 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
             :starred="starredIds.has(anime.id)"
             :prioritized="priorityIds.has(anime.id)"
             :list-rate="trackersStore.cardRateFor(anime.id)"
-            @toggle-star="toggleStar"
-            @toggle-priority="togglePriority"
-            @click="libraryStore.openAnime(anime.id, undefined, anime)"
+            @toggle-star="toggleStar(searchCard(anime))"
+            @toggle-priority="togglePriority(searchCard(anime))"
+            @click="libraryStore.openAnime(anime.id, undefined, searchCard(anime))"
           />
         </div>
         <div v-else-if="remoteError" class="empty-state" data-testid="search-remote-error">
@@ -505,6 +574,9 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
             </svg>
           </div>
           <p>Couldn't search smotret-anime. {{ remoteError }}</p>
+          <button type="button" class="retry-btn" data-testid="search-retry" @click="retry">
+            Retry
+          </button>
         </div>
         <div v-else-if="searched && shownLocal.length === 0" class="empty-state">
           <div class="es-icon">
@@ -516,9 +588,29 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
               />
             </svg>
           </div>
-          <p>No titles match your search.</p>
+          <p v-if="next">No matches yet. Load more to keep looking.</p>
+          <p v-else>No titles match your search.</p>
         </div>
         <div v-else-if="!searched" class="status-text">Search for anime to get started.</div>
+
+        <div v-if="!loading && searched && !remoteError" class="more-row">
+          <div v-if="moreError" class="more-error" data-testid="search-more-error">
+            <span>Couldn't load more from smotret-anime. {{ moreError }}</span>
+            <button type="button" class="retry-btn" data-testid="search-more-retry" @click="retry">
+              Retry
+            </button>
+          </div>
+          <button
+            v-else-if="next"
+            type="button"
+            class="retry-btn"
+            data-testid="search-load-more"
+            :disabled="loadingMore"
+            @click="loadMore"
+          >
+            {{ loadingMore ? 'Loading…' : 'Load more' }}
+          </button>
+        </div>
       </template>
     </div>
   </main>
@@ -563,9 +655,87 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
   padding: var(--pad-y) var(--pad-x) 48px;
 }
 
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .search-wrap {
   position: relative;
+  flex: 1;
   max-width: 560px;
+}
+
+.filters-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 15px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filters-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+.filters-toggle:hover,
+.filters-toggle.open {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.filters-toggle .tab-badge {
+  margin-left: 0;
+  background: var(--accent);
+}
+
+.more-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 22px;
+}
+
+.more-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: 0.9rem;
+}
+
+.retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  padding: 8px 14px;
+  border-radius: var(--radius-btn);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.retry-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.retry-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .search-icon {

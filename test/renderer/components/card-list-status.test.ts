@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The list-status pill on the grids' cards (#783): the primary tracker's
 // status, read from the real trackers store with no per-card IPC.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import SearchView from '../../../src/renderer/src/components/views/SearchView.vue'
@@ -81,6 +81,17 @@ async function search(wrapper: VueWrapper, q = 'kashita'): Promise<void> {
   await flushPromises()
 }
 
+// A type checkbox in the filter panel (#798), then the 400 ms debounce, which
+// re-runs the search with the submitted query.
+async function setType(wrapper: VueWrapper, type: string, on: boolean): Promise<void> {
+  if (!wrapper.find('[data-testid="search-filter-panel"]').exists()) {
+    await wrapper.find('[data-testid="filters-toggle"]').trigger('click')
+  }
+  await wrapper.find(`[data-testid="type-${type}"]`).setValue(on)
+  vi.advanceTimersByTime(400)
+  await flushPromises()
+}
+
 const pillOf = (wrapper: VueWrapper, smotretId: number) =>
   wrapper
     .findAll('.acard')
@@ -93,6 +104,10 @@ function shikimoriOnly(rates: TrackerRateEntry[]): TrackersApi {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('Search — the card list-status pill (#783)', () => {
@@ -150,10 +165,19 @@ describe('Search — the card list-status pill (#783)', () => {
   })
 
   it('20 listed results: 20 pills, no trackerGetRate, no trackerGetRates past the store’s own', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const ids = Array.from({ length: 20 }, (_, i) => 101 + i)
     const results = ids.map((id, i) => anime(id, i % 2 ? 'Movie' : 'TV'))
+    // The type filter is smotret's now (#798): the stub answers it.
+    const searchAdvanced = vi.fn(async (f: AdvancedSearchFilters) => ({
+      data: f.types
+        ? results.filter((a) => f.types!.includes(a.type as SmotretSeriesType))
+        : results,
+      next: null,
+      source: 'smotret'
+    }))
     stubApi(
-      { searchAdvanced: vi.fn().mockResolvedValue({ data: results }) },
+      { searchAdvanced },
       shikimoriOnly(ids.map((id) => listed('shikimori', 9000 + id, id, 'planned')))
     )
     const wrapper = mount(SearchView)
@@ -163,33 +187,41 @@ describe('Search — the card list-status pill (#783)', () => {
 
     await search(wrapper)
     expect(wrapper.findAll('.remote-grid [data-testid="card-list-status"]')).toHaveLength(20)
-    const tabs = wrapper.findAll('.pill-tab')
-    await tabs.find((t) => t.text() === 'Movie')!.trigger('click')
+    await setType(wrapper, 'movie', true)
+    expect(searchAdvanced).toHaveBeenLastCalledWith({ query: 'kashita', types: ['movie'] })
     expect(wrapper.findAll('.remote-grid [data-testid="card-list-status"]')).toHaveLength(10)
-    await tabs.find((t) => t.text() === 'All')!.trigger('click')
-    await flushPromises()
+    await setType(wrapper, 'movie', false)
 
+    expect(searchAdvanced).toHaveBeenCalledTimes(3)
     expect(wrapper.findAll('.remote-grid [data-testid="card-list-status"]')).toHaveLength(20)
     expect(trackerCalls.trackerGetRate ?? 0).toBe(0)
     expect(trackerCalls.trackerGetRates).toBe(ratesAtInit)
   })
 
-  it('a parent re-render passes each card the same listRate object', async () => {
-    stubApi(
-      { searchAdvanced: vi.fn().mockResolvedValue({ data: [anime(101), anime(102, 'Movie')] }) },
-      shikimoriOnly([listed('shikimori', 9001, 101, 'watching', 3)])
-    )
+  it('a filter-driven re-render passes each card the same listRate object', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // Each answer is a fresh copy, so every filter change re-renders the grid
+    // with new row objects.
+    const searchAdvanced = vi.fn(async () => ({
+      data: [anime(101), anime(102, 'Movie')],
+      next: null,
+      source: 'smotret'
+    }))
+    stubApi({ searchAdvanced }, shikimoriOnly([listed('shikimori', 9001, 101, 'watching', 3)]))
     const wrapper = mount(SearchView)
     await search(wrapper)
     const card = () =>
       wrapper.findAllComponents(AnimeCard).find((c) => c.props('anime').id === 101)!
     const before = card().props('listRate')
+    const rowBefore = card().props('anime')
     expect(before).toMatchObject({ status: 'watching', episodes: 3 })
 
-    const tabs = wrapper.findAll('.pill-tab')
-    await tabs.find((t) => t.text() === 'TV')!.trigger('click')
+    await setType(wrapper, 'tv', true)
+    expect(searchAdvanced).toHaveBeenCalledTimes(2)
+    expect(card().props('anime')).not.toBe(rowBefore)
     expect(card().props('listRate')).toBe(before)
-    await tabs.find((t) => t.text() === 'All')!.trigger('click')
+    await setType(wrapper, 'tv', false)
+    expect(searchAdvanced).toHaveBeenCalledTimes(3)
     expect(card().props('listRate')).toBe(before)
   })
 

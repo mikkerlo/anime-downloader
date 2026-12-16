@@ -49,7 +49,9 @@ beforeEach(() => {
 })
 
 describe('SearchView', () => {
-  it('renders a card per result and a type filter that narrows them', async () => {
+  // #798: the client-side type pills are gone; the panel's server-side type
+  // filter supersedes them.
+  it('renders a card per result, with no client-side type pills over them', async () => {
     stubApi({
       searchAdvanced: vi
         .fn()
@@ -64,12 +66,7 @@ describe('SearchView', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.poster-grid .acard')).toHaveLength(3)
-    // Two distinct typeTitles → "All" + TV + Movie.
-    const tabs = wrapper.findAll('.pill-tab')
-    expect(tabs.map((t) => t.text())).toEqual(['All', 'TV', 'Movie'])
-
-    await tabs[2].trigger('click') // Movie
-    expect(wrapper.findAll('.poster-grid .acard')).toHaveLength(1)
+    expect(wrapper.findAll('.pill-tab').map((t) => t.text())).not.toContain('Movie')
   })
 
   it('reflects the priority flag on result cards and promotes through librarySetPriority', async () => {
@@ -179,7 +176,7 @@ describe('SearchView', () => {
     await wrapper.find('input.search-input').setValue('x')
     await wrapper.find('form.search-wrap').trigger('submit')
     await flushPromises()
-    const err = wrapper.find('[data-testid="search-remote-error"]')
+    const err = wrapper.find('[data-testid="search-remote-error"] p')
     expect(err.text()).toBe("Couldn't search smotret-anime. HTTP 502")
     expect(err.text()).not.toContain('invoking remote method')
   })

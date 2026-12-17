@@ -279,6 +279,8 @@ export const CHANNELS = {
   SEARCH_ADVANCED: 'search:advanced',
   SEARCH_LOCAL: 'search:local',
   SET_SETTING: 'set-setting',
+  SMOTRET_PROBE_DOMAINS: 'smotret:probe-domains',
+  SMOTRET_SET_DOMAIN: 'smotret:set-domain',
   VALIDATE_TOKEN: 'validate-token'
 } as const
 

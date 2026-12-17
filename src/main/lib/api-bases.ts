@@ -2,9 +2,11 @@
 // servers. `index.ts` applies the overrides once at startup; packaged builds
 // ignore them.
 import { SHIKIMORI_ORIGIN } from '../../shared/shikimori'
+import { DEFAULT_SMOTRET_DOMAIN, smotretHostOf } from '../../shared/smotret-domains'
 
 // smotret moved off `.ru` in November 2026 (#684); its `.ru` hosts now answer
-// poster URLs with a "site moved" HTML page.
+// poster URLs with a "site moved" HTML page. Since #801 the host is the
+// `smotretDomain` setting; these are its `.app` default.
 export const SMOTRET_ORIGIN = 'https://smotret-anime.app'
 export const SMOTRET_API_BASE = `${SMOTRET_ORIGIN}/api`
 export const LEGACY_SMOTRET_HOSTS: readonly string[] = [
@@ -12,7 +14,21 @@ export const LEGACY_SMOTRET_HOSTS: readonly string[] = [
   'smotretanime.ru',
   'anime-365.ru'
 ]
+/**
+ * Every host smotret has served from (#801): a stored URL on any of them is
+ * moved to the chosen one. `.com` is not offered as a choice, but the API has
+ * handed out `.com` poster URLs.
+ */
+export const KNOWN_SMOTRET_HOSTS: readonly string[] = [
+  ...LEGACY_SMOTRET_HOSTS,
+  'smotret-anime.app',
+  'smotret-anime.co',
+  'smotret-anime.org',
+  'smotret-anime.com'
+]
 export const SMOTRET_API_BASE_ENV = 'ANIME_DL_SMOTRET_API_BASE'
+/** In an `ANIME_DL_SMOTRET_API_BASE` value, replaced by the chosen domain's id on every read (#801). */
+export const SMOTRET_DOMAIN_TOKEN = '{domain}'
 export const SHIKIMORI_ORIGIN_ENV = 'ANIME_DL_SHIKIMORI_ORIGIN'
 /** AniList's GraphQL endpoint (#703). Every query and mutation is a POST to it. */
 export const ANILIST_ORIGIN = 'https://graphql.anilist.co'
@@ -25,8 +41,10 @@ export const MAL_OAUTH_BASE = 'https://myanimelist.net/v1/oauth2'
 export const MAL_API_BASE_ENV = 'ANIME_DL_MAL_API_BASE'
 export const MAL_OAUTH_BASE_ENV = 'ANIME_DL_MAL_OAUTH_BASE'
 
-let smotretBase = SMOTRET_API_BASE
-let smotretSiteOrigin = SMOTRET_ORIGIN
+// The smotret base is derived on every read from these two, so a domain switch
+// can't leave a stale base behind (#801).
+let smotretOverride: string | null = null
+let smotretDomain: SmotretDomain = DEFAULT_SMOTRET_DOMAIN
 let shikiOrigin = SHIKIMORI_ORIGIN
 let anilistGraphqlOrigin = ANILIST_ORIGIN
 let malApi = MAL_API_BASE
@@ -47,32 +65,54 @@ export function applyApiBaseOverrides(env: NodeJS.ProcessEnv, isPackaged: boolea
     const value = env[name]?.trim()
     return !isPackaged && value ? value.replace(/\/+$/, '') : fallback
   }
-  smotretBase = pick(SMOTRET_API_BASE_ENV, SMOTRET_API_BASE)
-  smotretSiteOrigin = smotretBase === SMOTRET_API_BASE ? SMOTRET_ORIGIN : siteRootOf(smotretBase)
+  const smotret = pick(SMOTRET_API_BASE_ENV, SMOTRET_API_BASE)
+  smotretOverride = smotret === SMOTRET_API_BASE ? null : smotret
   shikiOrigin = pick(SHIKIMORI_ORIGIN_ENV, SHIKIMORI_ORIGIN)
   anilistGraphqlOrigin = pick(ANILIST_ORIGIN_ENV, ANILIST_ORIGIN)
   malApi = pick(MAL_API_BASE_ENV, MAL_API_BASE)
   malOauth = pick(MAL_OAUTH_BASE_ENV, MAL_OAUTH_BASE)
 }
 
-export function smotretApiBase(): string {
-  return smotretBase
+/** The smotret address every following request uses (#801); `index.ts` applies the stored one. */
+export function setSmotretDomain(domain: SmotretDomain): void {
+  smotretDomain = domain
+}
+
+export function getSmotretDomain(): SmotretDomain {
+  return smotretDomain
 }
 
 /**
- * The site the subtitle, mp4-fallback and legacy-redirect URLs are built on.
- * Follows an `ANIME_DL_SMOTRET_API_BASE` override, so a stubbed run keeps
- * those requests on the stub too.
+ * The API base for `domain`: `https://smotret-anime.<domain>/api`, or the
+ * `ANIME_DL_SMOTRET_API_BASE` override with `{domain}` substituted. An
+ * override with no `{domain}` is returned as is, for every domain.
+ */
+export function smotretApiBaseFor(domain: SmotretDomain): string {
+  if (smotretOverride !== null) return smotretOverride.replaceAll(SMOTRET_DOMAIN_TOKEN, domain)
+  return `https://${smotretHostOf(domain)}/api`
+}
+
+export function smotretApiBase(): string {
+  return smotretApiBaseFor(smotretDomain)
+}
+
+/**
+ * The site the subtitle, mp4-fallback and stored-URL redirects are built on:
+ * the chosen domain's origin. Follows an `ANIME_DL_SMOTRET_API_BASE` override,
+ * so a stubbed run keeps those requests on the stub too.
  */
 export function smotretOrigin(): string {
-  return smotretSiteOrigin
+  if (smotretOverride === null) return `https://${smotretHostOf(smotretDomain)}`
+  return siteRootOf(smotretApiBase())
 }
 
 /**
- * The same path and query on `smotretOrigin()` for an http(s) URL on a legacy
- * smotret host (`www.` included); `null` for anything else, live mirrors too.
+ * The same path, query and hash on `smotretOrigin()` for an http(s) URL on
+ * any known smotret host (`www.` included). `null` for any other URL, and for
+ * one already on the chosen host, so a redirect through the request gate
+ * can't loop (#801).
  */
-export function rewriteLegacySmotretUrl(url: string): string | null {
+export function rewriteSmotretUrl(url: string): string | null {
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -81,8 +121,9 @@ export function rewriteLegacySmotretUrl(url: string): string | null {
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
   const host = parsed.hostname.replace(/^www\./, '')
-  if (!LEGACY_SMOTRET_HOSTS.includes(host)) return null
-  return `${smotretOrigin()}${parsed.pathname}${parsed.search}${parsed.hash}`
+  if (!KNOWN_SMOTRET_HOSTS.includes(host)) return null
+  const rewritten = `${smotretOrigin()}${parsed.pathname}${parsed.search}${parsed.hash}`
+  return rewritten === url ? null : rewritten
 }
 
 export function shikimoriOrigin(): string {

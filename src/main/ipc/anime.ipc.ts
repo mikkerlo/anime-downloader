@@ -3,6 +3,9 @@ import { CHANNELS } from '@shared/ipc/channels'
 import type { AppDeps } from './index'
 import type { EpisodeDetail } from '../smotret-api'
 import { OfflineError } from '../lib/net'
+import { setSmotretDomain, smotretApiBaseFor } from '../lib/api-bases'
+import { probeSmotretDomains } from '../lib/smotret-domain-probe'
+import { normalizeSmotretDomain } from '@shared/smotret-domains'
 import { buildCorpus, searchLocal, type LocalSearchSnapshot } from '../lib/local-search'
 import { sanitizeAdvancedFilters, sanitizeCursor, searchAdvanced } from '../lib/smotret-search'
 import { createShikimoriSearch } from '../lib/shikimori-search'
@@ -31,6 +34,29 @@ export function register({
   }
 
   ipcMain.handle(CHANNELS.VALIDATE_TOKEN, () => smotretApi.validateToken())
+
+  // The smotret address (#801). Applied before it is returned, so the next
+  // request uses it; the old host may have been the one that was down, so an
+  // `offline-auto` app probes again. `set-setting` refuses the key.
+  ipcMain.handle(CHANNELS.SMOTRET_SET_DOMAIN, (_event, raw: unknown): SmotretDomain => {
+    if (normalizeSmotretDomain(raw) !== raw) {
+      throw new Error(`smotret:set-domain: unknown domain ${JSON.stringify(raw)}`)
+    }
+    const domain = raw as SmotretDomain
+    store.set('smotretDomain', domain)
+    setSmotretDomain(domain)
+    if (offlineService.getState().mode === 'offline-auto') void offlineService.retryNow()
+    return domain
+  })
+
+  ipcMain.handle(
+    CHANNELS.SMOTRET_PROBE_DOMAINS,
+    (): Promise<SmotretDomainProbe[]> =>
+      probeSmotretDomains({
+        baseFor: smotretApiBaseFor,
+        offlineMode: () => offlineService.getState().mode
+      })
+  )
 
   // The filtered catalogue search (#798); a plain title search is `{ query }`.
   // The filters are sanitized, never thrown on, and the cursor is the `next`

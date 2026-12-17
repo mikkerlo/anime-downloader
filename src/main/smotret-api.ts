@@ -1,4 +1,4 @@
-import { rewriteLegacySmotretUrl, smotretApiBase, smotretOrigin } from './lib/api-bases'
+import { rewriteSmotretUrl, smotretApiBase, smotretOrigin } from './lib/api-bases'
 import { isImageBytes } from './lib/image-signature'
 import { fetchWithTimeout } from './lib/net'
 import { buildSeriesSearchPath } from './lib/smotret-search'
@@ -236,7 +236,7 @@ export class SmotretApi {
   async fetchPoster(posterUrl: string): Promise<Buffer | null> {
     if (!posterUrl) return null
     try {
-      const response = await fetchWithTimeout(rewriteLegacySmotretUrl(posterUrl) ?? posterUrl, {
+      const response = await fetchWithTimeout(rewriteSmotretUrl(posterUrl) ?? posterUrl, {
         headers: { 'User-Agent': USER_AGENT }
       })
       if (!response.ok || !response.body) return null

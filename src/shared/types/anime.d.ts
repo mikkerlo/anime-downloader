@@ -209,3 +209,24 @@ interface RecentlyViewedEntry {
   /** Stamped by main, in ms. */
   viewedAt: number
 }
+
+/** The smotret-anime address the app uses (#801): `smotret-anime.<id>`. */
+type SmotretDomain = 'app' | 'co' | 'org'
+
+/**
+ * One row of `smotret:probe-domains` (#801). `offline` means no request was
+ * sent; `offlineMode` says which offline state blocked it.
+ */
+interface SmotretDomainProbe {
+  domain: SmotretDomain
+  state: 'ok' | 'http-error' | 'unreachable' | 'offline'
+  /** The HTTP status, for `ok` and `http-error`. */
+  status?: number
+  /** The round trip, for `ok` and `http-error`. */
+  ms?: number
+  /** The transport error, for `unreachable`. */
+  error?: string
+  /** `unreachable` because no answer came within the probe's deadline. */
+  timedOut?: boolean
+  offlineMode?: 'offline-auto' | 'offline-manual'
+}

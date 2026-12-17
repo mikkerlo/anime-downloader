@@ -4,6 +4,9 @@ import { subscribe } from './subscribe'
 
 const api = {
   validateToken: () => ipcRenderer.invoke(CHANNELS.VALIDATE_TOKEN),
+  smotretSetDomain: (domain: SmotretDomain) =>
+    ipcRenderer.invoke(CHANNELS.SMOTRET_SET_DOMAIN, domain),
+  smotretProbeDomains: () => ipcRenderer.invoke(CHANNELS.SMOTRET_PROBE_DOMAINS),
   searchAdvanced: (filters: AdvancedSearchFilters, cursor?: AdvancedSearchCursor) =>
     ipcRenderer.invoke(CHANNELS.SEARCH_ADVANCED, filters, cursor),
   searchLocal: (query: string, filters?: LocalSearchFilters) =>

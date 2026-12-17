@@ -120,6 +120,8 @@ describe("ConnectorsTab — the token autosave's loaded gate", () => {
   afterEach(() => vi.useRealTimers())
 
   it('does not autosave the hydrated token, autosaves an edit, and calls no Shikimori channel', async () => {
+    // Every key reads 'stored-token', `smotretDomain` too (#801): the tab
+    // normalizes that to `.app` and writes nothing, which this case relies on.
     fake.api.getSetting.mockResolvedValue('stored-token')
     const wrapper = mount(ConnectorsTab)
     await flushPromises()

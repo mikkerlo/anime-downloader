@@ -348,6 +348,26 @@ describe('settings IPC — set-setting root-key denylist (#450)', () => {
     })
   })
 
+  // The smotret address (#801) is applied by its own channel; a bare write
+  // would persist a domain main never uses. It stays readable.
+  describe('smotretDomain (#801)', () => {
+    beforeEach(() => {
+      store.set('smotretDomain', 'org')
+    })
+
+    it('set-setting refuses it, and a dot path under it, naming smotret:set-domain', async () => {
+      await expect(setSetting('smotretDomain', 'co')).rejects.toThrow(
+        "set-setting refuses 'smotretDomain' — use smotret:set-domain"
+      )
+      await expect(setSetting('smotretDomain.x', 'co')).rejects.toThrow(/smotret:set-domain/)
+      expect(store.get('smotretDomain')).toBe('org')
+    })
+
+    it('get-setting still reads it', async () => {
+      expect(await getSetting('smotretDomain')).toBe('org')
+    })
+  })
+
   it('keeps `storageMode` out of ROOT_KEYS, so the denylist adds it by hand', () => {
     // The denylist is `[...ROOT_KEYS, 'storageMode']`, so a root key cannot
     // reach the pickers' guard and miss `set-setting`. `storageMode` sits

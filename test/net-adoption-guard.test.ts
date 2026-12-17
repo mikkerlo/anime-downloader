@@ -239,7 +239,9 @@ describe('net adoption guard — src/main', () => {
       'src/main/download-manager.ts': 1,
       'src/main/services/offline/index.ts': 1,
       // AniList's GraphQL client (#703): every query and mutation is one POST.
-      'src/main/trackers/anilist/client.ts': 1
+      'src/main/trackers/anilist/client.ts': 1,
+      // Settings › Connectors' Test connection (#801): one GET per smotret address.
+      'src/main/lib/smotret-domain-probe.ts': 1
     })
   })
 })

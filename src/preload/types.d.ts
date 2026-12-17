@@ -23,6 +23,10 @@ declare module 'libass-wasm/dist/js/subtitles-octopus.js' {
 
 interface Api {
   validateToken: () => Promise<{ valid: boolean; error?: string }>
+  /** Applies and stores the smotret address (#801); rejects on an unknown one. */
+  smotretSetDomain: (domain: SmotretDomain) => Promise<SmotretDomain>
+  /** One unauthenticated request per smotret address; never rejects for a down host. */
+  smotretProbeDomains: () => Promise<SmotretDomainProbe[]>
   searchAdvanced: (
     filters: AdvancedSearchFilters,
     cursor?: AdvancedSearchCursor

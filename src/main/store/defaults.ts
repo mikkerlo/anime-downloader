@@ -156,7 +156,9 @@ export const STORE_DEFAULTS = {
   trackerMirror: {} as Partial<Record<TrackerId, boolean>>,
   trackerFeatureSource: {} as Record<string, TrackerId>,
   // The opened title pages, newest first (#771); per profile, not per account.
-  recentlyViewed: [] as RecentlyViewedEntry[]
+  recentlyViewed: [] as RecentlyViewedEntry[],
+  // The smotret-anime address (#801). Written only by `smotret:set-domain`.
+  smotretDomain: 'app' as SmotretDomain
 }
 
 /**

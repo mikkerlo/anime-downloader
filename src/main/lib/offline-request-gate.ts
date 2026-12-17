@@ -3,7 +3,8 @@
 // through Chromium's network stack — so the session cancels them while the
 // app is offline. Local schemes (`anime-video:`, `file:`, `devtools:`) never
 // touch the network, and the electron-vite dev server is the renderer itself.
-// Online, the same listener redirects legacy smotret hosts (#684).
+// Online, the same listener redirects every smotret host that is not the
+// chosen one (#684, #801).
 
 interface GateSession {
   webRequest: {

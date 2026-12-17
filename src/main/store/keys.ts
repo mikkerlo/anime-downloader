@@ -90,7 +90,8 @@ export const PERSISTED_STORE_KEYS = [
   'trackerPrimary',
   'trackerMirror',
   'trackerFeatureSource',
-  'recentlyViewed'
+  'recentlyViewed',
+  'smotretDomain'
 ] as const
 
 export type PersistedStoreKey = (typeof PERSISTED_STORE_KEYS)[number]

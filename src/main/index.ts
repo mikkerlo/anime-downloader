@@ -41,7 +41,13 @@ import { parseEpisodeFromFilename } from './lib/filename'
 import { createEpisodeCompletionHandlers, isMergeExpected } from './lib/episode-completion'
 import { createFfmpegStatus } from './lib/ffmpeg-status'
 import { installShikimoriReferer } from './lib/shikimori-images'
-import { applyApiBaseOverrides, probeUrlsFor, rewriteLegacySmotretUrl } from './lib/api-bases'
+import {
+  applyApiBaseOverrides,
+  probeUrlsFor,
+  rewriteSmotretUrl,
+  setSmotretDomain
+} from './lib/api-bases'
+import { normalizeSmotretDomain } from '@shared/smotret-domains'
 import { setNetworkObserver, setOfflineCheck } from './lib/net'
 import { installOfflineRequestGate } from './lib/offline-request-gate'
 import { createOfflineService } from './services/offline'
@@ -143,6 +149,9 @@ const newTrackerCards = newTrackerCardsEnabled(app.isPackaged)
 const secondTracker = secondTrackerEnabled(app.isPackaged)
 
 const store = openStorageOrExit()
+// The smotret address (#801). A bad stored value means `.app` and is not
+// written back; `smotret:set-domain` is the only writer.
+setSmotretDomain(normalizeSmotretDomain(store.get('smotretDomain')))
 
 // The AniList / MyAnimeList credential vault (#690). `safeStorage` is attached
 // in `bootstrap()`, after `ready`, and is first used only for a non-null
@@ -1063,12 +1072,12 @@ async function bootstrap(): Promise<void> {
   installShikimoriReferer(session.defaultSession)
   // Must stay the session's only `onBeforeRequest` listener: Electron keeps the
   // last one, so a second would drop both the offline gate and the redirect of
-  // stored legacy smotret poster URLs (#684).
+  // stored smotret URLs on every host that is not the chosen one (#684, #801).
   installOfflineRequestGate(
     session.defaultSession,
     isOffline,
     is.dev ? process.env['ELECTRON_RENDERER_URL'] : undefined,
-    rewriteLegacySmotretUrl
+    rewriteSmotretUrl
   )
 
   // Handle anime-video:// protocol for local video playback with Range request support.

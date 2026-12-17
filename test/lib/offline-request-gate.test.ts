@@ -1,9 +1,9 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   installOfflineRequestGate,
   shouldCancelWhileOffline
 } from '../../src/main/lib/offline-request-gate'
-import { rewriteLegacySmotretUrl } from '../../src/main/lib/api-bases'
+import { rewriteSmotretUrl, setSmotretDomain } from '../../src/main/lib/api-bases'
 
 describe('shouldCancelWhileOffline (#567)', () => {
   it('cancels renderer http(s): posters, avatars, the CDN', () => {
@@ -78,19 +78,42 @@ describe('installOfflineRequestGate', () => {
     const APP = 'https://smotret-anime.app/posters/1234.5678.200x600.0.jpg'
 
     it('online, a .ru poster is redirected to smotret-anime.app', () => {
-      const request = install({ value: false }, rewriteLegacySmotretUrl)
+      const request = install({ value: false }, rewriteSmotretUrl)
       expect(request(RU)).toEqual({ redirectURL: APP })
     })
 
     it('offline, the same URL is cancelled: cancel wins', () => {
-      const request = install({ value: true }, rewriteLegacySmotretUrl)
+      const request = install({ value: true }, rewriteSmotretUrl)
       expect(request(RU)).toEqual({ cancel: true })
     })
 
-    it('online, a live host or a local scheme passes untouched', () => {
-      const request = install({ value: false }, rewriteLegacySmotretUrl)
+    it('online, the chosen host or a local scheme passes untouched', () => {
+      const request = install({ value: false }, rewriteSmotretUrl)
       expect(request(APP)).toEqual({ cancel: false })
       expect(request('anime-video:///a.mp4')).toEqual({ cancel: false })
+    })
+  })
+
+  // #801: with a chosen domain, a stored URL on any other smotret host moves to it.
+  describe('under the co domain (#801)', () => {
+    const APP = 'https://smotret-anime.app/posters/1234.5678.200x600.0.jpg'
+    const CO = 'https://smotret-anime.co/posters/1234.5678.200x600.0.jpg'
+    beforeEach(() => setSmotretDomain('co'))
+    afterEach(() => setSmotretDomain('app'))
+
+    it('online, a stored .app poster is redirected to smotret-anime.co', () => {
+      const request = install({ value: false }, rewriteSmotretUrl)
+      expect(request(APP)).toEqual({ redirectURL: CO })
+    })
+
+    it('online, a .co URL passes untouched, so the redirect ends there', () => {
+      const request = install({ value: false }, rewriteSmotretUrl)
+      expect(request(CO)).toEqual({ cancel: false })
+    })
+
+    it('offline, the .app poster is cancelled: cancel still wins', () => {
+      const request = install({ value: true }, rewriteSmotretUrl)
+      expect(request(APP)).toEqual({ cancel: true })
     })
   })
 })

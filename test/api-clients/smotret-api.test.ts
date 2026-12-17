@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { SmotretApi } from '../../src/main/smotret-api'
+import { setSmotretDomain } from '../../src/main/lib/api-bases'
 
 function fixture(name: string): unknown {
   return JSON.parse(readFileSync(resolve(__dirname, '../fixtures/smotret', name), 'utf8'))
@@ -435,5 +436,52 @@ describe('SmotretApi — fixture replay', () => {
       serve(new Uint8Array(JPEG), 'image/jpeg')
       expect(await makeApi().fetchPoster(APP_POSTER)).toEqual(JPEG)
     })
+  })
+})
+
+// #801: every request type follows the chosen domain, read per request.
+describe('SmotretApi — the chosen domain (#801)', () => {
+  beforeEach(() => setSmotretDomain('org'))
+  afterEach(() => setSmotretDomain('app'))
+
+  it('searchAnime, getAnime and getEmbed hit smotret-anime.org', async () => {
+    mockFetchOnce(fixture('search.json'))
+    await makeApi().searchAnime('x')
+    expect(lastFetchUrl()).toMatch(/^https:\/\/smotret-anime\.org\/api\/series\//)
+    mockFetchOnce(fixture('series-no-episodes.json'))
+    await makeApi().getAnime(1)
+    expect(lastFetchUrl()).toMatch(/^https:\/\/smotret-anime\.org\/api\/series\/1/)
+    mockFetchOnce({ data: { embedUrl: '', download: [], stream: [] } })
+    await makeApi().getEmbed(9)
+    expect(lastFetchUrl()).toMatch(/^https:\/\/smotret-anime\.org\/api\/translations\/embed\/9/)
+  })
+
+  it('validateToken hits smotret-anime.org and keeps the token', async () => {
+    mockFetchOnce({ data: {} })
+    await makeApi('tok-1').validateToken()
+    expect(lastFetchUrl()).toBe(
+      'https://smotret-anime.org/api/translations/embed/4336179?access_token=tok-1'
+    )
+  })
+
+  it('the subtitle and mp4-fallback builders use smotret-anime.org', () => {
+    expect(makeApi('abc').getSubtitlesUrl(1001)).toBe(
+      'https://smotret-anime.org/translations/ass/1001?download=1&access_token=abc'
+    )
+    expect(makeApi('xyz').getFallbackVideoUrl(2002, 720)).toBe(
+      'https://smotret-anime.org/translations/mp4/2002?format=mp4&height=720&access_token=xyz'
+    )
+  })
+
+  it('fetchSubtitleContent fetches from smotret-anime.org', async () => {
+    global.fetch = vi.fn(async () => new Response('[Script Info]\n'))
+    await makeApi('').fetchSubtitleContent(7)
+    expect(lastFetchUrl()).toBe('https://smotret-anime.org/translations/ass/7?download=1')
+  })
+
+  it('fetchPoster of a stored .app URL fetches smotret-anime.org', async () => {
+    global.fetch = vi.fn(async () => new Response('x', { status: 404 }))
+    await makeApi().fetchPoster('https://smotret-anime.app/posters/1234.5678.200x600.0.jpg')
+    expect(lastFetchUrl()).toBe('https://smotret-anime.org/posters/1234.5678.200x600.0.jpg')
   })
 })

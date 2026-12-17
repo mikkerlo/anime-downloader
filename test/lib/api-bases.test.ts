@@ -15,12 +15,16 @@ import {
   SMOTRET_API_BASE,
   SMOTRET_API_BASE_ENV,
   applyApiBaseOverrides,
-  rewriteLegacySmotretUrl,
+  getSmotretDomain,
+  rewriteSmotretUrl,
+  setSmotretDomain,
   shikimoriOrigin,
   smotretApiBase,
+  smotretApiBaseFor,
   smotretOrigin
 } from '../../src/main/lib/api-bases'
 import { SHIKIMORI_ORIGIN } from '../../src/shared/shikimori'
+import { normalizeSmotretDomain, SMOTRET_DOMAINS } from '../../src/shared/smotret-domains'
 import { SmotretApi } from '../../src/main/smotret-api'
 import * as shikimori from '../../src/main/shikimori'
 import { createAniListClient, deadTokenError } from '../../src/main/trackers/anilist/client'
@@ -51,6 +55,7 @@ function captureFetch(body: unknown): ReturnType<typeof vi.fn> {
 
 afterEach(() => {
   applyApiBaseOverrides({}, false)
+  setSmotretDomain('app')
   globalThis.fetch = realFetch
 })
 
@@ -98,7 +103,7 @@ describe('API base overrides (#567)', () => {
     expect(api.getFallbackVideoUrl(9001, 720)).toBe(
       'http://127.0.0.1:4001/translations/mp4/9001?format=mp4&height=720&access_token=tok'
     )
-    expect(rewriteLegacySmotretUrl('https://smotret-anime.ru/posters/9.jpg')).toBe(
+    expect(rewriteSmotretUrl('https://smotret-anime.ru/posters/9.jpg')).toBe(
       'http://127.0.0.1:4001/posters/9.jpg'
     )
   })
@@ -204,7 +209,76 @@ describe('probeUrlsFor: the offline probe follows the primary (#717)', () => {
   })
 })
 
-describe('rewriteLegacySmotretUrl (#684)', () => {
+describe('the smotret domain (#801)', () => {
+  it('the domain moves every base: the API, the site and the offline probe', () => {
+    expect(getSmotretDomain()).toBe('app')
+    setSmotretDomain('co')
+    expect(getSmotretDomain()).toBe('co')
+    expect(smotretApiBase()).toBe('https://smotret-anime.co/api')
+    expect(smotretOrigin()).toBe('https://smotret-anime.co')
+    expect(probeUrlsFor(null)[0]).toBe('https://smotret-anime.co/api')
+    setSmotretDomain('org')
+    expect(smotretApiBase()).toBe('https://smotret-anime.org/api')
+    expect(probeUrlsFor('anilist')[0]).toBe('https://smotret-anime.org/api')
+    // The constants stay the `.app` default.
+    expect(SMOTRET_API_BASE).toBe('https://smotret-anime.app/api')
+  })
+
+  it('smotretApiBaseFor builds each domain’s base without moving the chosen one', () => {
+    expect(SMOTRET_DOMAINS.map((d) => smotretApiBaseFor(d.id))).toEqual([
+      'https://smotret-anime.app/api',
+      'https://smotret-anime.co/api',
+      'https://smotret-anime.org/api'
+    ])
+    expect(smotretApiBase()).toBe('https://smotret-anime.app/api')
+  })
+
+  it.each(['app', 'co', 'org'])('normalizeSmotretDomain keeps %s', (d) => {
+    expect(normalizeSmotretDomain(d)).toBe(d)
+  })
+
+  it.each([['ru'], ['com'], [''], [' co'], ['CO'], ['APP'], [null], [undefined], [42], [{}]])(
+    'normalizeSmotretDomain maps %j to app',
+    (value) => {
+      expect(normalizeSmotretDomain(value)).toBe('app')
+    }
+  )
+
+  it('an override without {domain} wins over the domain', () => {
+    applyApiBaseOverrides(STUBS, false)
+    setSmotretDomain('org')
+    expect(smotretApiBase()).toBe('http://127.0.0.1:4001/api')
+    expect(smotretOrigin()).toBe('http://127.0.0.1:4001')
+    expect(smotretApiBaseFor('co')).toBe('http://127.0.0.1:4001/api')
+  })
+
+  it('an override with {domain} gets the chosen id on every read, before the site root is taken', () => {
+    applyApiBaseOverrides(
+      { [SMOTRET_API_BASE_ENV]: 'http://127.0.0.1:4006/smotret/{domain}/api' },
+      false
+    )
+    expect(smotretApiBase()).toBe('http://127.0.0.1:4006/smotret/app/api')
+    setSmotretDomain('co')
+    expect(smotretApiBase()).toBe('http://127.0.0.1:4006/smotret/co/api')
+    expect(smotretOrigin()).toBe('http://127.0.0.1:4006/smotret/co')
+    expect(smotretApiBaseFor('org')).toBe('http://127.0.0.1:4006/smotret/org/api')
+    expect(rewriteSmotretUrl('https://smotret-anime.app/posters/1.jpg')).toBe(
+      'http://127.0.0.1:4006/smotret/co/posters/1.jpg'
+    )
+  })
+
+  it('a packaged build ignores the override and follows the domain', () => {
+    applyApiBaseOverrides(
+      { [SMOTRET_API_BASE_ENV]: 'http://127.0.0.1:4006/smotret/{domain}/api' },
+      true
+    )
+    setSmotretDomain('org')
+    expect(smotretApiBase()).toBe('https://smotret-anime.org/api')
+    expect(smotretOrigin()).toBe('https://smotret-anime.org')
+  })
+})
+
+describe('rewriteSmotretUrl (#684, every known host since #801)', () => {
   it.each([
     [
       'https://smotret-anime.ru/posters/1234.5678.200x600.0.jpg',
@@ -224,24 +298,55 @@ describe('rewriteLegacySmotretUrl (#684)', () => {
       'https://smotret-anime.app/posters/9.jpg?a=1&b=2'
     ],
     ['https://www.anime-365.ru/posters/9.jpg', 'https://smotret-anime.app/posters/9.jpg'],
-    ['https://SMOTRET-ANIME.RU/posters/9.jpg', 'https://smotret-anime.app/posters/9.jpg']
+    ['https://SMOTRET-ANIME.RU/posters/9.jpg', 'https://smotret-anime.app/posters/9.jpg'],
+    // #801: the hosts the user did not pick move too, with the path, query and hash.
+    ['https://smotret-anime.co/posters/9.jpg', 'https://smotret-anime.app/posters/9.jpg'],
+    ['https://smotret-anime.org/catalog/9', 'https://smotret-anime.app/catalog/9'],
+    [
+      'https://smotret-anime.com/posters/9.jpg?v=3#top',
+      'https://smotret-anime.app/posters/9.jpg?v=3#top'
+    ],
+    [
+      'https://www.smotret-anime.co/translations/ass/42?download=1&access_token=t',
+      'https://smotret-anime.app/translations/ass/42?download=1&access_token=t'
+    ],
+    ['https://www.smotret-anime.app/posters/9.jpg', 'https://smotret-anime.app/posters/9.jpg']
   ])('%s → .app', (from, to) => {
-    expect(rewriteLegacySmotretUrl(from)).toBe(to)
+    expect(rewriteSmotretUrl(from)).toBe(to)
   })
 
   it.each([
-    'https://smotret-anime.app/posters/9.jpg',
-    'https://smotret-anime.co/posters/9.jpg',
-    'https://smotret-anime.org/catalog/9',
+    [
+      'https://smotret-anime.app/posters/9.jpg?x=1#h',
+      'https://smotret-anime.org/posters/9.jpg?x=1#h'
+    ],
+    ['https://smotret-anime.co/posters/9.jpg', 'https://smotret-anime.org/posters/9.jpg'],
+    ['https://smotret-anime.ru/posters/9.jpg', 'https://smotret-anime.org/posters/9.jpg']
+  ])('under org, %s → %s', (from, to) => {
+    setSmotretDomain('org')
+    expect(rewriteSmotretUrl(from)).toBe(to)
+  })
+
+  it.each(['app', 'co', 'org'] as const)(
+    'a URL already on the chosen host (%s) is null: no self-redirect',
+    (d) => {
+      setSmotretDomain(d)
+      expect(rewriteSmotretUrl(`https://smotret-anime.${d}/posters/9.jpg?v=1#x`)).toBeNull()
+    }
+  )
+
+  it.each([
     'https://shikimori.io/system/animes/original/9.jpg',
     'https://example.invalid/9.jpg',
     'https://notsmotret-anime.ru/posters/9.jpg',
     'https://smotret-anime.ru.example.invalid/posters/9.jpg',
+    'https://smotret-anime.net/posters/9.jpg',
     'anime-poster://1',
     'ftp://smotret-anime.ru/posters/9.jpg',
+    'ftp://smotret-anime.co/posters/9.jpg',
     'not a url',
     ''
   ])('%s → null', (url) => {
-    expect(rewriteLegacySmotretUrl(url)).toBeNull()
+    expect(rewriteSmotretUrl(url)).toBeNull()
   })
 })

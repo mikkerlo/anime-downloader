@@ -13,6 +13,12 @@ import { readBody, sendJson, startStubServer, type StubServer } from './server'
 export interface SmotretStub extends StubServer {
   /** For `ANIME_DL_SMOTRET_API_BASE`. */
   readonly base: string
+  /**
+   * `base` with the `{domain}` hook (#801): the app substitutes the chosen
+   * address, so a request for `.co` lands on `/smotret/co/api/…` and its site
+   * root, posters included, is `/smotret/co`.
+   */
+  readonly domainBase: string
   /** `METHOD path` of every request, in order. */
   readonly calls: string[]
   /** `METHOD path?search` of every request, in order (#798: the search filters). */
@@ -46,6 +52,7 @@ export async function startSmotretStub(
     restart: server.restart,
     close: server.close,
     base: `${server.origin}/smotret/api`,
+    domainBase: `${server.origin}/smotret/{domain}/api`,
     calls,
     urls,
     routes

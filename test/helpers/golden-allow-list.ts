@@ -4,6 +4,7 @@
  * `STORE_DEFAULTS` dump test accept exactly these keys beyond the frozen ones,
  * and only at these values. T0 adds none; T1 (#690) adds its tracker keys.
  * `recentlyViewed` is the local Recently viewed list (#771), outside the epic.
+ * `smotretDomain` is the smotret-anime address (#801), outside the epic too.
  */
 export const GOLDEN_NEW_KEYS: Readonly<Record<string, unknown>> = {
   anilistCredentials: null,
@@ -29,5 +30,6 @@ export const GOLDEN_NEW_KEYS: Readonly<Record<string, unknown>> = {
   trackerPrimary: null,
   trackerMirror: {},
   trackerFeatureSource: {},
-  recentlyViewed: []
+  recentlyViewed: [],
+  smotretDomain: 'app'
 }

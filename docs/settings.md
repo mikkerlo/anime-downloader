@@ -1,7 +1,8 @@
 # Settings (electron-store)
 
 Where the Settings view edits the account keys: **Connectors** holds the
-Anime 365 `token`. **Trackers** (#700) holds one account card per tracker
+Anime 365 address (`smotretDomain`, through `smotret:set-domain`, #801) and
+the Anime 365 `token`. **Trackers** (#700) holds one account card per tracker
 (Shikimori's for now; MyAnimeList and AniList arrive with #702 and #703).
 The card writes no key through `set-setting`: its sign-in, logout and
 kept-changes Discard go through the tracker channels, which write
@@ -19,7 +20,8 @@ tracker's mirrored queue entries, both under the tracker's queue lock.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `token` | string | `''` | Anime 365 (smotret-anime.app) API token |
+| `token` | string | `''` | Anime 365 API token. Per account, not per host: the same token is sent to whichever address `smotretDomain` picks |
+| `smotretDomain` | `'app' \| 'co' \| 'org'` | `'app'` | The smotret-anime address every request uses (#801): `smotret-anime.<id>`. `.app` is the developers' address for Russia, `.co` / `.org` for everywhere else. Main reads it once after the store opens and runs it through `normalizeSmotretDomain` (`src/shared/smotret-domains.ts`), so anything but the three exact ids (a hand-edited `'ru'`, `'APP'`, `null`) applies `.app`; a bad value is not written back. **Written only by `smotret:set-domain`**, which applies it to the next request; `set-setting` refuses the key, naming that channel, since a bare write would persist a domain main never applies. Still read with `get-setting`; the Connectors tab normalizes what it reads the same way |
 | `translationType` | string | `'subRu'` | Default translation filter |
 | `downloadDir` | string | `''` | Custom download path (falls back to Downloads/anime-dl). `''` means unset on every read path, which is also what `storage:clear-root` writes to retire a root that is gone (#440) — note `get-setting` *resolves* this key through `getDownloadDir()` and so never answers `''`; read `storage:get-missing-root` for the raw value. Written by `download:pick-dir`, which re-syncs `DownloadManager` through `getDownloadDir()` rather than with the picked path (#443) and **refuses to write at all** while the manager has root-bound work and the pick would move the effective root (#447) — so the renderer no longer echoes this key back through `set-setting` after a pick. **Not written through `set-setting`** (#450): that channel now throws for this key, naming `download:pick-dir`, because the re-sync and the guard are the half a bare store write skips. Still *read* with `get-setting` (resolved, as above) |
 | `library` | object | `{}` | Map of starred anime by ID |

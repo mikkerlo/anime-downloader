@@ -23,7 +23,7 @@ Poster + name resolution priority for each row: `library` → `downloadedAnime` 
 SearchView  -->  useSearchStore.run() / loadMore()
             -->  window.api.searchAdvanced(filters, cursor?)
             -->  ipcMain 'search:advanced'  (sanitize the filters)
-            -->  searchAdvanced(): fetch smotret-anime.app/api/series/?query|chips=...&limit=50&offset=N
+            -->  searchAdvanced(): fetch smotret-anime.<domain>/api/series/?query|chips=...&limit=50&offset=N
                  (up to 4 pages per call, minimum-score phases, client-side genre filter)
             <--  { data: AdvancedSearchResult[], next, source }
             -->  AnimeCard grid  (+ Load more with `next`)
@@ -264,7 +264,9 @@ getRealHeight(tr) = realQuality.get(tr.id) ?? tr.height
     - Periodic persist every 5s while downloads are active
 11. On app start: loadQueue() restores items from queue.json
     - In-progress/queued items restored as paused (URLs expire)
-    - A URL on a legacy smotret host (.ru) moves to smotret-anime.app (#684)
+    - A URL on another smotret host moves to the chosen one (#684, #801);
+      startDownload() rewrites again at fetch time, so a switch applies
+      to an item already in the queue
     - Active merges reset to pending
     - .part files resumed via existing Range header logic
 ```

@@ -137,7 +137,7 @@ src/renderer/src/
       SettingsShell.vue
       GeneralTab.vue
       StorageTab.vue
-      ConnectorsTab.vue         The Anime 365 API token
+      ConnectorsTab.vue         The Anime 365 address and API token
       TrackersTab.vue           One TrackerAccountCard per tracker; scrolls to the card a deep link names (#700);
                                 with 2+ accounts the Feature sources group and the primary choice (#701);
                                 mounts the ReconcileSheet while the store's `reconcileOpenFor` is set (#708)

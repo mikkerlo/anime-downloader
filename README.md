@@ -4,7 +4,7 @@
 
 # Anime DL
 
-**A modern desktop app to download, organize, and watch anime from [smotret-anime.app](https://smotret-anime.app) (anime365).**
+**A modern desktop app to download, organize, and watch anime from smotret-anime (anime365): [smotret-anime.app](https://smotret-anime.app) from Russia, [smotret-anime.co](https://smotret-anime.co) or [smotret-anime.org](https://smotret-anime.org) elsewhere.**
 
 <p>
   <a href="https://github.com/mikkerlo/anime-downloader/releases/latest"><img src="https://img.shields.io/github/v/release/mikkerlo/anime-downloader?style=flat-square" alt="Latest release" /></a>
@@ -125,7 +125,7 @@ Builds are produced automatically by CI for every release.
 ## Quick Start
 
 1. Install and launch the app.
-2. Open **Settings › General** and paste your **Anime 365 (smotret-anime.app) API token** (required to download and stream episodes).
+2. Open **Settings › Connectors**, pick the **Anime 365 address** that works from your network (`.app` from Russia, `.co` or `.org` elsewhere; **Test connection** shows which ones answer), and paste your **Anime 365 API token** (required to download and stream episodes).
 3. On first run, ffmpeg/ffprobe are downloaded automatically to the app-data directory — nothing to install.
 4. Search for an anime, choose episodes and a translation, then download or play directly.
 
@@ -178,7 +178,7 @@ Issues and pull requests are welcome. The [issues labelled **Ready for Implement
 
 ## Acknowledgements
 
-- [smotret-anime.app / anime365](https://smotret-anime.app) — catalog and streaming source
+- [smotret-anime / anime365](https://smotret-anime.app) (smotret-anime.app, .co, .org) — catalog and streaming source
 - [Shikimori](https://shikimori.one), [AniList](https://anilist.co) and [MyAnimeList](https://myanimelist.net) — watchlist sync
 - [Anime4K](https://github.com/bloc97/Anime4K) — real-time upscaling shaders
 - [SubtitlesOctopus](https://github.com/libass/JavascriptSubtitlesOctopus) (`libass-wasm`) / [libass](https://github.com/libass/libass) — subtitle rendering

@@ -90,7 +90,8 @@ describe('PERSISTED_STORE_KEYS', () => {
     'trackerPrimary',
     'trackerMirror',
     'trackerFeatureSource',
-    'recentlyViewed'
+    'recentlyViewed',
+    'smotretDomain'
   ] as const
 
   it('matches the frozen expected key set exactly (order and content)', () => {

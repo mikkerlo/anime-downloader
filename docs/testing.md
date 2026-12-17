@@ -1635,7 +1635,13 @@ and `scripts/ci-electron-libs.sh`: the profile helper links ffmpeg from
   (`calls`). Every other path is a 404.
 - **`smotret.ts`** answers 404 everywhere. It is the offline probe's smotret
   host: any HTTP answer is "up", so with a tracker's stub stopped the app
-  stays online.
+  stays online. Besides `base` it offers `domainBase`,
+  `…/smotret/{domain}/api` (#801): the app replaces `{domain}` with the
+  chosen address's id on every read of `ANIME_DL_SMOTRET_API_BASE`, so a
+  request meant for `.org` lands on `/smotret/org/…`, posters included.
+  `e2e/smotret-domain.spec.ts` uses it to watch a switch. Under `base`, which
+  has no `{domain}`, every address uses the same stub path, and a stored
+  smotret poster URL on any known host redirects to the stub.
 - **`anilist.ts`** is one GraphQL `POST` endpoint, answering by operation name
   (`Viewer`, `MediaListCollection`, `MediaList`, `SaveMediaListEntry`,
   `DeleteMediaListEntry`, and `IdMap` / `Airing` / `Details` for

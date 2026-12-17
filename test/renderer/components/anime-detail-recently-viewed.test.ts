@@ -178,11 +178,65 @@ describe('AnimeDetailView — Recently viewed (#771)', () => {
     expect(api.recentlyViewedRecord).toHaveBeenCalledTimes(2)
     expect(api.recentlyViewedRecord).toHaveBeenLastCalledWith(snapshot(detail(2)), 200)
 
-    // Back to 1 pops the stack: no record.
-    library.closeAnime()
+    // Back to 1 is a history move: no record.
+    library.goBack()
     page.unmount()
     page = await open(1)
     expect(api.recentlyViewedRecord).toHaveBeenCalledTimes(2)
+    page.unmount()
+  })
+
+  // #805: moving along history doesn't create history, in either direction.
+  it('Forward to a title that painted records nothing', async () => {
+    const api = installApi({
+      getAnimeCache: vi.fn().mockResolvedValue({ data: detail(1), cachedAt: 1, stale: false })
+    })
+    const library = useLibraryStore()
+    library.navigate('search')
+    library.openAnime(1)
+    let page = await open(1)
+    expect(api.recentlyViewedRecord).toHaveBeenCalledTimes(1)
+
+    page.unmount()
+    library.goBack()
+    library.goForward()
+    page = await open(1)
+    expect(page.find('h1').exists()).toBe(true)
+    // The cache paint and the background refresh both landed.
+    expect(api.getAnime).toHaveBeenCalledTimes(2)
+    expect(api.recentlyViewedRecord).toHaveBeenCalledTimes(1)
+    page.unmount()
+  })
+
+  it('an open left before it painted records once, at its first paint after Forward', async () => {
+    const offline = offlineApi('offline-manual')
+    const getAnime = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Offline: network access is turned off'))
+      .mockResolvedValue({ source: 'api', data: detail(1) })
+    const api = installApi({ getAnimeCache: vi.fn().mockResolvedValue(null), getAnime, offline })
+    const library = useLibraryStore()
+    library.navigate('search')
+    library.openAnime(1)
+    let page = await open(1)
+    expect(page.find('[data-testid="offline-notice"]').exists()).toBe(true)
+
+    page.unmount()
+    library.goBack()
+    expect(library.pendingRecordId).toBe(null)
+    offline.emit('online')
+    await flushPromises()
+    library.goForward()
+    page = await open(1)
+    expect(page.find('h1').exists()).toBe(true)
+    expect(api.recentlyViewedRecord).toHaveBeenCalledTimes(1)
+    expect(api.recentlyViewedRecord).toHaveBeenCalledWith(snapshot(detail(1)), 100)
+
+    page.unmount()
+    library.goBack()
+    library.goForward()
+    page = await open(1)
+    expect(api.recentlyViewedRecord).toHaveBeenCalledTimes(1)
     page.unmount()
   })
 

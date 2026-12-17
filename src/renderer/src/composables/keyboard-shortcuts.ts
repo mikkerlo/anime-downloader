@@ -2,7 +2,7 @@
 //
 // Subscribes a window-level keydown listener that matches `settingsStore.shortcuts`
 // (resolved bindings from the user's preferences) and dispatches a small set of
-// app-wide actions: "back" (close the open AnimeDetailView), "focusSearch"
+// app-wide actions: "back" (Back in history from a title page, #805), "focusSearch"
 // (navigate to search + focus its input), "goDownloads".
 //
 // Lives outside App.vue so the routing root can stay short. The caller passes

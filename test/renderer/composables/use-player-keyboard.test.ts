@@ -213,6 +213,17 @@ describe('usePlayerKeyboard — built-in keys', () => {
     expect(dispatcher.calls).toEqual(['seek-forward'])
   })
 
+  // #805: Alt+arrows are history keys outside the player; inside it they still
+  // seek and never bubble to App's history inputs (#803's arrow ownership).
+  it('Alt+ArrowLeft / Alt+ArrowRight still seek, and stop propagation', () => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({})
+    const left = fakeEvent({ key: 'ArrowLeft', alt: true })
+    handleKeyDown(left)
+    handleKeyDown(fakeEvent({ key: 'ArrowRight', alt: true }))
+    expect(dispatcher.calls).toEqual(['seek-back', 'seek-forward'])
+    expect(left.stopPropagation).toHaveBeenCalled()
+  })
+
   it('ArrowUp / ArrowDown → volume', () => {
     const { handleKeyDown, dispatcher } = makeKeyboard({})
     handleKeyDown(fakeEvent({ key: 'ArrowUp' }))

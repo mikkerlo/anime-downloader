@@ -44,6 +44,7 @@ import {
 } from '../../utils';
 import { useGrowingFile } from '../../composables/use-growing-file';
 import { PAGE_SIZE } from '../../composables/use-episode-list';
+import { playerAuxMouseUp } from '../../lib/player-aux-mouse';
 
 const props = defineProps<{
   filePath: string;
@@ -2091,15 +2092,7 @@ function handleClose(): void {
 }
 
 function onAuxMouseUp(e: MouseEvent): void {
-  if (e.button === 3) {
-    e.stopImmediatePropagation();
-    e.preventDefault();
-    handleClose();
-  } else if (e.button === 1) {
-    e.stopImmediatePropagation();
-    e.preventDefault();
-    togglePlay();
-  }
+  playerAuxMouseUp(e, { close: handleClose, togglePlay });
 }
 
 // Suppress middle-click autoscroll cursor; the actual toggle happens on mouseup.

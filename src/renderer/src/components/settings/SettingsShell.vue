@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useSettingsAutosave } from '../../composables/use-settings-autosave';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 import { storeToRefs } from 'pinia';
 import { useLibraryStore, type SettingsTab } from '../../stores/library';
 import { useSyncStore } from '../../stores/sync';
@@ -77,6 +78,16 @@ const { conflictCount } = storeToRefs(useSyncStore());
 const activeTab = ref<TabName>(libraryStore.consumePendingSettingsTab() ?? 'general');
 const { savedVisible } = useSettingsAutosave();
 
+// Back/Forward (#805): tabs are in-page state, not history entries. Leaving
+// Settings records the tab in its entry, and a history move back parks it again.
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'settings:');
+let unregisterTab: (() => void) | null = null;
+onMounted(() => {
+  unregisterTab = libraryStore.registerSettingsTab(() => activeTab.value);
+});
+onBeforeUnmount(() => unregisterTab?.());
+
 // A deep link raised while Settings is already open doesn't remount the shell,
 // so watch it too rather than only reading it at setup.
 watch(
@@ -116,7 +127,7 @@ const activeComponent = computed(() => {
     <header class="topbar">
       <h2>Settings</h2>
     </header>
-    <div class="body">
+    <div ref="scrollRoot" class="body">
       <div class="settings-layout">
         <nav class="settings-nav">
           <button

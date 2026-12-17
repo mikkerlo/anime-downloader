@@ -11,8 +11,12 @@ import { LIST_META, listColor, listLabel } from '../../lib/list-status';
 import { useLibraryStore } from '../../stores/library';
 import { useShikimoriStore } from '../../stores/shikimori';
 import { useTrackersStore } from '../../stores/trackers';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
+// Back/Forward restores this page's scroll (#805).
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'tracker-list:');
 const shikimoriStore = useShikimoriStore();
 const trackersStore = useTrackersStore();
 const { profile } = storeToRefs(shikimoriStore);
@@ -322,7 +326,7 @@ watch(
       </button>
     </header>
 
-    <div class="body">
+    <div ref="scrollRoot" class="body">
       <!-- Logged out -->
       <div v-if="!anyAccount && !loading" class="empty-state">
         <div class="es-icon">

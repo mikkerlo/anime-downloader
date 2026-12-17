@@ -87,6 +87,7 @@ const api = {
   onCleanupPrompt: subscribe<{ animeId: number; animeName: string; malId: number }>(
     EVENT_CHANNELS.CLEANUP_PROMPT
   ),
+  onNavCommand: subscribe<NavDirection>(EVENT_CHANNELS.NAV_COMMAND),
   getSetting: (key: string) => ipcRenderer.invoke(CHANNELS.GET_SETTING, key),
   setSetting: (key: string, value: unknown) => ipcRenderer.invoke(CHANNELS.SET_SETTING, key, value),
 

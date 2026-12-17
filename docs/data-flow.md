@@ -39,14 +39,22 @@ A query of 2+ code points also runs `window.api.searchLocal(query)` → `search:
 ```
 Pinia store `useLibraryStore` (src/renderer/src/stores/library.ts) owns:
   currentView                — active top-level view ('home' | 'search' | ...)
-  animeByView[view]          — currently-opened anime per stacked view
-  animeHistoryByView[view]   — back-stack per stacked view
+  animeByView[view]          — the title last open in each stacked view (#111)
+  history (lib/nav-history)  — one linear Back/Forward list of { view, animeId }
+                               pages, in memory only, capped at 50 (#805)
   focusEpisodeIntForAnime    — episode to scroll to on AnimeDetailView mount
-  actions: navigate, openAnime, closeAnime, clearFocusEpisode
+  actions: navigate, navigateToRoot, navigateToSettingsTab, openAnime,
+           openAnimeIn, goBack, goForward, goBackOrRoot, clearFocusEpisode
 
-Each stacked view (home, search, library, shikimori, friends, calendar)
-tracks its own selected-anime stack. Components call store actions
-directly — there is no @open-anime / @navigate emit chain through App.vue.
+Every navigation is a history push, as in a browser: a push after a Back
+drops the entries ahead. A sidebar click pushes { view, animeByView[view] },
+so each stacked view (home, search, library, tracker-list, friends, calendar,
+recommendations) still returns to the title it last showed, with that
+title's opened card and Recently viewed arming copied from its newest entry;
+re-clicking the active item pushes the view's root. Leaving a page captures its scrollTop,
+Settings tab and Recently viewed arming into its entry, and Back/Forward
+restore them. Components call store actions directly — there is no
+@open-anime / @navigate emit chain through App.vue.
 
 Slice 4c adds two more stores:
   usePlayerStore   — playerState (PlayerPayload | null), openSeq,

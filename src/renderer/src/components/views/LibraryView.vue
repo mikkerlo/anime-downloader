@@ -11,8 +11,12 @@ import { useTrackersStore } from '../../stores/trackers';
 import { useSharedLibrariesStore } from '../../stores/shared-libraries';
 import { useImportStore } from '../../stores/import';
 import { useSyncStore } from '../../stores/sync';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
+// Back/Forward restores this page's scroll (#805).
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'library:');
 // Held merge conflicts (#585): the count badge on the Shared Libraries tab.
 const { conflictCount } = storeToRefs(useSyncStore());
 // The primary tracker's list (#698), whichever tracker it is.
@@ -254,7 +258,7 @@ async function deleteAnime(anime: AnimeSearchResult): Promise<void> {
     </header>
     <ExportDialog v-if="exportIds" :anime-ids="exportIds" preselect @close="closeExport" />
     <OpenLibraryDialog v-if="openDialog" @close="openDialog = false" @show="showShared" />
-    <div class="body">
+    <div ref="scrollRoot" class="body">
       <div v-if="showFilterRow" class="filter-row">
         <div class="pill-tabs">
           <button

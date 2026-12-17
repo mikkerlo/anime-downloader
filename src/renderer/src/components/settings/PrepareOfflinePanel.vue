@@ -34,8 +34,8 @@ function statusOf(step: PrepareOfflineStepState): string {
 
 function openTitle(animeId: number): void {
   store.closePanel();
-  libraryStore.navigate('library');
-  libraryStore.openAnime(animeId);
+  // One history entry (#805): a navigate first would leave a page never seen.
+  libraryStore.openAnimeIn('library', animeId);
 }
 
 function onKeydown(e: KeyboardEvent): void {

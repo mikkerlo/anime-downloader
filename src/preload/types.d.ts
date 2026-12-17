@@ -79,6 +79,8 @@ interface Api {
   onCleanupPrompt: (
     callback: (data: { animeId: number; animeName: string; malId: number }) => void
   ) => Unsubscribe
+  /** The window's Browser Back/Forward `app-command` (#805). */
+  onNavCommand: (callback: (dir: NavDirection) => void) => Unsubscribe
   getSetting: (key: string) => Promise<unknown>
   setSetting: (key: string, value: unknown) => Promise<void>
 

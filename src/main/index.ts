@@ -41,6 +41,7 @@ import { parseEpisodeFromFilename } from './lib/filename'
 import { createEpisodeCompletionHandlers, isMergeExpected } from './lib/episode-completion'
 import { createFfmpegStatus } from './lib/ffmpeg-status'
 import { installShikimoriReferer } from './lib/shikimori-images'
+import { appCommandToNav } from './lib/nav-commands'
 import {
   applyApiBaseOverrides,
   probeUrlsFor,
@@ -1043,6 +1044,12 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
+  })
+
+  // This window's own input, so not `broadcastToAll`.
+  mainWindow.on('app-command', (_e, cmd) => {
+    const dir = appCommandToNav(cmd)
+    if (dir) mainWindow.webContents.send(EVENT_CHANNELS.NAV_COMMAND, dir)
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {

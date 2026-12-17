@@ -6,6 +6,7 @@ import { usePlayerStore } from './stores/player';
 import { useSettingsStore } from './stores/settings';
 import { useShikimoriStore } from './stores/shikimori';
 import { useKeyboardShortcuts, type ShortcutAction } from './composables/keyboard-shortcuts';
+import { useNavInputs } from './composables/use-nav-inputs';
 import Sidebar from './components/shared/Sidebar.vue';
 import CleanupModal from './components/shared/CleanupModal.vue';
 import StartupNoticeBanner from './components/shared/StartupNoticeBanner.vue';
@@ -94,11 +95,10 @@ useKeyboardShortcuts({
   onAction: (action: ShortcutAction) => {
     switch (action) {
       case 'back':
-        if (activeAnimeId.value) libraryStore.closeAnime();
+        if (activeAnimeId.value) libraryStore.goBackOrRoot();
         break;
       case 'focusSearch':
-        libraryStore.navigate('search');
-        libraryStore.animeByView.search = null;
+        libraryStore.navigateToRoot('search');
         nextTick(() => searchViewRef.value?.focusInput());
         break;
       case 'goDownloads':
@@ -106,6 +106,14 @@ useKeyboardShortcuts({
         break;
     }
   }
+});
+
+// Back/Forward (#805). Called after useKeyboardShortcuts on purpose: its keydown
+// listener goes on the window after that one's, so a `back` rebound to
+// Alt+ArrowLeft is already handled (defaultPrevented) and moves once.
+useNavInputs({
+  suppressWhen: playerState,
+  onNav: (dir) => (dir === 'back' ? libraryStore.goBack() : libraryStore.goForward())
 });
 
 // Cleanup prompt (the primary tracker's "completed" transition, user changes only)

@@ -326,6 +326,9 @@ export const EVENT_CHANNELS = {
   // File management
   FILE_EPISODES_CHANGED: 'file:episodes-changed',
 
+  // Navigation (#805): the window's Browser Back/Forward `app-command`.
+  NAV_COMMAND: 'nav:command',
+
   // Offline
   OFFLINE_STATE_CHANGED: 'offline:state-changed',
   PREPARE_OFFLINE_PROGRESS: 'prepare-offline:progress',

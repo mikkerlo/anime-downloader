@@ -8,8 +8,12 @@ import { useImportStore } from '../../stores/import';
 import ExportJobCard from '../shared-library/ExportJobCard.vue';
 import ImportJobCard from '../shared-library/ImportJobCard.vue';
 import { formatBytes, formatSpeed, formatEta } from '../../utils';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const downloadsStore = useDownloadsStore();
+// Back/Forward restores this page's scroll (#805).
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'downloads:');
 const { groups } = storeToRefs(downloadsStore);
 // Shared Library export jobs (#574) and copies to this PC (#579) sit above the download queue.
 const { jobs: exportJobs } = storeToRefs(useExportStore());
@@ -181,7 +185,7 @@ async function mergeFinished(): Promise<void> {
         <button v-if="hasFinished" class="btn" @click="clearCompleted">Clear done</button>
       </div>
     </header>
-    <div class="body">
+    <div ref="scrollRoot" class="body">
       <ExportJobCard v-for="job in exportJobs" :key="job.jobId" :job="job" />
       <ImportJobCard v-for="job in importJobs" :key="job.jobId" :job="job" />
       <div

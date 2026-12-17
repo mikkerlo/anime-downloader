@@ -33,6 +33,8 @@ import { TrackerKey, SkipDetectionKey, EpisodeListKey, EpisodeDownloadsKey } fro
 import { TRANSLATION_TYPES } from '../detail/translation-types';
 import { buildTitleRatings } from '../detail/ratings';
 import { ipcErrorText } from '../../lib/ipc-error';
+import { navShortcutLabel } from '../../composables/use-nav-inputs';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const props = defineProps<{
   animeId: number;
@@ -264,15 +266,14 @@ const {
   subscribeFileEpisodesChanged
 } = downloads;
 
-function onMouseBack(e: MouseEvent): void {
-  if (e.button === 3) {
-    e.preventDefault();
-    libraryStore.closeAnime();
-  }
-}
+// Back/Forward (#805). The header Back is never disabled: with nothing behind
+// it, it goes to the view's root. One scroll root for all three page forms.
+const backTitle = `Back (${navShortcutLabel('back')})`;
+const forwardTitle = `Forward (${navShortcutLabel('forward')})`;
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, () => `${libraryStore.currentView}:${props.animeId}`);
 
 onMounted(async () => {
-  window.addEventListener('mouseup', onMouseBack);
   // A failed settings read keeps the default rather than hanging on "Loading…" (#781).
   const savedPlayerMode = await window.api.getSetting('playerMode').catch(() => null);
   playerMode.value = (savedPlayerMode as string as typeof playerMode.value) || 'system';
@@ -448,7 +449,6 @@ watch(
 onUnmounted(() => {
   disposed = true;
   loadGeneration++;
-  window.removeEventListener('mouseup', onMouseBack);
   window.removeEventListener('watch-progress-updated', loadWatchProgress);
   unsubFileEpisodesChanged?.();
   unsubSkipDetectorProgress?.();
@@ -745,7 +745,7 @@ const ratings = computed(() =>
   <main class="detail-view">
     <div v-if="loading && !loadError" class="status-text">Loading…</div>
 
-    <div v-else-if="anime" class="body">
+    <div v-else-if="anime" ref="scrollRoot" class="body">
       <div class="detail-hero">
         <div class="detail-backdrop">
           <div class="bd-fill" :style="{ backgroundImage: `url(${posterSrc})` }"></div>
@@ -755,7 +755,11 @@ const ratings = computed(() =>
             <img :src="posterSrc" :alt="anime.title" @error="onPosterError" />
           </div>
           <div class="detail-meta">
-            <button class="btn btn-ghost btn-sm back-btn" @click="libraryStore.closeAnime()">
+            <button
+              class="btn btn-ghost btn-sm back-btn"
+              :title="backTitle"
+              @click="libraryStore.goBackOrRoot()"
+            >
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -771,6 +775,29 @@ const ratings = computed(() =>
                 />
               </svg>
               Back
+            </button>
+            <button
+              class="btn btn-ghost btn-sm forward-btn"
+              data-testid="detail-forward"
+              aria-label="Forward"
+              :title="forwardTitle"
+              :disabled="!libraryStore.canGoForward"
+              @click="libraryStore.goForward()"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                width="15"
+                height="15"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
+                />
+              </svg>
             </button>
             <h1>{{ getAnimeName() }}</h1>
             <button
@@ -1085,6 +1112,7 @@ const ratings = computed(() =>
     </div>
     <div
       v-else-if="attachedOnly && attachedAnime"
+      ref="scrollRoot"
       class="body attached-form"
       :class="{ unplugged: attachedUnplugged }"
       data-testid="attached-detail"
@@ -1096,8 +1124,35 @@ const ratings = computed(() =>
             <img :src="attachedAnime.posterUrlSmall" :alt="attachedAnime.title" />
           </div>
           <div class="detail-meta">
-            <button class="btn btn-ghost btn-sm back-btn" @click="libraryStore.closeAnime()">
+            <button
+              class="btn btn-ghost btn-sm back-btn"
+              :title="backTitle"
+              @click="libraryStore.goBackOrRoot()"
+            >
               Back
+            </button>
+            <button
+              class="btn btn-ghost btn-sm forward-btn"
+              data-testid="detail-forward"
+              aria-label="Forward"
+              :title="forwardTitle"
+              :disabled="!libraryStore.canGoForward"
+              @click="libraryStore.goForward()"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                width="15"
+                height="15"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
+                />
+              </svg>
             </button>
             <h1>{{ attachedAnime.title }}</h1>
             <button
@@ -1146,6 +1201,7 @@ const ratings = computed(() =>
     </div>
     <div
       v-else-if="appOffline || loadError"
+      ref="scrollRoot"
       class="body load-fallback"
       :data-testid="appOffline ? 'detail-offline' : 'detail-load-error'"
     >
@@ -1155,7 +1211,11 @@ const ratings = computed(() =>
             <img :src="fallbackPoster" :alt="fallbackTitle" />
           </div>
           <div class="detail-meta">
-            <button class="btn btn-ghost btn-sm back-btn" @click="libraryStore.closeAnime()">
+            <button
+              class="btn btn-ghost btn-sm back-btn"
+              :title="backTitle"
+              @click="libraryStore.goBackOrRoot()"
+            >
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -1171,6 +1231,29 @@ const ratings = computed(() =>
                 />
               </svg>
               Back
+            </button>
+            <button
+              class="btn btn-ghost btn-sm forward-btn"
+              data-testid="detail-forward"
+              aria-label="Forward"
+              :title="forwardTitle"
+              :disabled="!libraryStore.canGoForward"
+              @click="libraryStore.goForward()"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                width="15"
+                height="15"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
+                />
+              </svg>
             </button>
             <h2 class="fallback-title" data-testid="detail-fallback-title">
               {{ fallbackTitle }}
@@ -1293,8 +1376,13 @@ const ratings = computed(() =>
   padding-top: 8px;
 }
 
-.back-btn {
+.back-btn,
+.forward-btn {
   margin-bottom: 14px;
+}
+
+.forward-btn {
+  margin-left: 4px;
 }
 
 .detail-meta h1 {

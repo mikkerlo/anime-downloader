@@ -197,6 +197,10 @@ describe('PrepareOfflinePanel', () => {
       await import('../../src/renderer/src/components/settings/PrepareOfflinePanel.vue')
     const { useLibraryStore } = await import('../../src/renderer/src/stores/library')
     const library = useLibraryStore()
+    // #805: Library remembers another title, and the panel is open over Settings.
+    library.navigate('library')
+    library.openAnime(3)
+    library.navigate('settings')
     store.openPanel()
     emit(
       run({
@@ -237,6 +241,9 @@ describe('PrepareOfflinePanel', () => {
     expect(store.panelOpen).toBe(false)
     expect(library.currentView).toBe('library')
     expect(library.animeByView.library).toBe(10)
+    // One history entry: Back is Settings, not Library's remembered title.
+    library.goBack()
+    expect(library.locationKey).toBe('settings:')
   })
 
   it('Start while idle, Cancel while running', async () => {

@@ -135,6 +135,19 @@ describe('useNavInputs — keyboard (#805)', () => {
     expect(onNav).toHaveBeenCalledTimes(1)
   })
 
+  // The player keyboard's rule (`lib/text-entry.ts`, #803): a range slider is
+  // not a text field, so it keeps the history keys as in a browser.
+  it('a focused range slider is not a text field: Alt+ArrowLeft from it moves', () => {
+    host()
+    const slider = document.createElement('input')
+    slider.type = 'range'
+    document.body.appendChild(slider)
+    const e = key('ArrowLeft', { alt: true }, slider)
+    slider.remove()
+    expect(onNav.mock.calls).toEqual([['back']])
+    expect(e.defaultPrevented).toBe(true)
+  })
+
   it('a key repeat gives no call', () => {
     host()
     key('ArrowLeft', { alt: true, repeat: true })

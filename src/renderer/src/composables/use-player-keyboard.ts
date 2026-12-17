@@ -19,6 +19,7 @@
 
 import { onBeforeUnmount, onMounted, type Ref } from 'vue'
 import { matchesBinding } from './keyboard-shortcuts'
+import { isTextEntry } from '../lib/text-entry'
 
 export type PlayerAction =
   | 'prev-episode'
@@ -64,15 +65,7 @@ export function usePlayerKeyboard({ shortcuts, webgpuAvailable, onAction }: Play
 } {
   function handleKeyDown(event: KeyboardEvent): void {
     event.stopPropagation()
-    const target = event.target as HTMLElement | null
-    const tag = target?.tagName
-    if (
-      tag === 'SELECT' ||
-      tag === 'TEXTAREA' ||
-      target?.isContentEditable ||
-      (tag === 'INPUT' && (target as HTMLInputElement).type !== 'range')
-    )
-      return
+    if (isTextEntry(event.target)) return
 
     const prevBinding = shortcuts.value.playerPrevEpisode || 'Shift+ArrowLeft'
     const nextBinding = shortcuts.value.playerNextEpisode || 'Shift+ArrowRight'

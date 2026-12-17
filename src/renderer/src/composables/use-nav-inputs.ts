@@ -17,24 +17,14 @@
 import { onBeforeUnmount, onMounted, type Ref } from 'vue'
 import { isMac as IS_MAC } from './keyboard-shortcuts'
 import { navInputGate, type NavInputGate, type NavInputSource } from '../lib/nav-input-gate'
+// The player keyboard's predicate too, so a field that takes typing is one rule.
+import { isTextEntry } from '../lib/text-entry'
 
 export type NavInputsContext = {
   suppressWhen: Ref<unknown>
   onNav: (dir: NavDirection) => void
   gate?: NavInputGate
   isMac?: boolean
-}
-
-/** The player keyboard's predicate (`use-player-keyboard.ts`): a field that takes typing. */
-export function isTextEntry(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null
-  const tag = el?.tagName
-  return (
-    tag === 'SELECT' ||
-    tag === 'TEXTAREA' ||
-    !!el?.isContentEditable ||
-    (tag === 'INPUT' && (el as HTMLInputElement).type !== 'range')
-  )
 }
 
 export function keyToNav(e: KeyboardEvent, mac: boolean): NavDirection | null {

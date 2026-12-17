@@ -6,8 +6,12 @@ import { useLibraryStore } from '../../stores/library';
 import { useOfflineStore } from '../../stores/offline';
 import { useTrackersStore } from '../../stores/trackers';
 import { formatAgo } from '../../utils';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
+// Back/Forward restores this page's scroll (#805).
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'calendar:');
 const { isOffline } = storeToRefs(useOfflineStore());
 const trackersStore = useTrackersStore();
 const { accountsLoaded, connected } = storeToRefs(trackersStore);
@@ -310,7 +314,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </header>
-    <div class="body">
+    <div ref="scrollRoot" class="body">
       <div v-if="loading && entries.length === 0" class="empty-state">
         <p>Loading calendar…</p>
       </div>

@@ -10,6 +10,9 @@ interface UpdateStatus {
   manual?: boolean
 }
 
+/** A history move (#805): `nav:command` from the window's `app-command`. */
+type NavDirection = 'back' | 'forward'
+
 /**
  * Why this launch didn't start from the `config.json` it found (#648). A
  * `config-restored` without `corruptPath` found no `config.json` at all.

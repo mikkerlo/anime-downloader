@@ -11,9 +11,13 @@ import { useSyncplayStore } from '../../stores/syncplay';
 import { useLibraryStore } from '../../stores/library';
 import { useOfflineStore } from '../../stores/offline';
 import { useOpenEpisode } from '../../composables/use-open-episode';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const syncplayStore = useSyncplayStore();
 const libraryStore = useLibraryStore();
+// Back/Forward restores this page's scroll (#805): the view is its own scroll root.
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'watch-together:');
 const { status, roomUsers, isActive } = storeToRefs(syncplayStore);
 const { isOffline } = storeToRefs(useOfflineStore());
 const { openEpisode } = useOpenEpisode();
@@ -117,7 +121,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main class="wt-view">
+  <main ref="scrollRoot" class="wt-view">
     <header class="topbar">
       <h2>Watch Together</h2>
     </header>

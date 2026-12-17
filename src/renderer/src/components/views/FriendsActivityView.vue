@@ -16,8 +16,12 @@ import { useTrackersStore } from '../../stores/trackers';
 import { useOfflineStore } from '../../stores/offline';
 import { formatAgo } from '../../utils';
 import { ipcErrorText } from '../../lib/ipc-error';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
+// Back/Forward restores this page's scroll (#805).
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'friends:');
 const trackersStore = useTrackersStore();
 const { friends, friendsSources, connected, accountsLoaded } = storeToRefs(trackersStore);
 const { isOffline } = storeToRefs(useOfflineStore());
@@ -279,7 +283,7 @@ onMounted(() => {
       </button>
     </header>
 
-    <div class="body">
+    <div ref="scrollRoot" class="body">
       <div v-if="accountsLoaded && !hasSource && !loadingFriends" class="empty-state">
         <div class="es-icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">

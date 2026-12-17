@@ -702,3 +702,56 @@ describe('Sidebar', () => {
     expect(w.find('.update-banner').exists()).toBe(true)
   })
 })
+
+// #805: the global Back/Forward pair in the logo row, and the re-click rule.
+describe('Sidebar — Back/Forward', () => {
+  const back = (w: VueWrapper) => w.find<HTMLButtonElement>('[data-testid="nav-back"]')
+  const forward = (w: VueWrapper) => w.find<HTMLButtonElement>('[data-testid="nav-forward"]')
+  const navButton = (w: VueWrapper, label: string) =>
+    w.findAll('.nav-item').find((b) => b.text() === label)!
+
+  it('both start disabled, with the platform shortcut in the tooltip', async () => {
+    const w = await mountSidebar()
+    expect(back(w).element.disabled).toBe(true)
+    expect(forward(w).element.disabled).toBe(true)
+    expect(back(w).attributes('aria-label')).toBe('Back')
+    expect(forward(w).attributes('aria-label')).toBe('Forward')
+    expect(back(w).attributes('title')).toBe('Back (Alt+←)')
+    expect(forward(w).attributes('title')).toBe('Forward (Alt+→)')
+  })
+
+  it('Back after an open, then Forward reopens the title', async () => {
+    const library = useLibraryStore()
+    const w = await mountSidebar()
+    await navButton(w, 'Search').trigger('click')
+    library.openAnime(1)
+    await w.vm.$nextTick()
+    expect(back(w).element.disabled).toBe(false)
+    expect(forward(w).element.disabled).toBe(true)
+
+    await back(w).trigger('click')
+    expect(library.activeAnimeId).toBe(null)
+    expect(forward(w).element.disabled).toBe(false)
+
+    await forward(w).trigger('click')
+    expect(library.currentView).toBe('search')
+    expect(library.activeAnimeId).toBe(1)
+    expect(forward(w).element.disabled).toBe(true)
+  })
+
+  it("re-clicking the active view's item goes to its root; another item keeps its title", async () => {
+    const library = useLibraryStore()
+    const w = await mountSidebar()
+    await navButton(w, 'Search').trigger('click')
+    library.openAnime(1)
+    await navButton(w, 'Library').trigger('click')
+    await navButton(w, 'Search').trigger('click')
+    expect(library.activeAnimeId).toBe(1)
+
+    await navButton(w, 'Search').trigger('click')
+    expect(library.currentView).toBe('search')
+    expect(library.activeAnimeId).toBe(null)
+    await back(w).trigger('click')
+    expect(library.activeAnimeId).toBe(1)
+  })
+})

@@ -10,8 +10,12 @@ import { useOfflineStore } from '../../stores/offline';
 import { useSearchStore, type SearchPanelFilters } from '../../stores/search';
 import { useTrackersStore } from '../../stores/trackers';
 import { POSTER_SCHEME } from '../../utils';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
+// Back/Forward restores this page's scroll (#805).
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'search:');
 // The cards' list-status pill (#783): the primary's live status, by smotret id.
 const trackersStore = useTrackersStore();
 const { isOffline } = storeToRefs(useOfflineStore());
@@ -382,7 +386,7 @@ async function togglePriority(anime: AnimeSearchResult): Promise<void> {
         >· Showing titles saved on this PC</span
       >
     </header>
-    <div class="body">
+    <div ref="scrollRoot" class="body">
       <div class="search-row">
         <form class="search-wrap" @submit.prevent="submit">
           <svg

@@ -4,8 +4,12 @@ import { storeToRefs } from 'pinia';
 import { TRACKER_LABELS } from '@shared/trackers/labels';
 import { useLibraryStore } from '../../stores/library';
 import { useTrackersStore } from '../../stores/trackers';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
+// Back/Forward restores this page's scroll (#805).
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'recommendations:');
 const trackersStore = useTrackersStore();
 // The resolved `forYou` source's feed (#711); main resolves the source per read.
 const { recommendations, recommendationsTrackerId } = storeToRefs(trackersStore);
@@ -102,7 +106,7 @@ onMounted(() => load());
       </div>
     </header>
 
-    <div class="body">
+    <div ref="scrollRoot" class="body">
       <div v-if="loading && recommendations.length === 0" class="empty-state">
         <p>Finding shows you'll love…</p>
       </div>

@@ -9,13 +9,15 @@
 // (`inert` on the views behind the player) as attributes. happy-dom reflects
 // `inert` but has no Tab order to take it out of; `e2e/player-reopen.spec.ts`
 // covers Tab.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { defineComponent, h, onBeforeUnmount } from 'vue'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { defineComponent, h, onBeforeUnmount, onMounted } from 'vue'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import App from '../../../src/renderer/src/App.vue'
 import { usePlayerStore, type PlayerPayload } from '../../../src/renderer/src/stores/player'
 import { useSettingsStore } from '../../../src/renderer/src/stores/settings'
+import { useLibraryStore } from '../../../src/renderer/src/stores/library'
+import { playerAuxMouseUp } from '../../../src/renderer/src/lib/player-aux-mouse'
 import { trackerAccounts } from '../../helpers/tracker-accounts'
 
 type CallableThenable = {
@@ -42,12 +44,18 @@ function makeThenable(): unknown {
 }
 
 let cleanupPrompt: ((data: { animeId: number; animeName: string; malId: number }) => void) | null
+let navCommand: ((dir: NavDirection) => void) | null
 
 function installApi(): void {
   cleanupPrompt = null
+  navCommand = null
   const target: Record<string, unknown> = {
     onCleanupPrompt: (cb: typeof cleanupPrompt) => {
       cleanupPrompt = cb
+      return () => {}
+    },
+    onNavCommand: (cb: typeof navCommand) => {
+      navCommand = cb
       return () => {}
     },
     cleanupGetSize: vi.fn().mockResolvedValue({ bytes: 0, files: 0 }),
@@ -66,13 +74,22 @@ function installApi(): void {
 let mounts: number[]
 let unmounts: number[]
 
+// The stub carries the player's real mouse-button handler (#805), wired as
+// PlayerView wires it: capture phase on the window, close → `emit('close')`.
 const PlayerViewStub = defineComponent({
   name: 'PlayerView',
   inheritAttrs: false,
   props: { animeId: { type: Number, required: true } },
-  setup(props) {
+  emits: ['close'],
+  setup(props, { emit }) {
     mounts.push(props.animeId)
-    onBeforeUnmount(() => unmounts.push(props.animeId))
+    const onAuxMouseUp = (e: MouseEvent): void =>
+      playerAuxMouseUp(e, { close: () => emit('close'), togglePlay: () => {} })
+    onMounted(() => window.addEventListener('mouseup', onAuxMouseUp, true))
+    onBeforeUnmount(() => {
+      window.removeEventListener('mouseup', onAuxMouseUp, true)
+      unmounts.push(props.animeId)
+    })
     return () => h('div', { class: 'player-stub' })
   }
 })
@@ -106,12 +123,18 @@ async function mountApp(): Promise<VueWrapper> {
   return wrapper
 }
 
+// The nav gate is a module singleton on `performance.now()`: each test starts
+// well past the last one's window.
+let clock = 0
 beforeEach(() => {
   installApi()
   pinia = createPinia()
   setActivePinia(pinia)
   mounts = []
   unmounts = []
+  clock += 10_000
+  vi.spyOn(performance, 'now').mockImplementation(() => clock)
+  vi.spyOn(console, 'debug').mockImplementation(() => {})
 })
 
 describe('App.vue — one PlayerView per open request (#790)', () => {
@@ -275,5 +298,103 @@ describe('App.vue — focus returns to the opener on close (#793 review)', () =>
     await flushPromises()
     expect(document.activeElement).toBe(dismiss)
     wrapper.unmount()
+  })
+})
+
+// #805: one press of mouse 4 with the player open closes the player and moves
+// nothing else, whichever of its two events (renderer `mouseup`, main's
+// `app-command`) lands first.
+describe('App.vue — Back/Forward inputs and the player (#805)', () => {
+  const mouse4 = (): void => {
+    window.dispatchEvent(new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true }))
+  }
+
+  // A failed assertion skips the test's own unmount; App's window listeners
+  // must not leak into the next case.
+  let mounted: VueWrapper | null = null
+  afterEach(() => {
+    mounted?.unmount()
+    mounted = null
+  })
+
+  async function onTitle(): Promise<{
+    wrapper: VueWrapper
+    library: ReturnType<typeof useLibraryStore>
+  }> {
+    const wrapper = await mountApp()
+    mounted = wrapper
+    const library = useLibraryStore()
+    library.navigate('search')
+    library.openAnime(7201)
+    await flushPromises()
+    return { wrapper, library }
+  }
+
+  it('mouseup button 3 closes the player; the app-command that trails it within 300 ms is dropped', async () => {
+    const { library } = await onTitle()
+    const player = usePlayerStore()
+    player.openPlayer(payload(7201))
+    await flushPromises()
+
+    mouse4()
+    await flushPromises()
+    expect(player.playerState).toBe(null)
+    clock += 50
+    navCommand!('back')
+    await flushPromises()
+    expect(library.currentView).toBe('search')
+    expect(library.activeAnimeId).toBe(7201)
+
+    // A later press is a press of its own.
+    clock += 1000
+    navCommand!('back')
+    expect(library.activeAnimeId).toBe(null)
+  })
+
+  it('the reverse order: app-command first while the player is open, then mouseup button 3', async () => {
+    const { library } = await onTitle()
+    const player = usePlayerStore()
+    player.openPlayer(payload(7201))
+    await flushPromises()
+
+    navCommand!('back')
+    await flushPromises()
+    expect(player.playerState).not.toBe(null)
+    clock += 50
+    mouse4()
+    await flushPromises()
+    expect(player.playerState).toBe(null)
+    expect(library.locationKey).toBe('search:7201')
+  })
+
+  it('a `back` shortcut rebound to Alt+ArrowLeft moves one step on a title', async () => {
+    const { library } = await onTitle()
+    library.openAnime(7202)
+    await flushPromises()
+    useSettingsStore().shortcuts = { back: 'Alt+ArrowLeft' }
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ArrowLeft',
+        altKey: true,
+        bubbles: true,
+        cancelable: true
+      })
+    )
+    await flushPromises()
+    expect(library.locationKey).toBe('search:7201')
+  })
+
+  it('Alt+ArrowLeft / Alt+ArrowRight move through history', async () => {
+    const { library } = await onTitle()
+    const key = (k: string): void => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: k, altKey: true, bubbles: true, cancelable: true })
+      )
+    }
+    key('ArrowLeft')
+    expect(library.locationKey).toBe('search:')
+    clock += 1000
+    key('ArrowRight')
+    expect(library.locationKey).toBe('search:7201')
   })
 })

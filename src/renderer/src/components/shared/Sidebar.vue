@@ -13,13 +13,22 @@ import {
 import { useDownloadsStore } from '../../stores/downloads';
 import { useOfflineStore } from '../../stores/offline';
 import SidebarUpdateBanner from './SidebarUpdateBanner.vue';
+import { navShortcutLabel } from '../../composables/use-nav-inputs';
 import { anyConnectedSource, resolvedSourceRenders } from './view-sources';
 
 const libraryStore = useLibraryStore();
 const trackersStore = useTrackersStore();
 const downloadsStore = useDownloadsStore();
 const offlineStore = useOfflineStore();
-const { currentView } = storeToRefs(libraryStore);
+const { currentView, canGoBack, canGoForward } = storeToRefs(libraryStore);
+
+// A view's item returns to the title last open there (#111). Re-clicking the
+// active item goes to the view's root, as a browser's link to the current
+// section does (#805).
+function onNavItem(view: LibraryView): void {
+  if (view === currentView.value) libraryStore.navigateToRoot(view);
+  else libraryStore.navigate(view);
+}
 const {
   accounts,
   primary,
@@ -274,6 +283,40 @@ onBeforeUnmount(unlisten);
         <span class="name">Anime DL</span>
         <span class="sub">smotret-anime</span>
       </div>
+      <div class="nav-history">
+        <button
+          type="button"
+          data-testid="nav-back"
+          aria-label="Back"
+          :title="`Back (${navShortcutLabel('back')})`"
+          :disabled="!canGoBack"
+          @click="libraryStore.goBack()"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          data-testid="nav-forward"
+          aria-label="Forward"
+          :title="`Forward (${navShortcutLabel('forward')})`"
+          :disabled="!canGoForward"
+          @click="libraryStore.goForward()"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
+            />
+          </svg>
+        </button>
+      </div>
     </div>
 
     <nav class="nav-group">
@@ -282,7 +325,7 @@ onBeforeUnmount(unlisten);
         :key="item.id"
         class="nav-item"
         :class="{ active: currentView === item.id }"
-        @click="libraryStore.navigate(item.id)"
+        @click="onNavItem(item.id)"
       >
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
           <path stroke-linecap="round" stroke-linejoin="round" :d="item.icon" />
@@ -301,7 +344,7 @@ onBeforeUnmount(unlisten);
         :key="item.id"
         class="nav-item"
         :class="{ active: currentView === item.id }"
-        @click="libraryStore.navigate(item.id)"
+        @click="onNavItem(item.id)"
       >
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
           <path stroke-linecap="round" stroke-linejoin="round" :d="item.icon" />
@@ -314,7 +357,7 @@ onBeforeUnmount(unlisten);
       <button
         class="nav-item"
         :class="{ active: currentView === settingsItem.id }"
-        @click="libraryStore.navigate(settingsItem.id)"
+        @click="onNavItem(settingsItem.id)"
       >
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
           <path stroke-linecap="round" stroke-linejoin="round" :d="settingsItem.icon" />

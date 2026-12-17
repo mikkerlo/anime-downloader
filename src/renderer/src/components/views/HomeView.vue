@@ -7,8 +7,12 @@ import { useTrackersStore } from '../../stores/trackers';
 import { useRecentlyViewedStore } from '../../stores/recently-viewed';
 import AnimeCard from '../shared/AnimeCard.vue';
 import { getPosterSrc, POSTER_SCHEME } from '../../utils';
+import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
+// Back/Forward restores this page's scroll (#805).
+const scrollRoot = ref<HTMLElement | null>(null);
+useScrollRestoration(scrollRoot, 'home:');
 // The primary tracker's list (#698), whichever tracker it is.
 const trackersStore = useTrackersStore();
 const { primary, primaryRates } = storeToRefs(trackersStore);
@@ -301,7 +305,7 @@ onUnmounted(() => {
         Refresh
       </button>
     </header>
-    <div class="body">
+    <div ref="scrollRoot" class="body">
       <div v-if="loading && entries.length === 0" class="status-text">Loading…</div>
       <template v-else>
         <div v-if="visibleEntries.length === 0" class="empty-state">

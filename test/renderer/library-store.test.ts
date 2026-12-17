@@ -16,24 +16,30 @@ describe('useLibraryStore', () => {
     expect(store.activeAnimeId).toBe(42)
   })
 
-  it('pushes the previous selection onto the history stack', () => {
+  it('an open from a title is a history entry: Back returns to the previous title', () => {
     const store = useLibraryStore()
     store.navigate('search')
     store.openAnime(1)
     store.openAnime(2)
     expect(store.animeByView.search).toBe(2)
-    expect(store.animeHistoryByView.search).toEqual([1])
+    expect(store.goBack()).toBe(true)
+    expect(store.activeAnimeId).toBe(1)
+    expect(store.goBack()).toBe(true)
+    expect(store.activeAnimeId).toBe(null)
+    expect(store.currentView).toBe('search')
   })
 
-  it('does not push onto history when reopening the same anime', () => {
+  it('reopening the same anime adds no history entry', () => {
     const store = useLibraryStore()
     store.navigate('home')
     store.openAnime(7)
     store.openAnime(7)
-    expect(store.animeHistoryByView.home).toEqual([])
+    store.goBack()
+    expect(store.activeAnimeId).toBe(null)
+    expect(store.canGoBack).toBe(false)
   })
 
-  it('keeps per-view stacks isolated', () => {
+  it('keeps the per-view title memory (#111)', () => {
     const store = useLibraryStore()
     store.navigate('home')
     store.openAnime(10)
@@ -47,30 +53,40 @@ describe('useLibraryStore', () => {
   })
 
   // #707: the list page's id is 'tracker-list', a stacked view like the others.
-  it("navigate('tracker-list') keeps a back-stack like the other stacked views", () => {
+  it("navigate('tracker-list') remembers its title like the other stacked views", () => {
     const store = useLibraryStore()
     store.navigate('tracker-list')
     store.openAnime(1)
     store.openAnime(2)
     expect(store.activeAnimeId).toBe(2)
-    expect(store.animeHistoryByView['tracker-list']).toEqual([1])
     store.navigate('home')
     expect(store.activeAnimeId).toBe(null)
     store.navigate('tracker-list')
     expect(store.activeAnimeId).toBe(2)
-    store.closeAnime()
+    // Back follows history: Home, then 2, then 1.
+    store.goBack()
+    expect(store.currentView).toBe('home')
+    store.goBack()
+    store.goBack()
+    expect(store.currentView).toBe('tracker-list')
     expect(store.animeByView['tracker-list']).toBe(1)
   })
 
-  it('pops history on closeAnime; nulls out when stack is empty', () => {
+  it('goBackOrRoot: history when there is any, else the view root', () => {
     const store = useLibraryStore()
     store.navigate('search')
     store.openAnime(1)
-    store.openAnime(2)
-    store.closeAnime()
-    expect(store.animeByView.search).toBe(1)
-    store.closeAnime()
-    expect(store.animeByView.search).toBe(null)
+    store.goBackOrRoot()
+    expect(store.activeAnimeId).toBe(null)
+    expect(store.currentView).toBe('search')
+    // Only reachable after the cap trimmed it: a title with nothing behind it.
+    for (let i = 0; i < 60; i++) store.openAnime(100 + i)
+    while (store.canGoBack) store.goBack()
+    expect(store.activeAnimeId).not.toBe(null)
+    expect(store.goBack()).toBe(false)
+    store.goBackOrRoot()
+    expect(store.activeAnimeId).toBe(null)
+    expect(store.currentView).toBe('search')
   })
 
   it('stores focusEpisodeInt per anime and clears on demand', () => {
@@ -135,46 +151,55 @@ describe('useLibraryStore — pending Recently viewed record', () => {
     expect(store.pendingRecordId).toBe(6)
   })
 
-  it('closeAnime and navigate never arm it', () => {
+  it('Back, Forward and navigate never arm it', () => {
     const store = useLibraryStore()
     store.navigate('search')
     store.openAnime(1)
+    expect(store.takePendingRecord(1)).toBe(true)
     store.openAnime(2)
     expect(store.takePendingRecord(2)).toBe(true)
-    store.closeAnime()
+    store.goBack()
     expect(store.animeByView.search).toBe(1)
+    expect(store.pendingRecordId).toBe(null)
+    store.goForward()
     expect(store.pendingRecordId).toBe(null)
     store.navigate('home')
     store.navigate('search')
     expect(store.pendingRecordId).toBe(null)
-    store.closeAnime()
+    store.goBack()
     expect(store.pendingRecordId).toBe(null)
   })
 
-  it('closeAnime clears a pending id that is the title being closed', () => {
+  it('leaving a title disarms its pending id', () => {
     const store = useLibraryStore()
     store.navigate('search')
     store.openAnime(5)
-    store.closeAnime()
+    store.goBack()
     expect(store.pendingRecordId).toBe(null)
-    // A later mount of 5 on another stack (a view switch) is not a fresh open.
+    // A later mount of 5 in another view (a view switch) is not a fresh open.
     expect(store.takePendingRecord(5)).toBe(false)
   })
 
-  it('closeAnime keeps a pending id that belongs to another title', () => {
+  it('leaving by a sidebar click disarms it; the sidebar memory re-arms an open that never painted', () => {
     const store = useLibraryStore()
     store.navigate('search')
     store.openAnime(5)
     store.navigate('home')
-    store.openAnime(7)
-    store.openAnime(8)
-    expect(store.takePendingRecord(8)).toBe(true)
+    expect(store.pendingRecordId).toBe(null)
     store.navigate('search')
-    store.openAnime(9)
+    expect(store.activeAnimeId).toBe(5)
+    expect(store.pendingRecordId).toBe(5)
+  })
+
+  it('the sidebar memory does not re-arm an open that painted', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(5)
+    expect(store.takePendingRecord(5)).toBe(true)
     store.navigate('home')
-    store.closeAnime()
-    expect(store.animeByView.home).toBe(7)
-    expect(store.pendingRecordId).toBe(9)
+    store.navigate('search')
+    expect(store.activeAnimeId).toBe(5)
+    expect(store.pendingRecordId).toBe(null)
   })
 
   it('a non-stacked view arms nothing', () => {
@@ -213,12 +238,13 @@ describe('useLibraryStore — opened snapshot', () => {
     expect(store.openedSnapshot(6)).toEqual(card(6))
   })
 
-  it('closeAnime clears the snapshot of the title being closed, and only that one', () => {
+  it('leaving a title clears its snapshot; a history move to it parks the entry copy again', () => {
     const store = useLibraryStore()
     store.navigate('search')
     store.openAnime(5, undefined, card(5))
     store.openAnime(6, undefined, card(6))
-    store.closeAnime()
+    expect(store.openedSnapshot(5)).toBeUndefined()
+    store.goBack()
     expect(store.openedSnapshot(6)).toBeUndefined()
     expect(store.openedSnapshot(5)).toEqual(card(5))
     expect(store.activeAnimeId).toBe(5)
@@ -232,6 +258,170 @@ describe('useLibraryStore — opened snapshot', () => {
     expect(store.openedSnapshot(5)?.title).toBe('First')
     store.openAnime(5, undefined, card(5, 'Second'))
     expect(store.openedSnapshot(5)?.title).toBe('Second')
+  })
+})
+
+// #805: one linear Back/Forward history across views, as in a browser.
+describe('useLibraryStore — Back/Forward history (#805)', () => {
+  const card = (id: number): AnimeSearchResult =>
+    ({ id, title: `Card ${id}`, posterUrlSmall: `p${id}.jpg` }) as unknown as AnimeSearchResult
+
+  it("the user's scenario: Search → title → Back → Forward is the title again", () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(1)
+    store.goBack()
+    expect(store.activeAnimeId).toBe(null)
+    expect(store.canGoForward).toBe(true)
+    store.goForward()
+    expect(store.activeAnimeId).toBe(1)
+    expect(store.currentView).toBe('search')
+    expect(store.canGoForward).toBe(false)
+  })
+
+  it('Back crosses views: Search → title → Library → Back is the title in Search', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(1)
+    store.navigate('library')
+    store.goBack()
+    expect(store.currentView).toBe('search')
+    expect(store.activeAnimeId).toBe(1)
+  })
+
+  it('the browser round trip: Search → A → Library → Search (A shown) → Back is Library', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(1)
+    store.navigate('library')
+    store.navigate('search')
+    expect(store.activeAnimeId).toBe(1)
+    store.goBack()
+    expect(store.currentView).toBe('library')
+  })
+
+  it("navigateToRoot (the sidebar's re-click) shows the view root, and Back returns to the title", () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(1)
+    // navigate() itself has no re-click rule: the programmatic callers keep it.
+    store.navigate('search')
+    expect(store.activeAnimeId).toBe(1)
+    store.navigateToRoot('search')
+    expect(store.currentView).toBe('search')
+    expect(store.activeAnimeId).toBe(null)
+    store.goBack()
+    expect(store.activeAnimeId).toBe(1)
+  })
+
+  it('a pushed view with no title memory is { view, null }', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(1)
+    for (const view of ['downloads', 'watch-together', 'settings'] as const) {
+      store.navigate(view)
+      expect(store.currentView).toBe(view)
+      expect(store.activeAnimeId).toBe(null)
+      expect(store.locationKey).toBe(`${view}:`)
+    }
+    store.goBack()
+    store.goBack()
+    store.goBack()
+    expect(store.locationKey).toBe('search:1')
+  })
+
+  it('a restore re-arms only an open left before it painted', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    store.openAnime(5)
+    store.goBack()
+    store.goForward()
+    expect(store.takePendingRecord(5)).toBe(true)
+    expect(store.takePendingRecord(5)).toBe(false)
+
+    store.openAnime(6)
+    expect(store.takePendingRecord(6)).toBe(true)
+    store.goBack()
+    store.goForward()
+    expect(store.takePendingRecord(6)).toBe(false)
+  })
+
+  // mikkerlo's follow-up on the plan: the #111 memory push keeps the card.
+  it('the sidebar memory carries the snapshot: A, Library, Search shows A with its card', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    const snap = card(1)
+    store.openAnime(1, undefined, snap)
+    store.navigate('library')
+    expect(store.openedSnapshot(1)).toBeUndefined()
+    store.navigate('search')
+    expect(store.activeAnimeId).toBe(1)
+    expect(store.openedSnapshot(1)).toEqual(snap)
+    // The new entry has it too: leave and come back by history.
+    store.navigate('home')
+    store.goBack()
+    expect(store.openedSnapshot(1)).toEqual(snap)
+  })
+
+  it('the snapshot: cleared on Back, parked again on Forward', () => {
+    const store = useLibraryStore()
+    store.navigate('search')
+    const snap = card(1)
+    store.openAnime(1, undefined, snap)
+    store.goBack()
+    expect(store.openedSnapshot(1)).toBeUndefined()
+    store.goForward()
+    expect(store.openedSnapshot(1)).toEqual(snap)
+  })
+
+  it('Settings: the tab it was left on by a push is parked again on Back', () => {
+    const store = useLibraryStore()
+    store.navigate('settings')
+    store.registerSettingsTab(() => 'player')
+    store.navigate('home')
+    expect(store.pendingSettingsTab).toBe(null)
+    store.goBack()
+    expect(store.currentView).toBe('settings')
+    expect(store.pendingSettingsTab).toBe('player')
+  })
+
+  it('a scroll position left by a push is parked for the page on Back, once', () => {
+    const store = useLibraryStore()
+    store.navigate('library')
+    store.registerScrollRoot('library:', () => 800)
+    store.openAnime(1)
+    // A fresh navigation parks nothing.
+    expect(store.takeArrivalScroll('search:1')).toBe(null)
+    store.goBack()
+    expect(store.takeArrivalScroll('search:')).toBe(null)
+    expect(store.takeArrivalScroll('library:')).toBe(800)
+    expect(store.takeArrivalScroll('library:')).toBe(null)
+  })
+
+  it('a non-zero saved scroll wins over a focus episode still pending for the title', () => {
+    const store = useLibraryStore()
+    store.navigate('home')
+    store.openAnime(11, '5')
+    const off = store.registerScrollRoot('home:11', () => 640)
+    store.goBack()
+    off()
+    expect(store.focusEpisodeIntForAnime[11]).toBe('5')
+    store.goForward()
+    expect(store.focusEpisodeIntForAnime[11]).toBeUndefined()
+    expect(store.activeFocusEpisodeInt).toBeUndefined()
+  })
+
+  it('openAnimeIn is one entry: Back from it is the page it was opened from', () => {
+    const store = useLibraryStore()
+    store.navigate('library')
+    store.openAnime(3)
+    store.navigate('search')
+    store.openAnimeIn('library', 10)
+    expect(store.currentView).toBe('library')
+    expect(store.activeAnimeId).toBe(10)
+    expect(store.pendingRecordId).toBe(10)
+    store.goBack()
+    expect(store.locationKey).toBe('search:')
   })
 })
 

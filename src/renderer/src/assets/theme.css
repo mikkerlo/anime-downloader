@@ -178,6 +178,42 @@ body {
   color: var(--text-3);
   margin-top: 2px;
 }
+/* Back / Forward (#805): the history pair at the end of the logo row. The row
+   is full: the brand's lines stay unwrapped, the pair sits 6px after them and
+   runs into the row's right padding, ending 10px from the sidebar's edge. */
+.logo-text {
+  white-space: nowrap;
+}
+.nav-history {
+  display: flex;
+  gap: 2px;
+  margin-left: -5px;
+}
+.nav-history button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: var(--radius-btn);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: all 0.15s var(--ease);
+}
+.nav-history button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.nav-history button:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+.nav-history svg {
+  width: 16px;
+  height: 16px;
+}
 
 .nav-group {
   padding: 6px 12px;

@@ -19,7 +19,7 @@ const DEFAULT_SHORTCUTS: Record<string, string> = {
 };
 
 const SHORTCUT_LABELS: Record<string, { label: string; hint: string }> = {
-  back: { label: 'Go back', hint: 'Navigate back from anime detail view' },
+  back: { label: 'Go back', hint: 'Go back in history (on a title page)' },
   focusSearch: { label: 'Focus search', hint: 'Switch to Search tab and focus the input' },
   goDownloads: { label: 'Go to downloads', hint: 'Switch to Downloads tab' },
   playerPrevEpisode: {

@@ -129,6 +129,21 @@ describe('IPC channel contract', () => {
     expect(PRELOAD + PRELOAD_TYPES).not.toMatch(/\bsearchAnime\b/)
   })
 
+  // #805: the window's own `app-command`, sent to that window (not broadcast),
+  // and an `EventSubscriber` in the preload.
+  it('nav:command is sent from the window app-command and subscribed as onNavCommand', () => {
+    expect(EVENT_CHANNELS.NAV_COMMAND).toBe('nav:command')
+    const index = read('src/main/index.ts')
+    expect(index).toMatch(
+      /mainWindow\.on\('app-command',[\s\S]{0,200}mainWindow\.webContents\.send\(EVENT_CHANNELS\.NAV_COMMAND, dir\)/
+    )
+    expect(index).not.toMatch(/broadcastToAll\(EVENT_CHANNELS\.NAV_COMMAND/)
+    expect(PRELOAD).toContain('onNavCommand: subscribe<NavDirection>(EVENT_CHANNELS.NAV_COMMAND)')
+    expect(PRELOAD_TYPES).toContain(
+      'onNavCommand: (callback: (dir: NavDirection) => void) => Unsubscribe'
+    )
+  })
+
   it('every EVENT_CHANNEL is referenced in main (emitter or service config) and subscribed in preload', () => {
     // Direct emission (webContents.send / broadcast / sender.send) is one way
     // a channel reaches the renderer; the other is passing the symbol into a

@@ -66,7 +66,11 @@ function probeText(probe: SmotretDomainProbe | undefined): string {
     case 'ok':
       return `Reachable · ${probe.ms} ms`;
     case 'http-error':
-      return `Answered HTTP ${probe.status}`;
+      // A 2xx that isn't the API (a captive portal or a challenge page) must
+      // not read like success (review of #802).
+      return probe.status !== undefined && probe.status >= 200 && probe.status < 300
+        ? `Answered HTTP ${probe.status}, but not as the API`
+        : `Answered HTTP ${probe.status}`;
     case 'unreachable':
       return probe.timedOut ? 'No answer (timed out)' : `Couldn't connect: ${probe.error}`;
     case 'offline':

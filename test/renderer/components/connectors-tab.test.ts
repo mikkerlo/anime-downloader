@@ -153,6 +153,22 @@ describe('ConnectorsTab — the Anime 365 address (#801)', () => {
     expect(cell(wrapper, 'app')).toBe("Couldn't connect: read ECONNRESET")
   })
 
+  // Review of #802: a captive portal or a challenge page answering 200 with
+  // HTML is `http-error` with a 2xx, and must not read like success.
+  it('a 2xx that is not the API reads "Answered HTTP 200, but not as the API"', async () => {
+    const wrapper = await mountTab({ smotretDomain: 'app' })
+    api.smotretProbeDomains.mockResolvedValue([
+      { domain: 'app', state: 'http-error', status: 200, ms: 40 },
+      { domain: 'co', state: 'http-error', status: 204, ms: 40 },
+      { domain: 'org', state: 'http-error', status: 404, ms: 40 }
+    ])
+    await wrapper.find('[data-testid="smotret-test-connection"]').trigger('click')
+    await flushPromises()
+    expect(cell(wrapper, 'app')).toBe('Answered HTTP 200, but not as the API')
+    expect(cell(wrapper, 'co')).toBe('Answered HTTP 204, but not as the API')
+    expect(cell(wrapper, 'org')).toBe('Answered HTTP 404')
+  })
+
   it('Work offline: every row reads "Offline (Work offline is on)"', async () => {
     const wrapper = await mountTab({ smotretDomain: 'app' })
     api.smotretProbeDomains.mockResolvedValue(

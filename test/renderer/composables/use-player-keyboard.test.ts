@@ -37,7 +37,7 @@ function fakeEvent(opts: {
   meta?: boolean
   shift?: boolean
   alt?: boolean
-  target?: { tagName: string; isContentEditable?: boolean } | null
+  target?: { tagName: string; type?: string; isContentEditable?: boolean } | null
 }): KeyboardEvent {
   const ev: Partial<KeyboardEvent> & {
     preventDefault: ReturnType<typeof vi.fn>
@@ -88,6 +88,51 @@ describe('usePlayerKeyboard — input suppression', () => {
     const { handleKeyDown, dispatcher } = makeKeyboard({})
     handleKeyDown(fakeEvent({ key: ' ', target: { tagName: 'DIV', isContentEditable: true } }))
     expect(dispatcher.calls).toHaveLength(0)
+  })
+})
+
+describe('usePlayerKeyboard — range inputs do not swallow player keys', () => {
+  const range = { tagName: 'INPUT', type: 'range' }
+
+  it.each<[string, PlayerAction]>([
+    ['ArrowLeft', 'seek-back'],
+    ['ArrowRight', 'seek-forward'],
+    ['ArrowUp', 'volume-up'],
+    ['ArrowDown', 'volume-down'],
+    [' ', 'play-toggle'],
+    ['f', 'fullscreen'],
+    ['m', 'mute-toggle'],
+    ['Escape', 'close']
+  ])('%j on a focused range input → %s', (key, action) => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({})
+    const ev = fakeEvent({ key, target: range })
+    handleKeyDown(ev)
+    expect(dispatcher.calls).toEqual([action])
+    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
+  })
+
+  it('Shift+ArrowLeft on a focused range input → prev-episode', () => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({})
+    const ev = fakeEvent({ key: 'ArrowLeft', shift: true, target: range })
+    handleKeyDown(ev)
+    expect(dispatcher.calls).toEqual(['prev-episode'])
+    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
+  })
+
+  it('Home on a focused range input stays native (no dispatch, no preventDefault)', () => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({})
+    const ev = fakeEvent({ key: 'Home', target: range })
+    handleKeyDown(ev)
+    expect(dispatcher.calls).toHaveLength(0)
+    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0)
+  })
+
+  it('ArrowLeft on a focused text input is still suppressed', () => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({})
+    const ev = fakeEvent({ key: 'ArrowLeft', target: { tagName: 'INPUT', type: 'text' } })
+    handleKeyDown(ev)
+    expect(dispatcher.calls).toHaveLength(0)
+    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0)
   })
 })
 

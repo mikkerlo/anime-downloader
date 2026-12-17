@@ -9,6 +9,13 @@
 //
 // `document` not `window` because PlayerView is a modal-style overlay and
 // expects to swallow keys even when focus isn't strictly inside the player.
+//
+// Only text-entry targets (SELECT, TEXTAREA, contentEditable, and any INPUT
+// that isn't `type="range"`) suppress the bindings. A focused range input —
+// the seek bar or volume slider after a click — falls through: the matched
+// branch's `preventDefault()` cancels the slider's native arrow step (0.1 s
+// on the seek bar), so the arrows keep meaning ±5 s / ±5 % volume (#803).
+// Keys the player doesn't bind (Tab, Home/End, PageUp/PageDown) stay native.
 
 import { onBeforeUnmount, onMounted, type Ref } from 'vue'
 import { matchesBinding } from './keyboard-shortcuts'
@@ -59,7 +66,12 @@ export function usePlayerKeyboard({ shortcuts, webgpuAvailable, onAction }: Play
     event.stopPropagation()
     const target = event.target as HTMLElement | null
     const tag = target?.tagName
-    if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable)
+    if (
+      tag === 'SELECT' ||
+      tag === 'TEXTAREA' ||
+      target?.isContentEditable ||
+      (tag === 'INPUT' && (target as HTMLInputElement).type !== 'range')
+    )
       return
 
     const prevBinding = shortcuts.value.playerPrevEpisode || 'Shift+ArrowLeft'

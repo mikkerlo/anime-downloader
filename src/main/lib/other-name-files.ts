@@ -5,6 +5,7 @@
 // because two titles can share a `ru` or `title` folder. Shared by Library →
 // Delete, and meant for `cleanup:execute` next.
 
+import { filenameAliases } from '@shared/filename'
 import * as fs from 'fs'
 import * as path from 'path'
 import { VIDEO_EXT_RE } from '@shared/episode-files'
@@ -68,10 +69,12 @@ export function deleteEpisodeFilesUnderOtherNames(q: OtherNameFilesQuery): boole
           if (unlinkFile(fp.replace(VIDEO_EXT_RE, '.ass')) === 'failed') leftOnDisk = true
         }
       }
-      try {
-        fs.rmdirSync(path.join(dir, q.sanitizeFilename(name)))
-      } catch {
-        /* not empty, not there, or held open: its files are what count */
+      for (const dirName of filenameAliases(name, q.sanitizeFilename)) {
+        try {
+          fs.rmdirSync(path.join(dir, dirName))
+        } catch {
+          /* not empty, not there, or held open: its files are what count */
+        }
       }
     }
   }

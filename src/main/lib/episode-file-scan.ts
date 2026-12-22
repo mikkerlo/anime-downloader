@@ -15,6 +15,7 @@
 // Both fold filenames through the shared `accumulateEpisodeFiles` parser so the
 // author-tag / legacy-filename matching can't drift between them.
 
+import { filenameAliases, filterEpisodeBases } from '@shared/filename'
 import * as fs from 'fs'
 import * as fsPromises from 'fs/promises'
 import * as path from 'path'
@@ -88,19 +89,7 @@ export function filterScanResult(
   episodeInts: string[],
   sanitizeFilename: (name: string) => string
 ): FileCheckResult {
-  const baseMap = new Map<string, string>()
-  for (const epInt of episodeInts) {
-    const padded = epInt.padStart(2, '0')
-    const base = sanitizeFilename(`${animeName} - ${padded}`)
-    baseMap.set(base, epInt)
-  }
-
-  const filtered: FileCheckResult = {}
-  for (const [base, files] of Object.entries(fullResult)) {
-    const epInt = baseMap.get(base)
-    if (epInt) filtered[epInt] = files
-  }
-  return filtered
+  return filterEpisodeBases(fullResult, animeName, episodeInts, sanitizeFilename)
 }
 
 export interface EpisodeFileScanDeps {
@@ -139,34 +128,36 @@ export function createEpisodeFileScanner(deps: EpisodeFileScanDeps): EpisodeFile
   const inFlight = new Map<string, Promise<FileCheckResult>>()
 
   function scanEpisodeFiles(animeName: string): FileCheckResult {
-    const animeDirName = sanitizeFilename(animeName)
     const result: FileCheckResult = {}
     for (const dir of getDirsToScan()) {
-      const animeDir = path.join(dir, animeDirName)
-      if (!fs.existsSync(animeDir)) continue
-      let files: string[]
-      try {
-        files = fs.readdirSync(animeDir)
-      } catch {
-        continue
+      for (const animeDirName of filenameAliases(animeName, sanitizeFilename)) {
+        const animeDir = path.join(dir, animeDirName)
+        if (!fs.existsSync(animeDir)) continue
+        let files: string[]
+        try {
+          files = fs.readdirSync(animeDir)
+        } catch {
+          continue
+        }
+        accumulateEpisodeFiles(result, animeDir, files)
       }
-      accumulateEpisodeFiles(result, animeDir, files)
     }
     return result
   }
 
   async function scanEpisodeFilesAsync(animeName: string): Promise<FileCheckResult> {
-    const animeDirName = sanitizeFilename(animeName)
     const result: FileCheckResult = {}
     for (const dir of getDirsToScan()) {
-      const animeDir = path.join(dir, animeDirName)
-      let files: string[]
-      try {
-        files = await fsPromises.readdir(animeDir)
-      } catch {
-        continue
+      for (const animeDirName of filenameAliases(animeName, sanitizeFilename)) {
+        const animeDir = path.join(dir, animeDirName)
+        let files: string[]
+        try {
+          files = await fsPromises.readdir(animeDir)
+        } catch {
+          continue
+        }
+        accumulateEpisodeFiles(result, animeDir, files)
       }
-      accumulateEpisodeFiles(result, animeDir, files)
     }
     return result
   }
@@ -232,7 +223,7 @@ export function createEpisodeFileScanner(deps: EpisodeFileScanDeps): EpisodeFile
 
   function invalidateByDirName(dirName: string): void {
     for (const [key] of fileCheckCache) {
-      if (sanitizeFilename(key) === dirName) {
+      if (filenameAliases(key, sanitizeFilename).includes(dirName)) {
         fileCheckCache.delete(key)
         inFlight.delete(key)
         break

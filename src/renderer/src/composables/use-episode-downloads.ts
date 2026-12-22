@@ -11,6 +11,7 @@
 // onMounted/onUnmounted around `subscribeFileEpisodesChanged()`. Keeps the
 // composable callable from Vitest without a Vue component context.
 
+import { filterEpisodeBases } from '@shared/filename'
 import { ref, computed, nextTick, type Ref, type ComputedRef } from 'vue'
 import { sanitizeFilename, toPlayerTranslations } from '../utils'
 import type { EpisodeRow } from './use-episode-list'
@@ -614,18 +615,7 @@ export function useEpisodeDownloads(deps: {
     return window.api.onFileEpisodesChanged((animeName, data) => {
       if (deps.anime.value && animeName === deps.getAnimeName()) {
         const episodeInts = deps.filteredEpisodes.value.map((ep) => ep.episodeInt)
-        const baseMap = new Map<string, string>()
-        for (const epInt of episodeInts) {
-          const padded = epInt.padStart(2, '0')
-          const base = sanitizeFilename(`${animeName} - ${padded}`)
-          baseMap.set(base, epInt)
-        }
-        const filtered: typeof deps.fileStatus.value = {}
-        for (const [base, files] of Object.entries(data)) {
-          const epInt = baseMap.get(base)
-          if (epInt) filtered[epInt] = files
-        }
-        deps.fileStatus.value = filtered
+        deps.fileStatus.value = filterEpisodeBases(data, animeName, episodeInts, sanitizeFilename)
       }
     })
   }

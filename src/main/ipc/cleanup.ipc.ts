@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import { filenameAliases } from '@shared/filename'
 import * as path from 'path'
 import { ipcMain } from 'electron'
 import { CHANNELS } from '@shared/ipc/channels'
@@ -32,13 +33,14 @@ export function register({
     delete downloaded[String(animeId)]
     store.set('downloadedAnime', downloaded)
 
-    const dirName = sanitizeFilename(animeName)
+    const dirNames = filenameAliases(animeName, sanitizeFilename)
     for (const dir of coldStorageService.dirsForScan()) {
-      const dirPath = path.join(dir, dirName)
-      try {
-        fs.rmSync(dirPath, { recursive: true })
-      } catch {
-        /* ignore */
+      for (const dirName of dirNames) {
+        try {
+          fs.rmSync(path.join(dir, dirName), { recursive: true })
+        } catch {
+          /* ignore */
+        }
       }
     }
 

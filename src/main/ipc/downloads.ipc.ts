@@ -1,4 +1,6 @@
 import * as fs from 'fs'
+import { episodeVideoCandidates } from '../lib/episode-video-path'
+import { filenameAliases } from '@shared/filename'
 import * as path from 'path'
 import { ipcMain, BrowserWindow, dialog } from 'electron'
 import Ffmpeg from 'fluent-ffmpeg'
@@ -105,19 +107,21 @@ export function register(deps: AppDeps): void {
       const groups = downloadManager.getEpisodeGroups()
       const hasActive = groups.some((g) => g.animeName === animeName)
       if (!hasActive) {
-        const animeDirName = sanitizeFilename(animeName)
+        const animeDirNames = filenameAliases(animeName, sanitizeFilename)
         // Every root ever written into, whatever the mode: this sweep deletes
         // metadata only, like `pruneDownloadedEpisode` above (#661).
-        const hasFiles = coldStorageService.allConfiguredRoots().some((root) => {
-          try {
-            const files = fs.readdirSync(path.join(root, animeDirName))
-            // Case-sensitive, as before: `VIDEO_EXTS` shares the list, not the
-            // matching (#429).
-            return files.some((f) => VIDEO_EXTS.some((ext) => f.endsWith(ext)))
-          } catch {
-            return false
-          }
-        })
+        const hasFiles = coldStorageService.allConfiguredRoots().some((root) =>
+          animeDirNames.some((animeDirName) => {
+            try {
+              const files = fs.readdirSync(path.join(root, animeDirName))
+              // Case-sensitive, as before: `VIDEO_EXTS` shares the list, not the
+              // matching (#429).
+              return files.some((f) => VIDEO_EXTS.some((ext) => f.endsWith(ext)))
+            } catch {
+              return false
+            }
+          })
+        )
         const missingRoot = hasFiles ? null : coldStorageService.missingConfiguredRoot()
         if (missingRoot) {
           console.warn(
@@ -279,15 +283,14 @@ export function register(deps: AppDeps): void {
       const animeEntry = downloadedAnime[animeIdStr]
       if (!animeEntry) continue
       const animeName = animeEntry.titles?.romaji || animeEntry.titles?.ru || animeEntry.title
-      const padded = epInt.padStart(2, '0')
-      const dirName = sanitizeFilename(animeName)
-
-      const authorTag = sanitizeFilename(meta.author)
-      const taggedBase = sanitizeFilename(`${animeName} - ${padded}`) + ` [${authorTag}]`
-      const legacyBase = sanitizeFilename(`${animeName} - ${padded}`)
-      const taggedMkvPath = path.join(downloadDir, dirName, `${taggedBase}.mkv`)
-      const legacyMkvPath = path.join(downloadDir, dirName, `${legacyBase}.mkv`)
-      const mkvPath = fs.existsSync(taggedMkvPath) ? taggedMkvPath : legacyMkvPath
+      const mkvPath = episodeVideoCandidates({
+        dirs: [downloadDir],
+        animeName,
+        episodeInt: epInt,
+        author: meta.author,
+        sanitizeFilename
+      }).find((p) => p.endsWith('.mkv') && fs.existsSync(p))
+      if (!mkvPath) continue
 
       const lang =
         meta.translationType.endsWith('Ru') ||

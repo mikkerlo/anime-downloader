@@ -722,6 +722,7 @@ export function register({
       session.pendingBytes = 0
       session.prelude = []
       session.endPending = false
+      session.errorPending = undefined
       session.done = false
       session.error = null
       // Hold new chunks in the prelude until the renderer has set its
@@ -764,9 +765,13 @@ export function register({
       if (session.endPending) {
         sender.send(EVENT_CHANNELS.PLAYER_STREAM_END, { sessionId })
       }
+      if (session.errorPending) {
+        sender.send(EVENT_CHANNELS.PLAYER_STREAM_ERROR, session.errorPending)
+      }
     }
     session.prelude = []
     session.endPending = false
+    session.errorPending = undefined
   })
 
   // Backpressure ack: renderer reports bytes it has appended into its SourceBuffer.

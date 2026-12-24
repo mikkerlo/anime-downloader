@@ -15,6 +15,8 @@ export interface MseSession {
   ready: boolean
   prelude: Buffer[]
   endPending: boolean
+  /** An error sent before `player:stream-start`, which the renderer may have dropped. */
+  errorPending?: PlayerStreamErrorPayload
   mkvPath: string
   /** The file as the renderer named it; `mkvPath` may be its `\\?\` form (#578). */
   inputPath?: string
@@ -950,7 +952,7 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
 
     // A run settles once, on `close` (#631). Node doesn't order a child's
     // `exit` against its stdout `end`, which is also why `readFirstProbeLine`
-    // waits for `close` (src/main/streaming/index.ts:465), and only at `close`
+    // waits for `close` (src/main/streaming/index.ts:467), and only at `close`
     // are the exit code and all of this run's stdout and stderr in. A drive
     // gone under the open fd (#582) doesn't fail the run: ffmpeg logs "Error
     // during demuxing: Input/output error", treats it as the end of its input
@@ -962,23 +964,19 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
     const sendError = (msg: string, reason: PlayerFailureReason | null): void => {
       session.error = msg
       console.error('[remux-stream]', msg)
+      const payload: PlayerStreamErrorPayload = { sessionId, error: msg }
+      if (reason) payload.reason = reason
+      // Sent now for a seek, and again at the handshake for an open that still
+      // waits for its subtitles: the renderer doesn't know that session yet.
+      if (!session.ready) session.errorPending = payload
       const sender = event.sender
-      if (sender && !sender.isDestroyed()) {
-        const payload: PlayerStreamErrorPayload = { sessionId, error: msg }
-        if (reason) payload.reason = reason
-        sender.send(channels.streamError, payload)
-      }
+      if (sender && !sender.isDestroyed()) sender.send(channels.streamError, payload)
     }
     proc.on('error', (err) => {
       if (procGen !== session.generation) return
       if (session.done) return
       session.done = true
-      session.error = err.message
-      console.error('[remux-stream] spawn error:', err.message)
-      const sender = event.sender
-      if (sender && !sender.isDestroyed()) {
-        sender.send(channels.streamError, { sessionId, error: err.message })
-      }
+      sendError(err.message, null)
     })
 
     proc.on('close', (code, signal) => {

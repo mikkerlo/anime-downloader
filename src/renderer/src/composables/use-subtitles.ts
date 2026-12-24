@@ -19,6 +19,8 @@ import SubtitlesOctopus from 'libass-wasm/dist/js/subtitles-octopus.js'
 
 /** The longest the start of an `.mkv` waits for its subtitles to be extracted. */
 export const SUBTITLE_WAIT_MS = 30_000
+/** A shorter wait shows no spinner, so a fast extraction doesn't flash one. */
+export const SUBTITLE_SPINNER_DELAY_MS = 300
 /** Sessions whose early subtitles are kept; opens overlap by two or three at most. */
 const MAX_EARLY = 8
 
@@ -35,7 +37,7 @@ export function useSubtitles(deps: {
   subscribeStreamSubtitles: () => () => void
   /** Whether a renderer exists, so a caller doesn't build a second one. */
   hasRenderer: () => boolean
-  /** True while `awaitStreamSubtitles` holds the start of playback. */
+  /** True once `awaitStreamSubtitles` has held the start for `SUBTITLE_SPINNER_DELAY_MS`. */
   waitingForSubtitles: Ref<boolean>
   /**
    * The subtitles of a session whose open reply said they are pending: `null`
@@ -146,13 +148,17 @@ export function useSubtitles(deps: {
     return new Promise((resolve) => {
       const settle = (content: string | null): void => {
         clearTimeout(timer)
+        clearTimeout(spinner)
         waiter = null
         waitingForSubtitles.value = false
         resolve(content)
       }
       const timer = setTimeout(() => settle(null), SUBTITLE_WAIT_MS)
+      const spinner = setTimeout(
+        () => (waitingForSubtitles.value = true),
+        SUBTITLE_SPINNER_DELAY_MS
+      )
       waiter = { sessionId, settle }
-      waitingForSubtitles.value = true
     })
   }
 

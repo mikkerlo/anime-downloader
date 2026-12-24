@@ -11,6 +11,8 @@
 
 import { onBeforeUnmount, onMounted } from 'vue'
 import type { Ref } from 'vue'
+import { isKey, typesText } from '../lib/key-name'
+import { isTextEntry } from '../lib/text-entry'
 
 // Module is imported transitively by composable tests under
 // `environment: 'node'`, where `navigator` may be undefined — guard the
@@ -37,7 +39,7 @@ export function matchesBinding(e: KeyboardEvent, binding: string): boolean {
   if (e.shiftKey !== needShift) return false
   if (e.altKey !== needAlt) return false
 
-  return e.key.toLowerCase() === key.toLowerCase()
+  return isKey(e, key)
 }
 
 export type ShortcutAction = 'back' | 'focusSearch' | 'goDownloads'
@@ -47,7 +49,7 @@ export type ShortcutContext = {
   bindings: Ref<Record<string, string>>
   /** When non-null, the keyboard handler is bypassed entirely (e.g. player overlay). */
   suppressWhen: Ref<unknown>
-  /** Action dispatcher — `back` is suppressed inside <input>/<textarea>/<select>. */
+  /** Action dispatcher — in a text field, `back` and any key that would type are left alone. */
   onAction: (action: ShortcutAction) => void
 }
 
@@ -55,13 +57,14 @@ export function useKeyboardShortcuts({ bindings, suppressWhen, onAction }: Short
   function handleKeydown(e: KeyboardEvent): void {
     if (suppressWhen.value) return
 
-    const tag = (e.target as HTMLElement).tagName
-    const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+    const inField = isTextEntry(e.target)
+    const typing = inField && typesText(e) && !(e.ctrlKey || e.metaKey || e.altKey)
+    if (typing) return
 
     for (const [action, binding] of Object.entries(bindings.value)) {
       if (!binding) continue
       if (!matchesBinding(e, binding)) continue
-      if (action === 'back' && isInput) continue
+      if (action === 'back' && inField) continue
       e.preventDefault()
       onAction(action as ShortcutAction)
       return

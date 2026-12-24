@@ -16,6 +16,7 @@
 
 import { onBeforeUnmount, onMounted, type Ref } from 'vue'
 import { isMac as IS_MAC } from './keyboard-shortcuts'
+import { isKey } from '../lib/key-name'
 import { navInputGate, type NavInputGate, type NavInputSource } from '../lib/nav-input-gate'
 // The player keyboard's predicate too, so a field that takes typing is one rule.
 import { isTextEntry } from '../lib/text-entry'
@@ -31,8 +32,8 @@ export function keyToNav(e: KeyboardEvent, mac: boolean): NavDirection | null {
   if (e.shiftKey || e.ctrlKey) return null
   if (mac) {
     if (!e.metaKey || e.altKey) return null
-    if (e.key === '[' || e.key === 'ArrowLeft') return 'back'
-    if (e.key === ']' || e.key === 'ArrowRight') return 'forward'
+    if (isKey(e, '[') || e.key === 'ArrowLeft') return 'back'
+    if (isKey(e, ']') || e.key === 'ArrowRight') return 'forward'
     return null
   }
   if (!e.altKey || e.metaKey) return null

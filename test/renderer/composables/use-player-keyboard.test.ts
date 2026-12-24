@@ -33,6 +33,7 @@ function makeKeyboard(overrides: {
 
 function fakeEvent(opts: {
   key: string
+  code?: string
   ctrl?: boolean
   meta?: boolean
   shift?: boolean
@@ -44,6 +45,7 @@ function fakeEvent(opts: {
     stopPropagation: ReturnType<typeof vi.fn>
   } = {
     key: opts.key,
+    code: opts.code ?? '',
     ctrlKey: !!opts.ctrl,
     metaKey: !!opts.meta,
     shiftKey: !!opts.shift,
@@ -165,9 +167,12 @@ describe('usePlayerKeyboard — shader bindings', () => {
     expect(dispatcher.calls).toEqual(['shader-mode-a'])
   })
 
-  it('dispatches shader-off on Ctrl+Backquote', () => {
+  it.each([
+    ['`', 'US'],
+    ['ё', 'Russian']
+  ])('Ctrl+%s (%s) turns the shaders off by default', (key) => {
     const { handleKeyDown, dispatcher } = makeKeyboard({ webgpuAvailable: true })
-    handleKeyDown(fakeEvent({ key: 'Backquote', ctrl: true }))
+    handleKeyDown(fakeEvent({ key, code: 'Backquote', ctrl: true }))
     expect(dispatcher.calls).toEqual(['shader-off'])
   })
 
@@ -288,5 +293,32 @@ describe('usePlayerKeyboard — preventDefault + stopPropagation', () => {
     // stopPropagation always runs (it's the first line), but preventDefault doesn't.
     expect((ev.stopPropagation as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
     expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0)
+  })
+})
+
+describe('usePlayerKeyboard — a Russian layout', () => {
+  it.each([
+    ['л', 'KeyK', 'play-toggle'],
+    ['а', 'KeyF', 'fullscreen'],
+    ['ь', 'KeyM', 'mute-toggle']
+  ])('%s does what the key does on a US layout', (key, code, action) => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({})
+    handleKeyDown(fakeEvent({ key, code }))
+    expect(dispatcher.calls).toEqual([action])
+  })
+  it('a rebound letter works too', () => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({ shortcuts: { playerNextEpisode: 'N' } })
+    handleKeyDown(fakeEvent({ key: 'т', code: 'KeyN' }))
+    expect(dispatcher.calls).toEqual(['next-episode'])
+  })
+})
+
+describe('usePlayerKeyboard — an AZERTY layout', () => {
+  it('the comma, on the US M key, does not mute; the M key does', () => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({})
+    handleKeyDown(fakeEvent({ key: ',', code: 'KeyM' }))
+    expect(dispatcher.calls).toEqual([])
+    handleKeyDown(fakeEvent({ key: 'm', code: 'Semicolon' }))
+    expect(dispatcher.calls).toEqual(['mute-toggle'])
   })
 })

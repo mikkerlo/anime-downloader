@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { useSettingsAutosave } from '../../composables/use-settings-autosave';
+import { keyName } from '../../lib/key-name';
 import SettingsGroup from './SettingsGroup.vue';
 import SettingsRow from './SettingsRow.vue';
 
@@ -75,8 +76,9 @@ function captureKey(e: KeyboardEvent): void {
   if (e.shiftKey) parts.push('Shift');
   if (e.altKey) parts.push('Alt');
 
-  const keyName = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-  parts.push(keyName);
+  // By its US name where the layout types no Latin letter, so a letter recorded on
+  // a Russian layout works on a US one.
+  parts.push(keyName(e));
 
   shortcutBindings.value[recordingAction.value] = parts.join('+');
   stopRecording();

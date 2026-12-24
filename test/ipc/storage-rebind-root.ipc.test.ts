@@ -114,6 +114,9 @@ describe('storage IPC — rebind-root (#451)', () => {
   let userDataDir: string
   let store: InMemoryStorage
   let setStoreValue: Mock
+  /** Every key written, but for the folder a picker remembers for the next dialog. */
+  const writtenKeys = (): unknown[] =>
+    setStoreValue.mock.calls.map(([key]) => key).filter((key) => key !== 'lastPickedDir')
   let dm: DownloadManager
   let setDownloadDir: Mock
   let coldStorageService: ReturnType<typeof createColdStorageService>
@@ -305,7 +308,7 @@ describe('storage IPC — rebind-root (#451)', () => {
 
       expect(result.dir).toBeNull()
       expect(result.refusedReason).toBeNull()
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
   })
@@ -334,7 +337,7 @@ describe('storage IPC — rebind-root (#451)', () => {
       expect(result.dir).toBeNull()
       expect(names(result.unmatched)).toEqual([VIDEO])
       expect(store.get('downloadDir')).toBe(awayDir)
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 
@@ -346,7 +349,7 @@ describe('storage IPC — rebind-root (#451)', () => {
 
       expect(result.refusedReason).toBeTruthy()
       expect(names(result.unmatched)).toEqual([VIDEO])
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
     })
 
     // All-or-nothing. One root for the whole queue means a partial move cannot
@@ -371,7 +374,7 @@ describe('storage IPC — rebind-root (#451)', () => {
       expect(result.refusedReason).toBeTruthy()
       expect(names(result.matched)).toEqual([VIDEO])
       expect(names(result.unmatched)).toEqual([path.join(ANIME_DIR, 'Anime - 02 [X].mp4')])
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 
@@ -384,7 +387,7 @@ describe('storage IPC — rebind-root (#451)', () => {
 
       expect(result.refusedReason).toBeTruthy()
       expect(result.dir).toBeNull()
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 
@@ -396,7 +399,7 @@ describe('storage IPC — rebind-root (#451)', () => {
       const result = await rebind()
 
       expect(result.refusedReason).toBeTruthy()
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 

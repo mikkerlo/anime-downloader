@@ -454,7 +454,7 @@ export async function createTestAniList(
     installId: 'pc',
     ...opts.seed
   })
-  const safe = createFakeSafeStorage({ async: false })
+  const safe = createFakeSafeStorage()
   const vault = createCredentialVault({ store, safeStorage: safe.holder, warn: () => {} })
   const user = opts.user === undefined ? ALICE : opts.user
   if (user) store.set('anilistUser', user)

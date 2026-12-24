@@ -46,6 +46,7 @@ export const STORE_DEFAULTS = {
   storageMode: 'simple' as 'simple' | 'advanced',
   hotStorageDir: '' as string,
   coldStorageDir: '' as string,
+  lastPickedDir: '' as string,
   autoMoveToCold: false,
   malIdMap: {} as Record<string, AnimeSearchResult>,
   playerMode: 'system' as 'system' | 'builtin',

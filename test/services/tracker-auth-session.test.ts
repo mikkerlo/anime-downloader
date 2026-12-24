@@ -51,7 +51,7 @@ function failingOn(host: string, code: string) {
 
 function rig(opts: { createServer?: (l: http.RequestListener) => http.Server } = {}) {
   const store = new InMemoryStorage(structuredClone(STORE_DEFAULTS) as Record<string, unknown>)
-  const safe = createFakeSafeStorage({ async: true })
+  const safe = createFakeSafeStorage()
   const vault = createCredentialVault({ store, safeStorage: safe.holder, warn: () => {} })
   const fakes = {
     shikimori: createFakeTracker('shikimori'),

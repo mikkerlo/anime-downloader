@@ -38,18 +38,17 @@ export type VaultRead<T = unknown> =
 
 /**
  * The part of Electron's `safeStorage` the vault uses. Local rather than
- * `Electron.SafeStorage`: the locked Electron (41.10.7) has no async methods,
- * so they are optional here and the vault uses them whenever they exist.
+ * `Electron.SafeStorage`, so the synchronous methods, which Electron 46 removes,
+ * can't be called by accident. Both kinds share the key store, so a blob an
+ * older version encrypted synchronously still decrypts.
  * `setUsePlainTextEncryption` is deliberately absent; the vault never calls it.
  */
 export interface SafeStorageLike {
-  isEncryptionAvailable(): boolean
-  encryptString(plainText: string): Buffer
-  decryptString(encrypted: Buffer): string
+  isAsyncEncryptionAvailable(): Promise<boolean>
+  encryptStringAsync(plainText: string): Promise<Buffer>
+  decryptStringAsync(encrypted: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>
   /** Linux only. */
   getSelectedStorageBackend?(): string
-  encryptStringAsync?(plainText: string): Promise<Buffer>
-  decryptStringAsync?(encrypted: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>
 }
 
 /**
@@ -166,15 +165,13 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     if (value === undefined) throw new TypeError('credential vault: cannot encrypt undefined')
     const json = JSON.stringify(value)
     const safe = await deps.safeStorage.get()
-    if (!safe.isEncryptionAvailable()) {
+    if (!(await safe.isAsyncEncryptionAvailable())) {
       warn(
         `[vault] encryption unavailable; storing a sign-in in plain text. ${VAULT_PLAIN_WARNING}`
       )
       return { v: 1, enc: 'plain', data: json }
     }
-    const cipher = safe.encryptStringAsync
-      ? await safe.encryptStringAsync(json)
-      : safe.encryptString(json)
+    const cipher = await safe.encryptStringAsync(json)
     return { v: 1, enc: 'safeStorage', data: cipher.toString('base64') }
   }
 
@@ -254,7 +251,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
         return locked(key, readBytes, String(err))
       }
       lockedBytes.delete(key)
-      if (!safe.isEncryptionAvailable()) return { state: 'ok', value, mode: 'plain' }
+      if (!(await safe.isAsyncEncryptionAvailable())) return { state: 'ok', value, mode: 'plain' }
       const upgraded = await writeBack(key, readBytes, value)
       return { state: 'ok', value, mode: upgraded ? 'safeStorage' : 'plain' }
     }
@@ -262,16 +259,9 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     let value: T
     let reEncrypt = false
     try {
-      const cipher = Buffer.from(raw.data, 'base64')
-      let json: string
-      if (safe.decryptStringAsync) {
-        const out = await safe.decryptStringAsync(cipher)
-        json = out.result
-        reEncrypt = out.shouldReEncrypt
-      } else {
-        json = safe.decryptString(cipher)
-      }
-      value = JSON.parse(json) as T
+      const out = await safe.decryptStringAsync(Buffer.from(raw.data, 'base64'))
+      reEncrypt = out.shouldReEncrypt
+      value = JSON.parse(out.result) as T
     } catch (err) {
       return locked(key, readBytes, String(err))
     }

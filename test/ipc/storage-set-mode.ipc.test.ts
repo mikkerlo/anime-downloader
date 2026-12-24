@@ -91,6 +91,9 @@ describe('storage IPC — set-mode (#443)', () => {
   let fallbackDir: string
   let store: InMemoryStorage
   let setStoreValue: Mock
+  /** Every key written, but for the folder a picker remembers for the next dialog. */
+  const writtenKeys = (): unknown[] =>
+    setStoreValue.mock.calls.map(([key]) => key).filter((key) => key !== 'lastPickedDir')
   let setDownloadDir: Mock
   let hasRootBoundWork: Mock
   let coldStorageService: ReturnType<typeof createColdStorageService>
@@ -252,7 +255,7 @@ describe('storage IPC — set-mode (#443)', () => {
       // something unambiguous to adopt instead of its optimistic ref.
       expect(result.mode).toBe('simple')
       expect(store.get('storageMode')).toBe('simple')
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 
@@ -284,7 +287,7 @@ describe('storage IPC — set-mode (#443)', () => {
       const result = await setMode('hybrid')
 
       expect(result.mode).toBe('simple')
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
   })
@@ -467,7 +470,7 @@ describe('storage IPC — set-mode (#443)', () => {
 
       expect(picked.dir).toBeNull()
       expect(picked.refusedReason).toBeNull()
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
     })
   })
 
@@ -492,7 +495,7 @@ describe('storage IPC — set-mode (#443)', () => {
       // value for the renderer to adopt.
       expect(picked.dir).toBeNull()
       expect(store.get('downloadDir')).toBe(dlDir)
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 
@@ -506,7 +509,7 @@ describe('storage IPC — set-mode (#443)', () => {
       expect(picked.refusedReason).toBeTruthy()
       expect(picked.dir).toBeNull()
       expect(store.get('hotStorageDir')).toBe(hotDir)
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 
@@ -652,7 +655,7 @@ describe('storage IPC — set-mode (#443)', () => {
 
         expect(picked.refusedReason).toBeTruthy()
         expect(picked.dir).toBeNull()
-        expect(setStoreValue).not.toHaveBeenCalled()
+        expect(writtenKeys()).toEqual([])
         expect(moved).not.toHaveBeenCalled()
         // And the manager's cached root is still the one the item's `.part` is
         // under, which is the thing all of this is protecting.

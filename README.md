@@ -117,7 +117,7 @@ Grab the latest build for your platform from the [**Releases**](https://github.c
 | Platform    | Download                       |
 | ----------- | ------------------------------ |
 | **Windows** | `.exe` (x64)                   |
-| **macOS**   | `.dmg` / `.zip` (Apple Silicon) |
+| **macOS**   | `.dmg` / `.zip` (Apple Silicon, macOS 13 or newer) |
 | **Linux**   | `.AppImage` or `.deb` (x86_64) |
 
 Builds are produced automatically by CI for every release.

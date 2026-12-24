@@ -1,6 +1,4 @@
-// The AniList / MyAnimeList credential vault (#690), against a fake
-// safeStorage on both backends: the async pair Electron 45+ has, and the sync
-// pair the locked 41.10.7 has.
+// The AniList / MyAnimeList credential vault (#690), against a fake safeStorage.
 import { describe, it, expect, vi } from 'vitest'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 import { createFakeSafeStorage, type FakeSafeStorage } from '../helpers/fake-safe-storage'
@@ -26,16 +24,14 @@ interface Rig {
   onLocked: ReturnType<typeof vi.fn>
 }
 
-function rig(
-  opts: { async?: boolean; available?: boolean; seed?: Record<string, unknown> } = {}
-): Rig {
+function rig(opts: { available?: boolean; seed?: Record<string, unknown> } = {}): Rig {
   const store = new InMemoryStorage({
     anilistCredentials: null,
     myanimelistCredentials: null,
     myanimelistClientSecret: null,
     ...opts.seed
   })
-  const fake = createFakeSafeStorage({ async: opts.async, available: opts.available })
+  const fake = createFakeSafeStorage({ available: opts.available })
   const warn = vi.fn()
   const onLocked = vi.fn()
   const vault = createCredentialVault({ store, safeStorage: fake.holder, warn, onLocked })
@@ -46,14 +42,9 @@ function rig(
 const bytes = (r: Rig, key: VaultKey = KEY): string => JSON.stringify(r.store.get(key))
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 
-const BACKENDS = [
-  ['async', true],
-  ['sync', false]
-] as const
-
-describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) => {
+describe('credential vault', () => {
   it('round-trips a value through safeStorage, with no plaintext in the stored blob', async () => {
-    const r = rig({ async: isAsync })
+    const r = rig()
     expect(await r.vault.write(KEY, TOKEN)).toBe(true)
     const blob = r.store.get(KEY) as VaultBlob
     expect(blob).toMatchObject({ v: 1, enc: 'safeStorage' })
@@ -64,7 +55,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
   })
 
   it('falls back to plain storage with the warning when encryption is unavailable, and never calls setUsePlainTextEncryption', async () => {
-    const r = rig({ async: isAsync, available: false })
+    const r = rig({ available: false })
     await r.vault.write(KEY, TOKEN)
     expect(r.store.get(KEY)).toEqual({ v: 1, enc: 'plain', data: JSON.stringify(TOKEN) })
     expect(r.warn).toHaveBeenCalledWith(expect.stringContaining(VAULT_PLAIN_WARNING))
@@ -75,7 +66,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
   })
 
   it('an undecryptable blob reads as locked and stays byte-identical, also after a re-encrypt attempt and a fallback attempt', async () => {
-    const r = rig({ async: isAsync })
+    const r = rig()
     await r.vault.write(KEY, TOKEN)
     r.fake.key = 'another-user'
     const before = bytes(r)
@@ -99,7 +90,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
   })
 
   it('onLocked fires again for a new locked blob under the same key', async () => {
-    const r = rig({ async: isAsync })
+    const r = rig()
     await r.vault.write(KEY, TOKEN)
     r.fake.key = 'another-user'
     await r.vault.read(KEY)
@@ -117,7 +108,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
   })
 
   it('a successful read in between resets it, so the same blob locking again fires again', async () => {
-    const r = rig({ async: isAsync })
+    const r = rig()
     await r.vault.write(KEY, TOKEN)
     r.fake.key = 'another-user'
     await r.vault.read(KEY)
@@ -132,7 +123,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
   })
 
   it('keys are tracked separately', async () => {
-    const r = rig({ async: isAsync })
+    const r = rig()
     await r.vault.write(KEY, TOKEN)
     await r.vault.write('myanimelistCredentials', TOKEN)
     r.fake.key = 'another-user'
@@ -143,14 +134,14 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
   })
 
   it('a stored value that is not a vault blob reads as locked and is left alone', async () => {
-    const r = rig({ async: isAsync, seed: { [KEY]: { access_token: 'raw' } } })
+    const r = rig({ seed: { [KEY]: { access_token: 'raw' } } })
     expect(await r.vault.read(KEY)).toEqual({ state: 'locked' })
     expect(r.store.get(KEY)).toEqual({ access_token: 'raw' })
   })
 
   describe('the encrypt/commit split', () => {
     it('encrypt resolves to a blob and stores nothing', async () => {
-      const r = rig({ async: isAsync, seed: { [KEY]: null } })
+      const r = rig({ seed: { [KEY]: null } })
       const blob = await r.vault.encrypt(TOKEN)
       expect(blob).toMatchObject({ v: 1, enc: 'safeStorage' })
       expect(r.set).not.toHaveBeenCalled()
@@ -160,7 +151,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
     // Mutation check: make `commit` async (store after an await) and the
     // next-line assertion reds.
     it('commit is synchronous: it returns undefined and the key holds the blob on the very next line', async () => {
-      const r = rig({ async: isAsync })
+      const r = rig()
       const blob = await r.vault.encrypt(TOKEN)
       const out = r.vault.commit(KEY, blob)
       expect(r.store.get(KEY)).toEqual(blob)
@@ -169,7 +160,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
     })
 
     it('commit(key, null) clears the key and calls no safeStorage member', async () => {
-      const r = rig({ async: isAsync })
+      const r = rig()
       r.store.set(KEY, await r.vault.encrypt(TOKEN))
       const touched = r.fake.touched.length
       const getterCalls = r.fake.getter.mock.calls.length
@@ -180,7 +171,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
     })
 
     it('commit refuses a key that is not a vault key', () => {
-      const r = rig({ async: isAsync })
+      const r = rig()
       expect(() => r.vault.commit('shikimoriCredentials' as VaultKey, null)).toThrow(
         /not a vault key/
       )
@@ -189,39 +180,34 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
 
   describe('the conditional write', () => {
     it('with `if` returning false, nothing is stored', async () => {
-      const r = rig({ async: isAsync })
+      const r = rig()
       expect(await r.vault.write(KEY, TOKEN, { if: () => false })).toBe(false)
       expect(r.set).not.toHaveBeenCalled()
       expect(r.store.get(KEY)).toBeNull()
     })
 
     it('with no `if`, or `if` true, it stores', async () => {
-      const r = rig({ async: isAsync })
+      const r = rig()
       expect(await r.vault.write(KEY, TOKEN, { if: () => true })).toBe(true)
       expect(r.store.get(KEY)).toMatchObject({ enc: 'safeStorage' })
     })
 
     // Mutation check: evaluate `if` before the encrypt's await and this reds.
     it('`if` is read after the encrypt, so a guard that flips during the encrypt skips the store', async () => {
-      const r = rig({ async: isAsync })
+      const r = rig()
       let current = true
-      if (isAsync) {
-        r.fake.hold = true
-        const pending = r.vault.write(KEY, TOKEN, { if: () => current })
-        await vi.waitFor(() => expect(r.fake.held).toBe(1))
-        current = false
-        r.fake.release()
-        expect(await pending).toBe(false)
-      } else {
-        r.fake.onEncrypt = () => (current = false)
-        expect(await r.vault.write(KEY, TOKEN, { if: () => current })).toBe(false)
-      }
+      r.fake.hold = true
+      const pending = r.vault.write(KEY, TOKEN, { if: () => current })
+      await vi.waitFor(() => expect(r.fake.held).toBe(1))
+      current = false
+      r.fake.release()
+      expect(await pending).toBe(false)
       expect(r.set).not.toHaveBeenCalled()
       expect(r.store.get(KEY)).toBeNull()
     })
 
     it('write(key, null) commits null with no encrypt, synchronously within the call', async () => {
-      const r = rig({ async: isAsync })
+      const r = rig()
       r.store.set(KEY, await r.vault.encrypt(TOKEN))
       const touched = r.fake.touched.length
       const pending = r.vault.write(KEY, null)
@@ -232,7 +218,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
   })
 
   it('Disconnect clears a locked blob: commit(key, null) leaves null and calls no safeStorage member', async () => {
-    const r = rig({ async: isAsync })
+    const r = rig()
     await r.vault.write(KEY, TOKEN)
     r.fake.key = 'another-user'
     expect(await r.vault.read(KEY)).toEqual({ state: 'locked' })
@@ -248,7 +234,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
     const PLAIN: VaultBlob = { v: 1, enc: 'plain', data: JSON.stringify(TOKEN) }
 
     it('a plain blob read with encryption available is rewritten encrypted and reads back the same value', async () => {
-      const r = rig({ async: isAsync, seed: { [KEY]: PLAIN } })
+      const r = rig({ seed: { [KEY]: PLAIN } })
       expect(await r.vault.read(KEY)).toEqual({ state: 'ok', value: TOKEN, mode: 'safeStorage' })
       expect(r.store.get(KEY)).toMatchObject({ v: 1, enc: 'safeStorage' })
       expect(bytes(r)).not.toContain('al-SECRET-token')
@@ -256,14 +242,14 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
     })
 
     it('a plain blob whose JSON doesn’t parse reads as locked and is left alone', async () => {
-      const r = rig({ async: isAsync, seed: { [KEY]: { v: 1, enc: 'plain', data: '{nope' } } })
+      const r = rig({ seed: { [KEY]: { v: 1, enc: 'plain', data: '{nope' } } })
       const before = bytes(r)
       expect(await r.vault.read(KEY)).toEqual({ state: 'locked' })
       expect(bytes(r)).toBe(before)
     })
 
     it('an upgrade whose encrypt throws keeps the plain blob and still returns the value', async () => {
-      const r = rig({ async: isAsync, seed: { [KEY]: PLAIN } })
+      const r = rig({ seed: { [KEY]: PLAIN } })
       const before = bytes(r)
       r.fake.onEncrypt = () => {
         throw new Error('keyring went away')
@@ -274,33 +260,26 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
     })
 
     it('with encryption unavailable, the plain blob stays byte-identical', async () => {
-      const r = rig({ async: isAsync, available: false, seed: { [KEY]: PLAIN } })
+      const r = rig({ available: false, seed: { [KEY]: PLAIN } })
       const before = bytes(r)
       expect(await r.vault.read(KEY)).toEqual({ state: 'ok', value: TOKEN, mode: 'plain' })
       expect(bytes(r)).toBe(before)
       expect(r.set).not.toHaveBeenCalled()
     })
 
-    // On 41.10.7 this is the only live path through the guarded write-back
-    // (`shouldReEncrypt` needs the async backend), so it runs on both.
     it('a logout landing during the upgrade’s encrypt leaves the key null', async () => {
-      const r = rig({ async: isAsync, seed: { [KEY]: PLAIN } })
-      if (isAsync) {
-        r.fake.hold = true
-        const pending = r.vault.read(KEY)
-        await vi.waitFor(() => expect(r.fake.held).toBe(1))
-        await r.vault.write(KEY, null)
-        r.fake.release()
-        await pending
-      } else {
-        r.fake.onEncrypt = () => void r.vault.write(KEY, null)
-        await r.vault.read(KEY)
-      }
+      const r = rig({ seed: { [KEY]: PLAIN } })
+      r.fake.hold = true
+      const pending = r.vault.read(KEY)
+      await vi.waitFor(() => expect(r.fake.held).toBe(1))
+      await r.vault.write(KEY, null)
+      r.fake.release()
+      await pending
       expect(r.store.get(KEY)).toBeNull()
     })
 
     it('a fresh sign-in landing during the upgrade’s encrypt wins', async () => {
-      const r = rig({ async: isAsync, seed: { [KEY]: PLAIN } })
+      const r = rig({ seed: { [KEY]: PLAIN } })
       const fresh: VaultBlob = { v: 1, enc: 'plain', data: '{"access_token":"fresh"}' }
       r.fake.onEncrypt = () => {
         r.fake.onEncrypt = null
@@ -312,7 +291,7 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
   })
 
   it('every method except commit returns a promise; commit is synchronous', async () => {
-    const r = rig({ async: isAsync })
+    const r = rig()
     const encrypted = r.vault.encrypt(TOKEN)
     const wrote = r.vault.write('myanimelistCredentials', TOKEN)
     const read = r.vault.read(KEY)
@@ -323,9 +302,9 @@ describe.each(BACKENDS)('credential vault on the %s backend', (_name, isAsync) =
   })
 })
 
-describe('the async backend only', () => {
+describe('the re-encrypt write-back', () => {
   it('re-encrypts and writes back when decrypt reports shouldReEncrypt', async () => {
-    const r = rig({ async: true })
+    const r = rig()
     await r.vault.write(KEY, TOKEN)
     const before = bytes(r)
     r.fake.shouldReEncrypt = true
@@ -337,7 +316,7 @@ describe('the async backend only', () => {
   })
 
   it('the re-encrypt write-back loses to a logout landing while it is pending', async () => {
-    const r = rig({ async: true })
+    const r = rig()
     await r.vault.write(KEY, TOKEN)
     r.fake.shouldReEncrypt = true
     r.fake.hold = true
@@ -350,7 +329,7 @@ describe('the async backend only', () => {
   })
 
   it('the re-encrypt write-back never stores plain over an encrypted blob', async () => {
-    const r = rig({ async: true })
+    const r = rig()
     await r.vault.write(KEY, TOKEN)
     const before = bytes(r)
     r.fake.shouldReEncrypt = true
@@ -366,7 +345,7 @@ describe('never touching safeStorage when it has nothing to do', () => {
   it.each(VAULT_KEYS)(
     'a null %s reads as empty, and has() is false, without the getter or any member',
     async (key) => {
-      const r = rig({ async: true })
+      const r = rig()
       expect(await r.vault.read(key)).toEqual({ state: 'empty' })
       expect(await r.vault.has(key)).toBe(false)
       expect(r.fake.untouched()).toBe(true)
@@ -377,7 +356,7 @@ describe('never touching safeStorage when it has nothing to do', () => {
     const store = new InMemoryStorage({
       anilistCredentials: { v: 1, enc: 'safeStorage', data: 'bm90LWRlY3J5cHRhYmxl' }
     })
-    const fake = createFakeSafeStorage({ async: true })
+    const fake = createFakeSafeStorage()
     const vault = createCredentialVault({ store, safeStorage: fake.holder, warn: () => {} })
     expect(await vault.has('anilistCredentials')).toBe(true)
     expect(fake.untouched()).toBe(true)

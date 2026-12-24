@@ -84,7 +84,7 @@ function rig(
     installId: 'pc',
     ...opts.seed
   })
-  const safe = createFakeSafeStorage({ async: true })
+  const safe = createFakeSafeStorage()
   const vault = createCredentialVault({ store, safeStorage: safe.holder, warn: () => {} })
   const realVault = { ...vault }
   const spies = Object.fromEntries(

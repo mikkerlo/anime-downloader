@@ -5,43 +5,33 @@
 // by the attached-library service's `onChanged` hook, and `SHARED_LIBRARY_FOUND`
 // by the availability poller (#581), both wired in `src/main/index.ts`.
 
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { CHANNELS } from '@shared/ipc/channels'
+import { pickFolder } from '../lib/pick-folder'
 import { sameRoot } from '../lib/shared-library/mount-candidates'
 import type { AppDeps } from './index'
 
-async function pickFolder(sender: Electron.WebContents, title: string): Promise<string | null> {
-  // The sender's window, not the focused one: an unfocused window can still ask.
-  const win = BrowserWindow.fromWebContents(sender)
-  if (!win) return null
-  const result = await dialog.showOpenDialog(win, {
-    properties: ['openDirectory', 'createDirectory'],
-    title
-  })
-  if (result.canceled || result.filePaths.length === 0) return null
-  return result.filePaths[0]
-}
-
 export function register({
+  store,
   attachedLibraryService,
   sharedLibraryExport,
   sharedLibraryImport,
   syncRunner
 }: AppDeps): void {
+  async function pickFor(sender: Electron.WebContents, title: string): Promise<string | null> {
+    // The sender's window, not the focused one: an unfocused window can still ask.
+    const win = BrowserWindow.fromWebContents(sender)
+    if (!win) return null
+    return pickFolder(store, win, { title, properties: ['openDirectory', 'createDirectory'] })
+  }
+
   // --- Open a Shared Library (#578)
   ipcMain.handle(
     CHANNELS.SHARED_LIBRARY_PICK_AND_DISCOVER,
     async (event): Promise<SharedLibraryDiscovery> => {
       const win = BrowserWindow.fromWebContents(event.sender)
-      const opts: Electron.OpenDialogOptions = {
-        properties: ['openDirectory'],
-        title: 'Open Shared Library'
-      }
-      const result = win
-        ? await dialog.showOpenDialog(win, opts)
-        : await dialog.showOpenDialog(opts)
-      if (result.canceled || result.filePaths.length === 0) return { dir: null, candidates: [] }
-      const dir = result.filePaths[0]
+      const dir = await pickFolder(store, win, { title: 'Open Shared Library' })
+      if (dir === null) return { dir: null, candidates: [] }
       return { dir, candidates: await attachedLibraryService.discover(dir) }
     }
   )
@@ -166,7 +156,7 @@ export function register({
     CHANNELS.SHARED_LIBRARY_RELOCATE,
     async (event, libraryId: string): Promise<SharedLibraryRelocateResult> => {
       if (typeof libraryId !== 'string') return { ok: false, error: 'No library given.' }
-      const dir = await pickFolder(event.sender, 'Re-locate the Shared Library')
+      const dir = await pickFor(event.sender, 'Re-locate the Shared Library')
       if (!dir) return { ok: false, error: null }
       return moved(libraryId, () => attachedLibraryService.relocate(libraryId, dir))
     }
@@ -198,12 +188,12 @@ export function register({
   ipcMain.handle(CHANNELS.EXPORT_CANCEL, (_e, jobId: string) => svc.cancel(jobId))
   ipcMain.handle(CHANNELS.EXPORT_LIST_JOBS, () => svc.list())
   ipcMain.handle(CHANNELS.EXPORT_PICK_TARGET, (e) =>
-    pickFolder(e.sender, 'Choose a folder for the Shared Library')
+    pickFor(e.sender, 'Choose a folder for the Shared Library')
   )
   ipcMain.handle(
     CHANNELS.EXPORT_LOCATE_TARGET,
     async (e, jobId: string): Promise<{ ok: boolean; reason: string | null }> => {
-      const dir = await pickFolder(e.sender, 'Locate the Shared Library')
+      const dir = await pickFor(e.sender, 'Locate the Shared Library')
       if (!dir) return { ok: false, reason: null }
       const r = await svc.locate(jobId, dir)
       return r.ok ? { ok: true, reason: null } : { ok: false, reason: r.reason }

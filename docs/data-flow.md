@@ -238,7 +238,7 @@ getRealHeight(tr) = realQuality.get(tr.id) ?? tr.height
       deterministic rejection from (c), which fails on the first response
       - The catch first awaits the write stream's 'close' (#597): on Node 21
         pipeline() rejects while the destroyed stream still has a write in
-        flight (Node 22 and Electron 41's Node 24 wait for it), and a .part
+        flight (Node 22 and Electron 45's Node 24 wait for it), and a .part
         stat taken before that write lands would undercount the progress
         below and build the next Range from a short file, which then
         appends bytes the file already holds

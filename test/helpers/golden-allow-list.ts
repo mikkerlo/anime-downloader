@@ -31,5 +31,6 @@ export const GOLDEN_NEW_KEYS: Readonly<Record<string, unknown>> = {
   trackerMirror: {},
   trackerFeatureSource: {},
   recentlyViewed: [],
-  smotretDomain: 'app'
+  smotretDomain: 'app',
+  lastPickedDir: ''
 }

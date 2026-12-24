@@ -1,6 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import { ipcMain, dialog, BrowserWindow } from 'electron'
+import { ipcMain, BrowserWindow } from 'electron'
+import { pickFolder } from '../lib/pick-folder'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/ipc/channels'
 import { ROOT_KEYS } from '@shared/storage-roots'
 import type { AppDeps } from './index'
@@ -251,14 +252,10 @@ export function register(deps: AppDeps): void {
   ipcMain.handle(CHANNELS.STORAGE_PICK_HOT_DIR, async (): Promise<StoragePickDirResult> => {
     const win = BrowserWindow.getFocusedWindow()
     if (!win) return { dir: null, refusedReason: null, roots: rootsState() }
-    const result = await dialog.showOpenDialog(win, {
-      properties: ['openDirectory'],
+    const dir = await pickFolder(store, win, {
       title: 'Select hot storage directory (active downloads)'
     })
-    if (result.canceled || result.filePaths.length === 0) {
-      return { dir: null, refusedReason: null, roots: rootsState() }
-    }
-    const dir = result.filePaths[0]
+    if (dir === null) return { dir: null, refusedReason: null, roots: rootsState() }
     const refusedReason = rootMoveRefusal(
       deps,
       'hotStorageDir',
@@ -326,13 +323,11 @@ export function register(deps: AppDeps): void {
 
     const win = BrowserWindow.getFocusedWindow()
     if (!win) return unwritten(null)
-    const result = await dialog.showOpenDialog(win, {
-      properties: ['openDirectory'],
+    const dir = await pickFolder(store, win, {
       title: 'Select the folder your unfinished downloads are now in'
     })
-    if (result.canceled || result.filePaths.length === 0) return unwritten(null)
+    if (dir === null) return unwritten(null)
 
-    const dir = result.filePaths[0]
     const key = coldStorageService.effectiveRootKey()
     // Through the resolver rather than straight to `dir`: what has to hold the
     // files is wherever `getDownloadDir()` would land once `key` holds `dir`,
@@ -359,12 +354,10 @@ export function register(deps: AppDeps): void {
   ipcMain.handle(CHANNELS.STORAGE_PICK_COLD_DIR, async () => {
     const win = BrowserWindow.getFocusedWindow()
     if (!win) return null
-    const result = await dialog.showOpenDialog(win, {
-      properties: ['openDirectory'],
+    const dir = await pickFolder(store, win, {
       title: 'Select cold storage directory (finished files)'
     })
-    if (result.canceled || result.filePaths.length === 0) return null
-    const dir = result.filePaths[0]
+    if (dir === null) return null
     store.set('coldStorageDir', dir)
     return dir
   })

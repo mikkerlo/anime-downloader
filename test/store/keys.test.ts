@@ -26,6 +26,7 @@ describe('PERSISTED_STORE_KEYS', () => {
     'storageMode',
     'hotStorageDir',
     'coldStorageDir',
+    'lastPickedDir',
     'autoMoveToCold',
     'malIdMap',
     'playerMode',

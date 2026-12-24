@@ -109,7 +109,7 @@ function rig(opts: { seed?: Record<string, unknown> } = {}) {
     installId: 'pc',
     ...opts.seed
   })
-  const safe = createFakeSafeStorage({ async: true })
+  const safe = createFakeSafeStorage()
   const offline = { value: false, anilist: true, mal: true }
   const isOffline = () => offline.value
 

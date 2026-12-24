@@ -10,6 +10,8 @@ npm run pack:mac     # Build + package macOS zip
 
 Dependencies: electron-vite bundles everything except electron-store (excluded from externalization to handle ESM). FFmpeg + ffprobe downloaded at runtime by `src/main/ffmpeg-binaries.ts` (native `fetch` against the `ffbinaries-prebuilt` GitHub releases).
 
+**The Electron binary.** Since Electron 42 the `electron` package has no `postinstall` of its own, and `electron-vite dev` fails with "Electron uninstall" when the binary is missing. The project's own `postinstall` runs Electron's installer, so `npm ci` still leaves a runnable checkout, on CI too. `--ignore-scripts` skips it; `npx install-electron --no` does the same by hand.
+
 ## Artifact naming
 
 `build.artifactName` is `Anime-DL-${version}-${arch}.${ext}` for every target except Windows **portable**, which overrides to `…-portable.exe` (`build.portable.artifactName`) — portable and NSIS both produce `.exe`, and without the suffix the second build overwrote the first in `dist/` (#189).

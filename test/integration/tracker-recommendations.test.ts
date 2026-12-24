@@ -185,7 +185,7 @@ async function rig(opts: RigOptions) {
     installId: 'pc',
     ...opts.seed
   })
-  const safe = createFakeSafeStorage({ async: false })
+  const safe = createFakeSafeStorage()
   const vault = createCredentialVault({ store, safeStorage: safe.holder, warn: () => {} })
   const broadcast = vi.fn()
   const lookupByMalIds = vi.fn(async () => ({}))

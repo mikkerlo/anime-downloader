@@ -164,7 +164,7 @@ describe('the real AniList provider, codec and drain as the owner tracker’s le
         wire: (store) => {
           vault = createCredentialVault({
             store,
-            safeStorage: createFakeSafeStorage({ async: false }).holder,
+            safeStorage: createFakeSafeStorage().holder,
             warn: () => {}
           })
           const provider = createAniListProvider({
@@ -272,7 +272,7 @@ describe('a Shikimori merge result mirrored to the real AniList provider, codec 
         wire: (store) => {
           vault = createCredentialVault({
             store,
-            safeStorage: createFakeSafeStorage({ async: false }).holder,
+            safeStorage: createFakeSafeStorage().holder,
             warn: () => {}
           })
           const provider = createAniListProvider({

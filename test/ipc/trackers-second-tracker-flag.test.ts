@@ -58,7 +58,7 @@ function rig(opts: { enabled: boolean; cards?: boolean }) {
     ...(structuredClone(STORE_DEFAULTS) as Record<string, unknown>),
     installId: 'pc'
   })
-  const safe = createFakeSafeStorage({ async: true })
+  const safe = createFakeSafeStorage()
   const vault = createCredentialVault({ store, safeStorage: safe.holder, warn: () => {} })
   const commit = vi.spyOn(vault, 'commit')
   const broadcast = vi.fn()

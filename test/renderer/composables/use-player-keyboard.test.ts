@@ -309,3 +309,13 @@ describe('usePlayerKeyboard — a Russian layout', () => {
     expect(dispatcher.calls).toEqual(['next-episode'])
   })
 })
+
+describe('usePlayerKeyboard — an AZERTY layout', () => {
+  it('the comma, on the US M key, does not mute; the M key does', () => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({})
+    handleKeyDown(fakeEvent({ key: ',', code: 'KeyM' }))
+    expect(dispatcher.calls).toEqual([])
+    handleKeyDown(fakeEvent({ key: 'm', code: 'Semicolon' }))
+    expect(dispatcher.calls).toEqual(['mute-toggle'])
+  })
+})

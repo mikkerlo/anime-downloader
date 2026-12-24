@@ -3,6 +3,7 @@
 // fallback, never the half-written .mkv), and the .part-aware sibling-.ass
 // mapping in player:get-local-subtitles (the late subtitle load depends on
 // it; the old regex returned the video bytes as ASS for a .mp4.part path).
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -32,6 +33,7 @@ describe('player.ipc — watch-while-downloading guards', () => {
       streamingService: {},
       mp4StatsService: {},
       downloadManager: { getMergeStatus, getPartialVideoPath },
+      subtitleCache: noSubtitleCache,
       playerLockService: { open: vi.fn(), close: vi.fn() },
       getFfmpegPath: () => '',
       getFfprobePath: () => ''

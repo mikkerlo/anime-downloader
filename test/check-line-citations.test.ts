@@ -1420,7 +1420,7 @@ describe('check-line-citations', () => {
 
   it('reds the #371 shift that the resolver passes, and names the corrected line', () => {
     // THE REGRESSION CASE, and the whole reason #407 exists. #371 inserted the
-    // auto-advance overlay above the `<video>` bindings: `PlayerView.vue:2835`
+    // auto-advance overlay above the `<video>` bindings: `PlayerView.vue:2891`
     // stopped being the `@loadedmetadata` binding and became the modal div, with
     // the binding now at `:2894`, while the anchor in the two-peer helper never
     // moved. Both trees resolve, both land on live markup, and

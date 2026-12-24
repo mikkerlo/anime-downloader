@@ -17,6 +17,9 @@
 import { ref, type Ref } from 'vue'
 import SubtitlesOctopus from 'libass-wasm/dist/js/subtitles-octopus.js'
 
+/** The longest the start of an `.mkv` waits for its subtitles to be extracted. */
+export const SUBTITLE_WAIT_MS = 30_000
+
 export function useSubtitles(deps: {
   /** Live <video> element getter — re-resolved at init time, not captured. */
   getVideoEl: () => HTMLVideoElement | null
@@ -28,8 +31,24 @@ export function useSubtitles(deps: {
   destroySubtitles: () => void
   redrawAfterFullscreen: () => void
   subscribeStreamSubtitles: () => () => void
+  /** Whether a renderer exists, so a caller doesn't build a second one. */
+  hasRenderer: () => boolean
+  /** True while `awaitStreamSubtitles` holds the start of playback. */
+  waitingForSubtitles: Ref<boolean>
+  /**
+   * The subtitles of a session whose open reply said they are pending: `null`
+   * when the extraction failed, the user skipped, or `SUBTITLE_WAIT_MS` passed.
+   * With `hold: false`, only what already arrived.
+   */
+  awaitStreamSubtitles: (sessionId: string, opts: { hold: boolean }) => Promise<string | null>
+  /** Ends a wait; subtitles that arrive later are still attached. */
+  skipSubtitleWait: () => void
 } {
   const activeSubtitleContent = ref('')
+  const waitingForSubtitles = ref(false)
+  // The last event. It can come before the open reply names its session.
+  let received: { sessionId: string; content: string | null } | null = null
+  let waiter: { sessionId: string; settle: (content: string | null) => void } | null = null
 
   let octopusInstance: InstanceType<typeof SubtitlesOctopus> | null = null
 
@@ -90,6 +109,12 @@ export function useSubtitles(deps: {
   // legacy remux take priority). Caller wires `onMounted` / `onBeforeUnmount`.
   function subscribeStreamSubtitles(): () => void {
     return window.api.onPlayerStreamSubtitles(({ sessionId, content }) => {
+      received = { sessionId, content }
+      if (waiter?.sessionId === sessionId) {
+        waiter.settle(content)
+        return
+      }
+      if (!content) return
       if (sessionId !== deps.getStreamSessionId()) return
       if (activeSubtitleContent.value) return
       activeSubtitleContent.value = content
@@ -101,7 +126,35 @@ export function useSubtitles(deps: {
     })
   }
 
+  function awaitStreamSubtitles(
+    sessionId: string,
+    { hold }: { hold: boolean }
+  ): Promise<string | null> {
+    skipSubtitleWait()
+    if (received?.sessionId === sessionId) return Promise.resolve(received.content)
+    if (!hold) return Promise.resolve(null)
+    return new Promise((resolve) => {
+      const settle = (content: string | null): void => {
+        clearTimeout(timer)
+        waiter = null
+        waitingForSubtitles.value = false
+        resolve(content)
+      }
+      const timer = setTimeout(() => settle(null), SUBTITLE_WAIT_MS)
+      waiter = { sessionId, settle }
+      waitingForSubtitles.value = true
+    })
+  }
+
+  function skipSubtitleWait(): void {
+    waiter?.settle(null)
+  }
+
   return {
+    hasRenderer: () => octopusInstance !== null,
+    waitingForSubtitles,
+    awaitStreamSubtitles,
+    skipSubtitleWait,
     activeSubtitleContent,
     initSubtitles,
     destroySubtitles,

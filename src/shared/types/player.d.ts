@@ -61,7 +61,10 @@ interface MseOpenResult {
   generation: number
   duration: number
   mimeType: string
+  /** The embedded track is being extracted; `player:stream-subtitles` always follows. */
   hasSubtitlesPending: boolean
+  /** The embedded track when main already had it cached. */
+  subtitleContent?: string
   /**
    * The true PTS the ffmpeg run starts emitting at, as measured by the offset
    * probe — the renderer's `SourceBuffer.timestampOffset`. Named for what it

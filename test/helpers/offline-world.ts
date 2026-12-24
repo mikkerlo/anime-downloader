@@ -20,6 +20,7 @@
  * world's `invoke`. `buildWorld` throws while a world is live, and `dispose()`
  * clears the mock (`__reset()`).
  */
+import { noSubtitleCache } from './no-subtitle-cache'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -715,6 +716,7 @@ export function buildWorld(spec: WorldSpec, routers: Iterable<Router> = []): Wor
     offlineService: { isOffline: () => true },
     recentWatch: scope.recentWatch,
     mp4StatsService: { recordCheck: async () => {} },
+    subtitleCache: noSubtitleCache,
     playerLockService: { open: () => {}, close: () => {} },
     playerPresenceService: { open: () => {}, close: () => {} },
     getFfmpegPath: () => '',

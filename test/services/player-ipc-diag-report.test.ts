@@ -1,6 +1,7 @@
 // `player:diag-report` (#653): the renderer's one way into player-diag.log,
 // used by the MSE stall watchdog. Always on, unlike main's own diag lines,
 // which the Settings → Debug toggle gates; one call writes exactly one line.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import { DIAG_REPORT_MAX, register } from '../../src/main/ipc/player.ipc'
@@ -27,6 +28,7 @@ describe('player.ipc — player:diag-report', () => {
     })
     const deps = {
       store: new InMemoryStorage({}),
+      subtitleCache: noSubtitleCache,
       streamingService,
       smotretApi: {},
       coldStorageService: {},

@@ -11,6 +11,7 @@
 // This drives the real `player.ipc.ts` router against the real streaming
 // service; only the ffmpeg process is faked, so each run's stdout can be
 // written and ended exactly when a case needs it.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -156,6 +157,7 @@ describe('player.ipc — a run end is held until stream-start has flushed the pr
       smotretApi: {},
       coldStorageService: {},
       mp4StatsService: {},
+      subtitleCache: noSubtitleCache,
       playerLockService: { open: (): void => {}, close: (): void => {} },
       // Empty ffprobe path skips the fluent-ffmpeg subtitle probe.
       getFfmpegPath: () => '/bin/ffmpeg',

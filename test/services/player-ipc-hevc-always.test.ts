@@ -4,6 +4,7 @@
 // stream-copy session (probe, ffmpeg, subtitle extraction) and the renderer
 // then SIGKILLed it all to start the transcode — wasted double startup on
 // exactly the configuration that always transcodes.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -60,6 +61,7 @@ describe('player.ipc — hevcTranscodeOnPlay=always short-circuit', () => {
       // Empty ffprobe path skips the fluent-ffmpeg subtitle probe, keeping the
       // test hermetic; ffmpeg must be non-empty to pass the availability gate.
       getFfmpegPath: () => '/bin/ffmpeg',
+      subtitleCache: noSubtitleCache,
       getFfprobePath: () => '',
       attachedLibraryService: { spawnPathFor: (p: string) => p }
     } as unknown as AppDeps

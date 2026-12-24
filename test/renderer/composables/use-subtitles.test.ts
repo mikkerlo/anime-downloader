@@ -11,11 +11,11 @@ vi.mock('libass-wasm/dist/js/subtitles-octopus.js', () => {
   }
 })
 
-import { useSubtitles } from '../../../src/renderer/src/composables/use-subtitles'
+import { SUBTITLE_WAIT_MS, useSubtitles } from '../../../src/renderer/src/composables/use-subtitles'
 
 type Api = {
   onPlayerStreamSubtitles: (
-    cb: (data: { sessionId: string; content: string }) => void
+    cb: (data: { sessionId: string; content: string | null }) => void
   ) => Unsubscribe
 }
 
@@ -167,5 +167,60 @@ describe('useSubtitles — subscribeStreamSubtitles', () => {
     s.subscribeStreamSubtitles()
     cb!({ sessionId: 'mine', content: 'stream-provided' })
     expect(s.activeSubtitleContent.value).toBe('props-provided')
+  })
+})
+
+describe('useSubtitles — holding the start for a session', () => {
+  type Send = (data: { sessionId: string; content: string | null }) => void
+  function setup(): { s: ReturnType<typeof useSubtitles>; send: Send } {
+    let send!: Send
+    setApi({
+      onPlayerStreamSubtitles: (handler) => {
+        send = handler
+        return () => {}
+      }
+    })
+    const s = useSubtitles(makeDeps())
+    s.subscribeStreamSubtitles()
+    return { s, send }
+  }
+
+  it('waits for the session’s subtitles and shows that it does', async () => {
+    const { s, send } = setup()
+    const wait = s.awaitStreamSubtitles('a', { hold: true })
+    expect(s.waitingForSubtitles.value).toBe(true)
+    send({ sessionId: 'other', content: 'no' })
+    expect(s.waitingForSubtitles.value).toBe(true)
+    send({ sessionId: 'a', content: 'ass' })
+    expect(await wait).toBe('ass')
+    expect(s.waitingForSubtitles.value).toBe(false)
+  })
+
+  it('uses an event that came before the open reply (regression: it was dropped)', async () => {
+    const { s, send } = setup()
+    send({ sessionId: 'a', content: 'early' })
+    expect(await s.awaitStreamSubtitles('a', { hold: false })).toBe('early')
+    expect(await s.awaitStreamSubtitles('b', { hold: false })).toBeNull()
+  })
+
+  it('ends on a failed extraction, on skip, on a newer wait and on the timeout', async () => {
+    vi.useFakeTimers()
+    const { s, send } = setup()
+    const failed = s.awaitStreamSubtitles('a', { hold: true })
+    send({ sessionId: 'a', content: null })
+    expect(await failed).toBeNull()
+
+    const skipped = s.awaitStreamSubtitles('b', { hold: true })
+    s.skipSubtitleWait()
+    expect(await skipped).toBeNull()
+
+    const superseded = s.awaitStreamSubtitles('c', { hold: true })
+    const timedOut = s.awaitStreamSubtitles('d', { hold: true })
+    expect(await superseded).toBeNull()
+    expect(s.waitingForSubtitles.value).toBe(true)
+    vi.advanceTimersByTime(SUBTITLE_WAIT_MS)
+    expect(await timedOut).toBeNull()
+    expect(s.waitingForSubtitles.value).toBe(false)
+    vi.useRealTimers()
   })
 })

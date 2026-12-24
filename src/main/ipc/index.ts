@@ -26,6 +26,7 @@ import type { AutoDlReason, AutoDlTickResult } from '../auto-downloader'
 import type { StreamingService } from '../streaming'
 import type { Mp4StatsService } from '../services/mp4-stats'
 import type { PlayerLockService } from '../services/player-lock'
+import type { SubtitleCache } from '../services/subtitle-cache'
 import type { PlayerPresenceService } from '../services/player-presence'
 import type { OfflineService } from '../services/offline'
 import type { RecentWatchIndex } from '../lib/recent-watch'
@@ -204,6 +205,8 @@ export interface AppDeps {
   mp4StatsService: Mp4StatsService
   /** Files the built-in player holds open — gates .part rename + merge (#63). */
   playerLockService: PlayerLockService
+  /** Embedded subtitles of local `.mkv` files. */
+  subtitleCache: SubtitleCache
   /** Whether any player view is open — holds new merges (#516). */
   playerPresenceService: PlayerPresenceService
   /** Offline state (#567): Work offline, auto-detect, and the gates that read it. */

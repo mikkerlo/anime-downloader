@@ -345,6 +345,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.PLAYER_REMUX_MKV, mkvPath) as Promise<
       { mp4Path: string; subtitleContent?: string } | PlayerOpenError
     >,
+  playerPrefetchSubtitles: (filePath: string) =>
+    ipcRenderer.invoke(CHANNELS.PLAYER_PREFETCH_SUBTITLES, filePath) as Promise<void>,
   playerRemuxMkvStream: (mkvPath: string, initialSeek?: number) =>
     ipcRenderer.invoke(CHANNELS.PLAYER_REMUX_MKV_STREAM, mkvPath, initialSeek) as Promise<
       MseOpenResult | { requiresTranscode: true } | PlayerOpenError
@@ -375,7 +377,7 @@ const api = {
       CHANNELS.PLAYER_CLOSE_STREAM_SESSION,
       sessionId
     ) as Promise<PlayerCloseStreamSessionResult>,
-  onPlayerStreamSubtitles: subscribe<{ sessionId: string; content: string }>(
+  onPlayerStreamSubtitles: subscribe<{ sessionId: string; content: string | null }>(
     EVENT_CHANNELS.PLAYER_STREAM_SUBTITLES
   ),
   onPlayerStreamChunk: subscribe<{ sessionId: string; gen: number; data: Uint8Array }>(

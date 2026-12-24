@@ -5,6 +5,7 @@
 // a library attached at one path and then re-plugged at another, none of them
 // is handed, or touches, a path under either root. S7a (#578) added the first
 // guard (only the attached-library service knows these roots); this pins it.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { BrowserWindow, ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -129,6 +130,7 @@ beforeEach(async () => {
       scanAndMerge: scanMerge
     },
     animeCacheService: {},
+    subtitleCache: noSubtitleCache,
     playerLockService: { open: vi.fn(), close: vi.fn() },
     playerPresenceService: { open: vi.fn(), close: vi.fn() },
     getFfmpegPath: () => '/bin/ffmpeg',

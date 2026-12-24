@@ -6,6 +6,7 @@
 // the open fd keeps reading. A removal shows up on the NEXT open: the next
 // Range request for `anime-video://`, and ffmpeg's respawn on a seek outside
 // the buffer for MSE. Both tests trigger exactly that.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import { spawnSync } from 'child_process'
@@ -170,6 +171,7 @@ describe.skipIf(!hasFfmpeg)('MSE mid-play (real ffmpeg)', () => {
     ;(ipcMain.handle as unknown as ReturnType<typeof vi.fn>).mockClear()
     registerPlayer({
       store,
+      subtitleCache: noSubtitleCache,
       streamingService,
       smotretApi: {},
       coldStorageService: {},
@@ -315,6 +317,7 @@ describe('Retry at a new root', () => {
     ;(ipcMain.handle as unknown as ReturnType<typeof vi.fn>).mockClear()
     registerPlayer({
       store,
+      subtitleCache: noSubtitleCache,
       streamingService: streaming,
       smotretApi: {},
       coldStorageService: {},

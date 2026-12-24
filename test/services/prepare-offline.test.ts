@@ -2,6 +2,7 @@
 // `SyncRunResult` mapping, the binaries step (repair, the busy gate) and the
 // Shikimori rates step (drain first, the `keepQueued` refresh).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import type { AnyMock } from '../helpers/any-mock'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 
 const ensureFreshToken = vi.fn()
@@ -90,7 +91,7 @@ function fakeStep(
   id: PrepareStep['id'],
   over: Partial<PrepareStep> = {},
   log: string[] = []
-): PrepareStep & { run: ReturnType<typeof vi.fn> } {
+): PrepareStep & { run: AnyMock } {
   const run = vi.fn(async () => {
     log.push(`start ${id}`)
     await Promise.resolve()
@@ -104,7 +105,7 @@ function fakeStep(
     isAvailable: () => ({ available: true }),
     run,
     ...over
-  } as PrepareStep & { run: ReturnType<typeof vi.fn> }
+  } as PrepareStep & { run: AnyMock }
 }
 
 describe('the runner', () => {
@@ -813,7 +814,7 @@ const scoreOf = (store: InMemoryStorage, malId: number): number | undefined =>
 
 describe('step 2: Shikimori rates', () => {
   let store: InMemoryStorage
-  let broadcast: ReturnType<typeof vi.fn>
+  let broadcast: AnyMock
   let sync: ReturnType<typeof createShikimoriSyncService>
 
   beforeEach(() => {

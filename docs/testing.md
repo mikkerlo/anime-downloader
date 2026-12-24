@@ -1220,6 +1220,12 @@ both inside the ~7–13 point margin the other floors use. The single-file globs
 `use-syncplay-client.ts` still counts into the composables aggregate too and
 the tighter of the two floors is what binds.
 
+The figures "at #361", "at #659", "at #689" and "at #691" were measured on Vitest 3.
+Vitest 5 maps V8 coverage differently and reports lower numbers for the same
+tests, so some margins are thin: on 5.1.2, statements are 95.64% for
+`src/main/syncplay.ts` (floor 88), 96.00% for `services/mp4-stats/**` (floor 95)
+and 89.45% for `services/shikimori-sync/**` (floor 85).
+
 `src/main/services/trackers/**` (#691) is the generic tracker sync service. The
 Shikimori drain moved there from `src/main/services/shikimori-sync/**`, and the
 65 floor moved with it (measured 99.51% at #691). What stays in
@@ -1231,7 +1237,7 @@ details prefetch, the snapshots, the recommendations cache): measured 91.61% at
 statements/lines at #689, floored at 92. `types.ts` has no statements, so the
 aggregate is the adapter, the classifiers and the score helpers. Its provider
 subdirectories fill in over epic #688, and a glob that matches **no files
-passes**: measured on Vitest 3.2.7, a `{ statements: 90, lines: 90 }` threshold
+passes**: measured on Vitest 5.1.2, a `{ statements: 90, lines: 90 }` threshold
 on a glob with no files exits 0. The control is a glob that matches a file below
 its floor, which fails with `does not meet … threshold`. The re-check after a
 Vitest bump, in one line: with `thresholds` set to only `'src/main/shikimori.ts':

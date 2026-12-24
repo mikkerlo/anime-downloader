@@ -2610,7 +2610,7 @@ export class SyncplayClient extends EventEmitter {
     // position even while the room is paused. Spectating *alone* in a paused
     // room our own crept value comes back as lastRoomState and compounds at
     // ~one forward delay per second — one per turn round the election loop.
-    // `test/services/syncplay-mirror-drift.test.ts:344-346` pins that series to
+    // `test/services/syncplay-mirror-drift.test.ts:346-348` pins that series to
     // the millisecond for a room of *two* mirroring peers, so it bounds the rate
     // a lone spectator creeps at rather than measuring it (and, built at zero
     // phase, it closes the loop only every other second and so reports the

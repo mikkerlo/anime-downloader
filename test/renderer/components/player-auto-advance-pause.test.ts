@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { AnyMock } from '../../helpers/any-mock'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { transformSync } from 'esbuild'
@@ -46,7 +47,7 @@ interface Rig {
   status: Ref<{ state: string }>
   navigating: Ref<boolean>
   countdown: Ref<number>
-  goToEpisode: ReturnType<typeof vi.fn>
+  goToEpisode: AnyMock
   cancelAutoAdvance: () => void
   onVideoEnded: () => void
   onPause: () => void
@@ -281,8 +282,8 @@ const OUT_OF_FILE_TOAST = "Can't follow — the room is past the end of your fil
 type RoomVideo = FakeVideo & {
   paused: boolean
   readyState: number
-  play: ReturnType<typeof vi.fn>
-  pause: ReturnType<typeof vi.fn>
+  play: AnyMock
+  pause: AnyMock
 }
 
 interface RoomRig {

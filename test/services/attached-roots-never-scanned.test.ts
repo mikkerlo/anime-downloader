@@ -7,6 +7,7 @@
 // guard (only the attached-library service knows these roots); this pins it.
 import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import type { AnyMock } from '../helpers/any-mock'
 import { BrowserWindow, ipcMain } from 'electron'
 import * as fs from 'fs'
 import { createRequire, syncBuiltinESMExports } from 'module'
@@ -40,7 +41,7 @@ interface Rig {
   cold: ReturnType<typeof createColdStorageService>
   store: ReturnType<typeof makeHarness>['store']
   handlers: Map<string, Handler>
-  scanMerge: ReturnType<typeof vi.fn>
+  scanMerge: AnyMock
   scanner: ReturnType<typeof createEpisodeFileScanner>
   /** Every attached root this run has had, as picked and as realpath'd. */
   attachedRoots: Set<string>
@@ -138,7 +139,7 @@ beforeEach(async () => {
     attachedLibraryService: svc
   } as unknown as AppDeps
   ;(BrowserWindow as unknown as { getAllWindows: () => [] }).getAllWindows = () => []
-  ;(ipcMain.handle as unknown as ReturnType<typeof vi.fn>).mockClear()
+  ;(ipcMain.handle as unknown as AnyMock).mockClear()
   registerPlayer(deps)
   registerDownloads(deps)
   const handlers = new Map(
@@ -207,8 +208,9 @@ async function touches(fn: () => unknown): Promise<string[]> {
   }
   syncBuiltinESMExports()
   for (const name of promises) {
-    const real = (fs.promises as unknown as Record<string, (...a: unknown[]) => unknown>)[name]
-    vi.spyOn(fs.promises, name as never).mockImplementation(((...args: unknown[]) => {
+    const target = fs.promises as unknown as Record<string, (...a: unknown[]) => unknown>
+    const real = target[name]
+    vi.spyOn(target, name).mockImplementation(((...args: unknown[]) => {
       if (under(rig.attachedRoots, args[0])) seen.push(`promises.${name} ${String(args[0])}`)
       return real.apply(fs.promises, args)
     }) as never)

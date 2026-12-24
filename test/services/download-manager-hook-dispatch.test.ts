@@ -16,6 +16,7 @@
 // process-level listeners the app itself does not install.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import type { AnyMock } from '../helpers/any-mock'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -83,7 +84,7 @@ describe('DownloadManager — timer-dispatched hook failures (#428)', () => {
   let userDataDir: string
   let downloadDir: string
   let dm: DownloadManager
-  let warn: ReturnType<typeof vi.spyOn>
+  let warn: AnyMock
 
   beforeEach(() => {
     userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-hook-ud-'))

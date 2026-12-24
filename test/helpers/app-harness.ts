@@ -18,9 +18,10 @@
  * fixture rather than a second `App`.
  */
 import { vi } from 'vitest'
+import type { AnyMock } from './any-mock'
 import { InMemoryStorage } from './in-memory-storage'
 
-export type BroadcastSpy = ReturnType<typeof vi.fn>
+export type BroadcastSpy = AnyMock
 
 export interface Harness {
   store: InMemoryStorage
@@ -51,20 +52,20 @@ export function makeHarness(initialStore: Record<string, unknown> = {}): Harness
  * coverage is loud.
  */
 export interface SmotretApiStub {
-  searchSeries: ReturnType<typeof vi.fn>
-  searchAnime: ReturnType<typeof vi.fn>
-  getAnime: ReturnType<typeof vi.fn>
-  getEpisode: ReturnType<typeof vi.fn>
-  getEmbed: ReturnType<typeof vi.fn>
-  getSubtitlesUrl: ReturnType<typeof vi.fn>
-  getFallbackVideoUrl: ReturnType<typeof vi.fn>
-  fetchSubtitleContent: ReturnType<typeof vi.fn>
-  fetchPoster: ReturnType<typeof vi.fn>
-  validateToken: ReturnType<typeof vi.fn>
-  lookupByMalIds: ReturnType<typeof vi.fn>
+  searchSeries: AnyMock
+  searchAnime: AnyMock
+  getAnime: AnyMock
+  getEpisode: AnyMock
+  getEmbed: AnyMock
+  getSubtitlesUrl: AnyMock
+  getFallbackVideoUrl: AnyMock
+  fetchSubtitleContent: AnyMock
+  fetchPoster: AnyMock
+  validateToken: AnyMock
+  lookupByMalIds: AnyMock
 }
 
-function notStubbed(name: string): ReturnType<typeof vi.fn> {
+function notStubbed(name: string): AnyMock {
   return vi.fn(async () => {
     throw new Error(`SmotretApi.${name} not stubbed for this integration test`)
   })
@@ -93,8 +94,8 @@ export function makeSmotretApiStub(): SmotretApiStub {
  * shikimori-sync use; expand as more integration coverage lands.
  */
 export interface DownloadManagerStub {
-  enqueue: ReturnType<typeof vi.fn>
-  getEpisodeGroups: ReturnType<typeof vi.fn>
+  enqueue: AnyMock
+  getEpisodeGroups: AnyMock
 }
 
 export function makeDownloadManagerStub(
@@ -112,15 +113,15 @@ export function makeDownloadManagerStub(
  * should `vi.mock('../../src/main/shikimori', ...)` and route through this.
  */
 export interface ShikimoriClientStub {
-  ensureFreshToken: ReturnType<typeof vi.fn>
-  getUser: ReturnType<typeof vi.fn>
-  getUserRate: ReturnType<typeof vi.fn>
-  createUserRate: ReturnType<typeof vi.fn>
-  updateUserRate: ReturnType<typeof vi.fn>
-  getUserAnimeRates: ReturnType<typeof vi.fn>
-  getAnimeDetails: ReturnType<typeof vi.fn>
-  getFriends: ReturnType<typeof vi.fn>
-  getFriendsRatesForAnime: ReturnType<typeof vi.fn>
+  ensureFreshToken: AnyMock
+  getUser: AnyMock
+  getUserRate: AnyMock
+  createUserRate: AnyMock
+  updateUserRate: AnyMock
+  getUserAnimeRates: AnyMock
+  getAnimeDetails: AnyMock
+  getFriends: AnyMock
+  getFriendsRatesForAnime: AnyMock
 }
 
 export function makeShikimoriClientStub(): ShikimoriClientStub {

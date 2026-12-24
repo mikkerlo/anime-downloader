@@ -2,7 +2,7 @@
 // The detail page's Auto-download button (#706): the account half of the gate
 // comes from the trackers store's `airing` source, `isShowFinished` from that
 // source's details, and a MAL-only account sees the button disabled with a hint.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AnimeDetailView from '../../../src/renderer/src/components/views/AnimeDetailView.vue'
@@ -118,6 +118,10 @@ beforeEach(() => {
   setActivePinia(createPinia())
 })
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 describe('AnimeDetailView — Auto-download (#706)', () => {
   it('Shikimori-only: visible and enabled, today’s tooltip; hidden on a finished show', async () => {
     installApi({ accounts: { shikimori: 'active' } })
@@ -135,7 +139,8 @@ describe('AnimeDetailView — Auto-download (#706)', () => {
   })
 
   it('Shikimori-only: the subscribe failure alert still names Shikimori', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const alert = vi.fn()
+    vi.stubGlobal('alert', alert)
     const api = installApi({ accounts: { shikimori: 'active' } })
     const w = await mountView()
     await button(w).trigger('click')
@@ -151,7 +156,8 @@ describe('AnimeDetailView — Auto-download (#706)', () => {
   })
 
   it('AniList-only: enabled, and the alert names AniList', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const alert = vi.fn()
+    vi.stubGlobal('alert', alert)
     const api = installApi({ accounts: { anilist: 'active' } })
     const w = await mountView()
     expect(button(w).exists()).toBe(true)

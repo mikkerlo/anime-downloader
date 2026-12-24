@@ -141,6 +141,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.clearAllMocks()
+  vi.resetAllMocks() // the shared fake API's `mockRejectedValue`s
   vi.restoreAllMocks()
   vi.useRealTimers()
 })

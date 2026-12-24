@@ -21,12 +21,12 @@ import { InMemoryStorage } from '../helpers/in-memory-storage'
 import type { AppDeps } from '../../src/main/ipc'
 import type { MkvProbeResult, MseSession } from '../../src/main/streaming'
 
-// The legacy full-file remux drives fluent-ffmpeg directly. The fake writes the
+// The legacy full-file remux drives `FfmpegCommand` directly. The fake writes the
 // output file straight away and finishes on a timer, which is what lets a
 // cleanup sweep land in the middle of a "copy".
 const ffmpegRuns: { output: string; done: Promise<void> }[] = []
-vi.mock('fluent-ffmpeg', () => {
-  const Ffmpeg = (): Record<string, unknown> => {
+vi.mock('../../src/main/lib/ffmpeg-command', () => {
+  function FfmpegCommand(): Record<string, unknown> {
     let output = ''
     let onEnd: (() => void) | undefined
     const builder: Record<string, unknown> = {
@@ -50,10 +50,7 @@ vi.mock('fluent-ffmpeg', () => {
     }
     return builder
   }
-  Ffmpeg.setFfmpegPath = (): void => {}
-  Ffmpeg.setFfprobePath = (): void => {}
-  Ffmpeg.ffprobe = (_p: string, cb: (e: unknown, m: unknown) => void): void => cb(null, {})
-  return { default: Ffmpeg }
+  return { FfmpegCommand }
 })
 
 // Imported after the mock so the router picks up the fake.
@@ -154,7 +151,7 @@ describe('player.ipc — session reaping across a close (#280)', () => {
         open: (): void => {},
         close: (f: string): void => void closedFiles.push(f)
       },
-      // Empty ffprobe path skips the fluent-ffmpeg subtitle probe.
+      // Empty ffprobe path skips the subtitle probe.
       getFfmpegPath: () => '/bin/ffmpeg',
       subtitleCache: noSubtitleCache,
       getFfprobePath: () => '',

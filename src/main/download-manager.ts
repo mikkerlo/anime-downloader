@@ -7,7 +7,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
-import Ffmpeg from 'fluent-ffmpeg'
+import { FfmpegCommand, probeMedia } from './lib/ffmpeg-command'
 import type { SmotretApi } from './smotret-api'
 import { rewriteSmotretUrl } from './lib/api-bases'
 import { fetchWithTimeout } from './lib/net'
@@ -69,14 +69,14 @@ export class MergeQuitError extends Error {
 }
 
 /**
- * The fluent-ffmpeg surface `runFfmpeg` drives (#516). Injectable through
+ * The `FfmpegCommand` surface `runFfmpeg` drives (#516). Injectable through
  * `setFfmpegDriver` so a test can hand in a fake command and run the real
  * `runFfmpeg` body — the probe re-check, the `'start'` priority drop and the
  * `'end'`/`'error'` bookkeeping — instead of replacing the method wholesale.
  * `unlinkSync` is the unlink `destroy()` uses on a killed merge's output.
  */
 export interface FfmpegDriver {
-  createCommand: (input: string) => ReturnType<typeof Ffmpeg>
+  createCommand: (input: string, ffmpegPath: string) => FfmpegCommand
   probeDuration: (ffmpegPath: string, ffprobePath: string, videoPath: string) => Promise<number>
   setPriority: (pid: number, priority: number) => void
   unlinkSync: (file: string) => void
@@ -89,31 +89,27 @@ export interface FfmpegDriver {
  */
 type RunFfmpegOutcome = 'done' | 'held'
 
-function probeDuration(
-  ffmpegPath: string,
+async function probeDuration(
+  _ffmpegPath: string,
   ffprobePath: string,
   videoPath: string
 ): Promise<number> {
-  return new Promise((resolve) => {
-    Ffmpeg.setFfmpegPath(ffmpegPath)
-    Ffmpeg.setFfprobePath(ffprobePath)
-    Ffmpeg.ffprobe(videoPath, (err, metadata) => {
-      if (err) {
-        console.error(`[ffprobe] Error probing ${videoPath}:`, err.message)
-        resolve(0)
-      } else if (!metadata?.format?.duration) {
-        console.warn(`[ffprobe] No duration in metadata for ${videoPath}`)
-        resolve(0)
-      } else {
-        console.log(`[ffprobe] Duration: ${metadata.format.duration}s for ${videoPath}`)
-        resolve(metadata.format.duration)
-      }
-    })
-  })
+  try {
+    const { duration } = await probeMedia(ffprobePath, videoPath)
+    if (duration === null) {
+      console.warn(`[ffprobe] No duration in metadata for ${videoPath}`)
+      return 0
+    }
+    console.log(`[ffprobe] Duration: ${duration}s for ${videoPath}`)
+    return duration
+  } catch (err) {
+    console.error(`[ffprobe] Error probing ${videoPath}:`, err)
+    return 0
+  }
 }
 
 const DEFAULT_FFMPEG_DRIVER: FfmpegDriver = {
-  createCommand: (input) => Ffmpeg(input),
+  createCommand: (input, ffmpegPath) => new FfmpegCommand(input, ffmpegPath),
   probeDuration,
   setPriority: (pid, priority) => os.setPriority(pid, priority),
   unlinkSync: (file) => fs.unlinkSync(file)
@@ -417,7 +413,7 @@ export class DownloadManager {
   private queueCompleteCallback: (() => void | Promise<void>) | null = null
   private videoDownloadedListeners = createListenerSet<[string, DownloadItem]>('download')
   private merging = false
-  private activeFfmpegCmd: ReturnType<typeof Ffmpeg> | null = null
+  private activeFfmpegCmd: FfmpegCommand | null = null
   private activeMergeTranslationId: number | null = null
   private mergeCancelled = false
   // A merge trigger that arrived while a cycle was running (#410). The cycle
@@ -1208,7 +1204,7 @@ export class DownloadManager {
    *   **and** its size is `bytesReceived`, or short of it by at most
    *   `PART_IN_FLIGHT_SLACK`. The size half is the one that matters.
    *   `startDownload` stats the `.part` and resumes with
-   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:1923-1928`), so a same-named `.part` left
+   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:1910-1915`), so a same-named `.part` left
    *   by some *other* download is appended to from its own length and nothing
    *   anywhere reports an error — the "adopts someone else's files" hazard.
    *   Equality would be the wrong test, though, because the counter legitimately
@@ -1237,7 +1233,7 @@ export class DownloadManager {
    * `busy` is separate because a `downloading` item or a `merging` merge cannot
    * be settled by looking at files at all: both hold their paths in locals taken
    * under the old root, and `mkdirSync(…, { recursive: true })`
-   * (`src/main/download-manager.ts:1919`)
+   * (`src/main/download-manager.ts:1906`)
    * recreates a dead mount path rather than failing, so a live write may be
    * landing somewhere that is neither the old drive nor the new one. The caller
    * refuses on it.
@@ -1613,22 +1609,19 @@ export class DownloadManager {
     if (opts.stopped?.()) throw mergeAbortError()
 
     return new Promise((resolve, reject) => {
-      Ffmpeg.setFfmpegPath(ffmpegPath)
-
-      let cmd = driver
-        .createCommand(videoPath)
-        .outputOptions('-y')
+      const cmd = driver
+        .createCommand(videoPath, ffmpegPath)
         .videoCodec(videoCodec)
         .audioCodec('copy')
 
       if (subtitlePath && withSubtitles) {
-        cmd = cmd
+        cmd
           .input(subtitlePath)
-          .outputOptions(['-map', '0:v', '-map', '0:a', '-map', '1:s'])
+          .outputOptions('-map', '0:v', '-map', '0:a', '-map', '1:s')
           .outputOptions('-c:s', 'ass')
           .outputOptions('-disposition:s:0', 'default')
         if (subMeta) {
-          cmd = cmd
+          cmd
             .outputOptions('-metadata:s:s:0', `language=${subMeta.language}`)
             .outputOptions('-metadata:s:s:0', `title=${subMeta.title}`)
         }
@@ -1639,11 +1632,9 @@ export class DownloadManager {
       cmd
         .output(outputPath)
         .on('start', () => {
-          // fluent-ffmpeg assigns `ffmpegProc` and emits 'start' from the same
-          // spawn callback, so the PID is here — and not before, which is why a
-          // `kill()` from `destroy()` in the window after `run()` was a no-op
-          // and has to be repeated now.
-          const pid = (cmd as unknown as { ffmpegProc?: { pid?: number } }).ffmpegProc?.pid
+          // `kill()` does nothing before 'start', so a `destroy()` that came
+          // earlier has to be repeated now.
+          const pid = cmd.ffmpegProc?.pid
           if (this.destroyed) {
             cmd.kill('SIGKILL')
             return
@@ -1659,13 +1650,9 @@ export class DownloadManager {
           }
         })
         .on('progress', (progress) => {
-          let pct = progress.percent ?? 0
-          // fluent-ffmpeg percent is often NaN/0; calculate from timemark
-          if ((!pct || isNaN(pct)) && totalDuration > 0 && progress.timemark) {
-            const parts = progress.timemark.split(':').map(Number)
-            const currentSec = (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0)
-            pct = (currentSec / totalDuration) * 100
-          }
+          if (totalDuration <= 0) return
+          const [h, m, s] = progress.timemark.split(':').map(Number)
+          const pct = ((h * 3600 + m * 60 + s) / totalDuration) * 100
           onPercent?.(Math.min(100, Math.round(pct)))
         })
         .on('end', () => {

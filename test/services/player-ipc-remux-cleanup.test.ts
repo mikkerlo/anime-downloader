@@ -14,8 +14,8 @@ import type { AppDeps } from '../../src/main/ipc'
 // The fake writes its output as it starts, the way ffmpeg creates its output
 // file before copying, then fails (the input vanished) or finishes.
 const behaviour = { remux: 'fail' as 'fail' | 'ok' }
-vi.mock('fluent-ffmpeg', () => {
-  const Ffmpeg = (input: string): Record<string, unknown> => {
+vi.mock('../../src/main/lib/ffmpeg-command', () => {
+  function FfmpegCommand(input: string): Record<string, unknown> {
     let output = ''
     const handlers: Record<string, (arg?: unknown) => void> = {}
     const builder: Record<string, unknown> = {
@@ -41,8 +41,7 @@ vi.mock('fluent-ffmpeg', () => {
     }
     return builder
   }
-  Ffmpeg.setFfmpegPath = (): void => {}
-  return { default: Ffmpeg }
+  return { FfmpegCommand }
 })
 
 const { register } = await import('../../src/main/ipc/player.ipc')

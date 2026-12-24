@@ -1,5 +1,5 @@
 // The real `runFfmpeg` body (#516), driven through the `setFfmpegDriver` seam
-// with a fake fluent command: the probe re-check, the `'start'` priority drop,
+// with a fake `FfmpegCommand`: the probe re-check, the `'start'` priority drop,
 // and `destroy()` killing an in-flight merge on quit without undoing the queue
 // it just persisted. The merge-scheduling tests replace `runFfmpeg` wholesale,
 // so none of this ran under test before the seam.
@@ -50,9 +50,9 @@ type Internals = {
 }
 
 /**
- * A fluent-ffmpeg command as `runFfmpeg` sees it: chainable builders, an
+ * An `FfmpegCommand` as `runFfmpeg` sees it: chainable builders, an
  * EventEmitter, `run()` that does not spawn yet, and a `kill()` that — like
- * fluent-ffmpeg's own — is a silent no-op until `ffmpegProc` exists.
+ * the real one — is a silent no-op until `ffmpegProc` exists.
  */
 class FakeCommand extends EventEmitter {
   ffmpegProc: { pid: number; kill: (signal: string) => void } | undefined
@@ -88,7 +88,7 @@ class FakeCommand extends EventEmitter {
     if (this.ffmpegProc) this.ffmpegProc.kill(signal)
     return this
   }
-  /** fluent-ffmpeg's spawn callback: assign the process, then emit 'start'. */
+  /** The spawn: assign the process, then emit 'start'. */
   spawned(pid = 4242): void {
     this.ffmpegProc = {
       pid,
@@ -457,7 +457,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
       await flush()
       dm.destroy()
-      // fluent-ffmpeg's kill() without ffmpegProc is a silent no-op.
+      // `kill()` without ffmpegProc is a silent no-op.
       expect(commands[0].signals).toEqual([])
 
       commands[0].spawned()

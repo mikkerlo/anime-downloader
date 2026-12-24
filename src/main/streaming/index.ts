@@ -2,7 +2,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { execFile, spawn, type ChildProcess } from 'child_process'
-import Ffmpeg from 'fluent-ffmpeg'
+import { probeMedia } from '../lib/ffmpeg-command'
 import { avcCodecString, hevcCodecString, aacCodecString } from './codec-strings'
 
 export interface MseSession {
@@ -766,16 +766,10 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
     const ffprobePath = getFfprobePath()
     if (!ffprobePath) return null
     try {
-      Ffmpeg.setFfprobePath(ffprobePath)
-      const metadata = await new Promise<Ffmpeg.FfprobeData>((res, rej) => {
-        Ffmpeg.ffprobe(mkvPath, (err, m) => (err ? rej(err) : res(m)))
-      })
-      const durationStr = metadata.format?.duration
-      const duration =
-        typeof durationStr === 'number' ? durationStr : parseFloat(String(durationStr))
-      if (!isFinite(duration) || duration <= 0) return null
-      const video = metadata.streams?.find((s) => s.codec_type === 'video')
-      const audio = metadata.streams?.find((s) => s.codec_type === 'audio')
+      const { streams, duration } = await probeMedia(ffprobePath, mkvPath)
+      if (duration === null) return null
+      const video = streams.find((s) => s.codec_type === 'video')
+      const audio = streams.find((s) => s.codec_type === 'audio')
       if (!video || !audio) return null
       let videoCodec: 'h264' | 'hevc'
       let videoCodecStr: string | null = null

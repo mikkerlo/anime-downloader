@@ -4,7 +4,7 @@ import { pickFolder } from '../lib/pick-folder'
 import { filenameAliases } from '@shared/filename'
 import * as path from 'path'
 import { ipcMain, BrowserWindow } from 'electron'
-import Ffmpeg from 'fluent-ffmpeg'
+import { FfmpegCommand, probeMedia } from '../lib/ffmpeg-command'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/ipc/channels'
 import { VIDEO_EXTS } from '@shared/episode-files'
 import { sanitizeFilename, type DownloadRequest } from '../download-manager'
@@ -262,9 +262,6 @@ export function register(deps: AppDeps): void {
     const ffprobePath = getFfprobePath()
     if (!ffmpegPath || !ffprobePath) throw new Error('ffmpeg/ffprobe not found')
 
-    Ffmpeg.setFfmpegPath(ffmpegPath)
-    Ffmpeg.setFfprobePath(ffprobePath)
-
     const downloadDir = coldStorageService.getDownloadDir()
     if (!fs.existsSync(downloadDir)) return { fixed: 0, failed: [] as string[] }
 
@@ -309,16 +306,10 @@ export function register(deps: AppDeps): void {
     const toFix: { mkvPath: string; language: string; title: string; label: string }[] = []
     for (const [mkvPath, meta] of metaByFile) {
       if (!fs.existsSync(mkvPath)) continue
-      const hasSubs = await new Promise<boolean>((resolve) => {
-        Ffmpeg.ffprobe(mkvPath, (err, metadata) => {
-          if (err) {
-            resolve(false)
-            return
-          }
-          const subStream = metadata.streams?.find((s) => s.codec_type === 'subtitle')
-          resolve(!!subStream)
-        })
-      })
+      const hasSubs = await probeMedia(ffprobePath, mkvPath).then(
+        ({ streams }) => streams.some((s) => s.codec_type === 'subtitle'),
+        () => false
+      )
       if (hasSubs) {
         const label = path.relative(downloadDir, mkvPath)
         toFix.push({ mkvPath, ...meta, label })
@@ -342,8 +333,7 @@ export function register(deps: AppDeps): void {
 
       try {
         await new Promise<void>((resolve, reject) => {
-          Ffmpeg(item.mkvPath)
-            .outputOptions('-y')
+          new FfmpegCommand(item.mkvPath, ffmpegPath)
             .outputOptions('-c', 'copy')
             .outputOptions('-disposition:s:0', 'default')
             .outputOptions('-metadata:s:s:0', `language=${item.language}`)

@@ -159,7 +159,7 @@ describe('player.ipc — a run end is held until stream-start has flushed the pr
       mp4StatsService: {},
       subtitleCache: noSubtitleCache,
       playerLockService: { open: (): void => {}, close: (): void => {} },
-      // Empty ffprobe path skips the fluent-ffmpeg subtitle probe.
+      // Empty ffprobe path skips the subtitle probe.
       getFfmpegPath: () => '/bin/ffmpeg',
       getFfprobePath: () => '',
       attachedLibraryService: { spawnPathFor: (p: string) => p }

@@ -1,6 +1,6 @@
-import type Ffmpeg from 'fluent-ffmpeg'
+import type { MediaStream } from '../lib/ffmpeg-command'
 
-export function avcCodecString(stream: Ffmpeg.FfprobeStream): string | null {
+export function avcCodecString(stream: MediaStream): string | null {
   if (stream.codec_name !== 'h264') return null
   const profile = (stream.profile || '').toString().toLowerCase()
   let pp: string, cc: string
@@ -32,7 +32,7 @@ export function avcCodecString(stream: Ffmpeg.FfprobeStream): string | null {
   return `avc1.${pp}${cc}${ll}`
 }
 
-export function hevcCodecString(stream: Ffmpeg.FfprobeStream): string | null {
+export function hevcCodecString(stream: MediaStream): string | null {
   if (stream.codec_name !== 'hevc') return null
   // Format: hvc1.<profile_space><profile_idc>.<compat_flags_hex_reversed>.<tier><level_idc>.<constraint_bytes>
   // Reference: ISO/IEC 14496-15 Annex E, Chromium spec at
@@ -86,7 +86,7 @@ function reverseBits32(value: number): number {
   return result >>> 0
 }
 
-export function aacCodecString(stream: Ffmpeg.FfprobeStream): string | null {
+export function aacCodecString(stream: MediaStream): string | null {
   if (stream.codec_name !== 'aac') return null
   const profile = (stream.profile || '').toString().toUpperCase()
   if (profile === 'HE-AAC') return 'mp4a.40.5'

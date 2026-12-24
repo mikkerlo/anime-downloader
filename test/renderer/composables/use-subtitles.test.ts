@@ -203,6 +203,13 @@ describe('useSubtitles — holding the start for a session', () => {
     expect(await s.awaitStreamSubtitles('b', { hold: false })).toBeNull()
   })
 
+  it('keeps an early event when a superseded open gets its own after it', async () => {
+    const { s, send } = setup()
+    send({ sessionId: 'winner', content: 'mine' })
+    send({ sessionId: 'loser', content: 'other' })
+    expect(await s.awaitStreamSubtitles('winner', { hold: false })).toBe('mine')
+  })
+
   it('ends on a failed extraction, on skip, on a newer wait and on the timeout', async () => {
     vi.useFakeTimers()
     const { s, send } = setup()

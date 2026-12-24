@@ -116,6 +116,7 @@ import { createMalTracker } from './trackers/mal'
 import { createStreamingService, PLAYER_DIAG_LOG_FILENAME } from './streaming'
 import { createMp4StatsService } from './services/mp4-stats'
 import { createPlayerLockService } from './services/player-lock'
+import { createSubtitleCache } from './services/subtitle-cache'
 import { createPlayerPresenceService } from './services/player-presence'
 import { createSharedLibraryExportService } from './services/shared-library-export'
 import { createSharedLibraryImportService } from './services/shared-library-import'
@@ -204,6 +205,11 @@ function broadcastToAll(channel: string, ...args: unknown[]): void {
 // probed-paths set + the write-serialization chain now live in the service.
 const mp4StatsService = createMp4StatsService({ store })
 const playerLockService = createPlayerLockService()
+const subtitleCache = createSubtitleCache({
+  dir: path.join(app.getPath('userData'), 'subtitle-cache'),
+  getFfmpegPath,
+  getFfprobePath
+})
 const playerPresenceService = createPlayerPresenceService()
 // Attached Shared Libraries (#578). Their roots live only in this service. An
 // unplugged library renders from its snapshot cache, and a claim PC's rates
@@ -1028,6 +1034,7 @@ function registerIpcHandlers(): void {
     streamingService,
     mp4StatsService,
     playerLockService,
+    subtitleCache,
     playerPresenceService,
     offlineService,
     recentWatch,
@@ -1143,6 +1150,7 @@ async function bootstrap(): Promise<void> {
   )
   downloadManager.loadQueue()
   downloadManager.setFileLockCheck(playerLockService.isLocked)
+  downloadManager.setSubtitlesMergedHook(subtitleCache.seed)
   downloadManager.setMergeHoldCheck(playerPresenceService.isOpen)
   downloadManager.setOfflineCheck(isOffline)
   syncplay.setOfflineCheck(isOffline)
@@ -1354,6 +1362,7 @@ new App()
     onReady: bootstrap,
     onBeforeQuit: () => {
       downloadManager?.destroy()
+      subtitleCache.dispose()
       syncplay.disconnect()
       availabilityPoller.stop()
       attachedLibraryService.saveLastSeen()

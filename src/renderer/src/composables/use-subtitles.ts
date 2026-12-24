@@ -17,6 +17,13 @@
 import { ref, type Ref } from 'vue'
 import SubtitlesOctopus from 'libass-wasm/dist/js/subtitles-octopus.js'
 
+/** The longest the start of an `.mkv` waits for its subtitles to be extracted. */
+export const SUBTITLE_WAIT_MS = 30_000
+/** A shorter wait shows no spinner, so a fast extraction doesn't flash one. */
+export const SUBTITLE_SPINNER_DELAY_MS = 300
+/** Sessions whose early subtitles are kept; opens overlap by two or three at most. */
+const MAX_EARLY = 8
+
 export function useSubtitles(deps: {
   /** Live <video> element getter — re-resolved at init time, not captured. */
   getVideoEl: () => HTMLVideoElement | null
@@ -28,8 +35,25 @@ export function useSubtitles(deps: {
   destroySubtitles: () => void
   redrawAfterFullscreen: () => void
   subscribeStreamSubtitles: () => () => void
+  /** Whether a renderer exists, so a caller doesn't build a second one. */
+  hasRenderer: () => boolean
+  /** True once `awaitStreamSubtitles` has held the start for `SUBTITLE_SPINNER_DELAY_MS`. */
+  waitingForSubtitles: Ref<boolean>
+  /**
+   * The subtitles of a session whose open reply said they are pending: `null`
+   * when the extraction failed, the user skipped, or `SUBTITLE_WAIT_MS` passed.
+   * With `hold: false`, only what already arrived.
+   */
+  awaitStreamSubtitles: (sessionId: string, opts: { hold: boolean }) => Promise<string | null>
+  /** Ends a wait; subtitles that arrive later are still attached. */
+  skipSubtitleWait: () => void
 } {
   const activeSubtitleContent = ref('')
+  const waitingForSubtitles = ref(false)
+  // Results by session that came before the open reply named theirs, oldest
+  // first. A superseded open's entry is never asked for, hence the cap.
+  const early = new Map<string, string | null>()
+  let waiter: { sessionId: string; settle: (content: string | null) => void } | null = null
 
   let octopusInstance: InstanceType<typeof SubtitlesOctopus> | null = null
 
@@ -90,7 +114,16 @@ export function useSubtitles(deps: {
   // legacy remux take priority). Caller wires `onMounted` / `onBeforeUnmount`.
   function subscribeStreamSubtitles(): () => void {
     return window.api.onPlayerStreamSubtitles(({ sessionId, content }) => {
-      if (sessionId !== deps.getStreamSessionId()) return
+      if (waiter?.sessionId === sessionId) {
+        waiter.settle(content)
+        return
+      }
+      if (sessionId !== deps.getStreamSessionId()) {
+        early.set(sessionId, content)
+        if (early.size > MAX_EARLY) early.delete(early.keys().next().value!)
+        return
+      }
+      if (!content) return
       if (activeSubtitleContent.value) return
       activeSubtitleContent.value = content
       const v = deps.getVideoEl()
@@ -101,7 +134,43 @@ export function useSubtitles(deps: {
     })
   }
 
+  function awaitStreamSubtitles(
+    sessionId: string,
+    { hold }: { hold: boolean }
+  ): Promise<string | null> {
+    skipSubtitleWait()
+    const arrived = early.get(sessionId)
+    if (arrived !== undefined) {
+      early.delete(sessionId)
+      return Promise.resolve(arrived)
+    }
+    if (!hold) return Promise.resolve(null)
+    return new Promise((resolve) => {
+      const settle = (content: string | null): void => {
+        clearTimeout(timer)
+        clearTimeout(spinner)
+        waiter = null
+        waitingForSubtitles.value = false
+        resolve(content)
+      }
+      const timer = setTimeout(() => settle(null), SUBTITLE_WAIT_MS)
+      const spinner = setTimeout(
+        () => (waitingForSubtitles.value = true),
+        SUBTITLE_SPINNER_DELAY_MS
+      )
+      waiter = { sessionId, settle }
+    })
+  }
+
+  function skipSubtitleWait(): void {
+    waiter?.settle(null)
+  }
+
   return {
+    hasRenderer: () => octopusInstance !== null,
+    waitingForSubtitles,
+    awaitStreamSubtitles,
+    skipSubtitleWait,
     activeSubtitleContent,
     initSubtitles,
     destroySubtitles,

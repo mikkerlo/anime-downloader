@@ -264,6 +264,8 @@ interface Api {
   playerRemuxMkv: (
     mkvPath: string
   ) => Promise<{ mp4Path: string; subtitleContent?: string } | PlayerOpenError>
+  /** Extracts and caches a local `.mkv`'s subtitles ahead of its open. */
+  playerPrefetchSubtitles: (filePath: string) => Promise<void>
   playerRemuxMkvStream: (
     mkvPath: string,
     initialSeek?: number
@@ -291,7 +293,7 @@ interface Api {
    */
   playerCloseStreamSession: (sessionId: string) => Promise<PlayerCloseStreamSessionResult>
   onPlayerStreamSubtitles: (
-    callback: (data: { sessionId: string; content: string }) => void
+    callback: (data: { sessionId: string; content: string | null }) => void
   ) => Unsubscribe
   onPlayerStreamChunk: (
     callback: (data: { sessionId: string; gen: number; data: Uint8Array }) => void

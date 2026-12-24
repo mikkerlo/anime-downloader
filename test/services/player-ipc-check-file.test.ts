@@ -1,6 +1,7 @@
 // `player:check-file` (#788): after a `<video>` error the renderer asks
 // whether the playing file is still there. An attached library that went away
 // answers with main's drive reason; otherwise a `stat` decides.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -28,6 +29,7 @@ describe('player.ipc — player:check-file', () => {
       coldStorageService: {},
       mp4StatsService: {},
       getFfmpegPath: () => '',
+      subtitleCache: noSubtitleCache,
       getFfprobePath: () => '',
       attachedLibraryService: { classifyMissing }
     } as unknown as AppDeps

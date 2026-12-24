@@ -128,6 +128,7 @@ export const CHANNELS = {
   PLAYER_GET_STREAM_URL: 'player:get-stream-url',
   PLAYER_REMUX_MKV: 'player:remux-mkv',
   PLAYER_REMUX_MKV_STREAM: 'player:remux-mkv-stream',
+  PLAYER_PREFETCH_SUBTITLES: 'player:prefetch-subtitles',
   PLAYER_REMUX_MKV_STREAM_TRANSCODE: 'player:remux-mkv-stream-transcode',
   PLAYER_DIAG_REPORT: 'player:diag-report',
   PLAYER_STREAM_ACK: 'player:stream-ack',

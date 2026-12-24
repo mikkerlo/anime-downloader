@@ -1,3 +1,4 @@
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import { spawnSync } from 'child_process'
@@ -440,6 +441,7 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
     beforeAll(() => {
       const deps = {
         store: new InMemoryStorage({ hevcTranscodeOnPlay: 'ask' }),
+        subtitleCache: noSubtitleCache,
         streamingService: svc,
         smotretApi: {},
         coldStorageService: {},

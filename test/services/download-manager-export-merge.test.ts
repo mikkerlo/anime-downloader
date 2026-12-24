@@ -248,6 +248,34 @@ describe('DownloadManager ffmpeg mutex and mergeForExport (#576)', () => {
     })
   })
 
+  it.each(['queue', 'scan'])(
+    'a %s merge hands over the .mkv and its .ass before deleting the sources',
+    async (kind) => {
+      const base = path.join(downloadDir, 'Show', 's1')
+      fs.mkdirSync(path.dirname(base))
+      fs.writeFileSync(`${base}.mp4`, 'video')
+      fs.writeFileSync(`${base}.ass`, '[Script Info]')
+      if (kind === 'queue') {
+        internals().queue = [
+          makeItem({ filename: 'Show/s1.mp4' }),
+          makeItem({ id: 'subtitle-1', kind: 'subtitle', filename: 'Show/s1.ass' })
+        ]
+        internals().mergeStatuses.set(1, { status: 'pending' })
+      }
+      const seen: string[][] = []
+      dm.setSubtitlesMergedHook(async (mkv, ass) => {
+        seen.push([mkv, ass, fs.readFileSync(mkv, 'utf8'), fs.readFileSync(ass, 'utf8')])
+      })
+      const run =
+        kind === 'queue' ? dm.mergeCompleted(FFMPEG, FFPROBE) : dm.scanAndMerge(FFMPEG, FFPROBE)
+      await until(() => ff.commands.length === 1, 'the merge command')
+      ff.commands[0].finish()
+      await run
+      expect(seen).toEqual([[ff.commands[0].output_, `${base}.ass`, 'merged', '[Script Info]']])
+      expect(fs.existsSync(`${base}.ass`)).toBe(false)
+    }
+  )
+
   describe('cycle semantics, with a queue group waiting behind an export', () => {
     async function exportRunningGroupWaiting(): Promise<{
       exp: Promise<string>

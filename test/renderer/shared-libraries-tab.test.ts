@@ -459,8 +459,9 @@ describe('PlayerView passes animeId to playerFindLocalFile', () => {
         .map((a) => a.trim())
         .filter(Boolean)
     )
-    // Next / previous, a translation switch, and the disconnect overlay's Retry (#582).
-    expect(calls).toHaveLength(3)
+    // Next / previous, a translation switch, the disconnect overlay's Retry (#582),
+    // and the subtitle prefetch for the next episode.
+    expect(calls).toHaveLength(4)
     for (const args of calls) {
       expect(args).toHaveLength(5)
       expect(args[4]).toBe('props.animeId')

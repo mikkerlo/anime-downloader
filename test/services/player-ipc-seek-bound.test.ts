@@ -12,6 +12,7 @@
 // which is only possible because the bound lives in the handler: implemented
 // inside `spawnFfmpegForSession` it would be invisible here, and it would also
 // let ffmpeg run at one seek while the offset probe measured another (#198).
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -80,6 +81,7 @@ describe('player.ipc — the open seek is bounded against the probed duration (#
       // Empty ffprobe path skips the fluent-ffmpeg subtitle probe, keeping the
       // test hermetic; ffmpeg must be non-empty to pass the availability gate.
       getFfmpegPath: () => '/bin/ffmpeg',
+      subtitleCache: noSubtitleCache,
       getFfprobePath: () => '',
       attachedLibraryService: { spawnPathFor: (p: string) => p }
     } as unknown as AppDeps

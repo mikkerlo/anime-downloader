@@ -11,6 +11,7 @@
 // This drives the real `player.ipc.ts` router against the real streaming
 // service; only the ffmpeg process is faked, so each run's stdout can be
 // written and ended exactly when a case needs it.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -156,6 +157,7 @@ describe('player.ipc — a run end is held until stream-start has flushed the pr
       smotretApi: {},
       coldStorageService: {},
       mp4StatsService: {},
+      subtitleCache: noSubtitleCache,
       playerLockService: { open: (): void => {}, close: (): void => {} },
       // Empty ffprobe path skips the fluent-ffmpeg subtitle probe.
       getFfmpegPath: () => '/bin/ffmpeg',
@@ -319,5 +321,31 @@ describe('player.ipc — a run end is held until stream-start has flushed the pr
 
     expect(sender.sent).toEqual([])
     expect(session.endPending).toBe(false)
+  })
+
+  it('an error before stream-start is sent again after it, for an open that waited for subtitles', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sender = mkSender()
+    const sessionId = await open(sender)
+    runs[0].exitCode = 1
+    runs[0].emit('close', 1, null)
+    sender.sent.length = 0 // the renderer drops it: it doesn't know the session yet
+
+    start(sender, sessionId)
+
+    expect(channelsOf(sender.sent)).toEqual([EVENT_CHANNELS.PLAYER_STREAM_ERROR])
+    expect(sender.sent[0][1]).toMatchObject({ sessionId })
+  })
+
+  it("a seek does not carry the old run's error over", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sender = mkSender()
+    const sessionId = await open(sender)
+    runs[0].exitCode = 1
+    runs[0].emit('close', 1, null)
+    await seek(sender, sessionId, 1400)
+    sender.sent.length = 0
+    start(sender, sessionId)
+    expect(sender.sent).toEqual([])
   })
 })

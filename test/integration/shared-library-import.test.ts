@@ -3,6 +3,7 @@
 // AttachedLibraryService, copied into a temp hot root of the real
 // ColdStorageService, and then played from the local branch with no library
 // attached.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -122,6 +123,7 @@ beforeEach(() => {
       getMergeStatus: vi.fn().mockReturnValue(null),
       getPartialVideoPath: vi.fn().mockReturnValue(null)
     },
+    subtitleCache: noSubtitleCache,
     playerLockService: { open: vi.fn(), close: vi.fn() },
     playerPresenceService: { open: vi.fn(), close: vi.fn() },
     getFfmpegPath: () => '',

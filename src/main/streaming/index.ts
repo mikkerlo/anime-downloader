@@ -15,6 +15,8 @@ export interface MseSession {
   ready: boolean
   prelude: Buffer[]
   endPending: boolean
+  /** An error sent before `player:stream-start`, which the renderer may have dropped. */
+  errorPending?: PlayerStreamErrorPayload
   mkvPath: string
   /** The file as the renderer named it; `mkvPath` may be its `\\?\` form (#578). */
   inputPath?: string
@@ -950,7 +952,7 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
 
     // A run settles once, on `close` (#631). Node doesn't order a child's
     // `exit` against its stdout `end`, which is also why `readFirstProbeLine`
-    // waits for `close` (src/main/streaming/index.ts:465), and only at `close`
+    // waits for `close` (src/main/streaming/index.ts:467), and only at `close`
     // are the exit code and all of this run's stdout and stderr in. A drive
     // gone under the open fd (#582) doesn't fail the run: ffmpeg logs "Error
     // during demuxing: Input/output error", treats it as the end of its input
@@ -962,23 +964,19 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
     const sendError = (msg: string, reason: PlayerFailureReason | null): void => {
       session.error = msg
       console.error('[remux-stream]', msg)
+      const payload: PlayerStreamErrorPayload = { sessionId, error: msg }
+      if (reason) payload.reason = reason
+      // Sent now for a seek, and again at the handshake for an open that still
+      // waits for its subtitles: the renderer doesn't know that session yet.
+      if (!session.ready) session.errorPending = payload
       const sender = event.sender
-      if (sender && !sender.isDestroyed()) {
-        const payload: PlayerStreamErrorPayload = { sessionId, error: msg }
-        if (reason) payload.reason = reason
-        sender.send(channels.streamError, payload)
-      }
+      if (sender && !sender.isDestroyed()) sender.send(channels.streamError, payload)
     }
     proc.on('error', (err) => {
       if (procGen !== session.generation) return
       if (session.done) return
       session.done = true
-      session.error = err.message
-      console.error('[remux-stream] spawn error:', err.message)
-      const sender = event.sender
-      if (sender && !sender.isDestroyed()) {
-        sender.send(channels.streamError, { sessionId, error: err.message })
-      }
+      sendError(err.message, null)
     })
 
     proc.on('close', (code, signal) => {
@@ -1034,31 +1032,6 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
       session.proc.kill('SIGKILL')
     } catch {
       /* ignore */
-    }
-    // The subtitle `extractFirstSubtitle` writes for this session (#291). Only
-    // the blanket `player:cleanup-remux` sweep used to unlink it, so the
-    // targeted close would otherwise leave `${baseName}-${sessionId}.ass`
-    // behind forever. Derived from the session's own `mkvPath` with the same
-    // `basename(…, extname(…))` the open handlers use, so nothing needs a new
-    // parameter — a `baseName` argument would touch all six call sites,
-    // `cleanupAllSessions` included.
-    //
-    // SYNCHRONOUS on purpose. `cleanupSession` is `: void` and every one of its
-    // callers ignores the return, including the blanket sweep in
-    // `player:cleanup-remux`, which `rmdirSync`s the tmpDir on the next line.
-    // Making this `async` for the unlink would silently un-await that sweep:
-    // the directory removal would race the unlinks that must precede it, fail,
-    // and be swallowed — the tmpDir surviving a blanket cleanup with no trace.
-    //
-    // Residual, accepted and documented: this reaps the *artifact*, not the
-    // *extractor*. `extractFirstSubtitle` is a second, unregistered ffmpeg that
-    // may still be writing and can recreate the file after this unlink; the
-    // next blanket sweep removes it.
-    try {
-      const baseName = path.basename(session.mkvPath, path.extname(session.mkvPath))
-      fs.unlinkSync(path.join(tmpDir, `${baseName}-${sessionId}.ass`))
-    } catch {
-      /* ENOENT is the normal case — most sessions have no subtitle track */
     }
     sessions.delete(sessionId)
   }

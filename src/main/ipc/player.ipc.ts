@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { ipcMain, type WebContents } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import { randomUUID } from 'crypto'
@@ -40,50 +40,6 @@ function capOpenAtZeroProbe(
     }, OPEN_AT_ZERO_PROBE_CAP_MS)
   })
   return Promise.race([probe, cap]).finally(() => clearTimeout(timer))
-}
-
-/**
- * Extracts the first embedded subtitle track of `mkvPath` to `assPath` and
- * returns its content. Returns `undefined` when ffmpeg is unavailable, the
- * file has no subtitle stream, or extraction fails. Lifted verbatim out of
- * `index.ts` (Phase 3 slice 3g) — only player remux handlers use it.
- */
-async function extractFirstSubtitle(
-  ffmpegPath: string,
-  ffprobePath: string,
-  mkvPath: string,
-  assPath: string
-): Promise<string | undefined> {
-  try {
-    if (!ffmpegPath || !ffprobePath) return undefined
-    // fluent-ffmpeg resolves the ffmpeg binary from PATH unless setFfmpegPath
-    // was called. On Windows the userData-installed ffmpeg is not on PATH,
-    // so this must be set explicitly here even if setFfprobePath was called.
-    Ffmpeg.setFfmpegPath(ffmpegPath)
-    Ffmpeg.setFfprobePath(ffprobePath)
-    const hasSubStream = await new Promise<boolean>((res) => {
-      Ffmpeg.ffprobe(mkvPath, (err, metadata) => {
-        res(err ? false : !!metadata.streams?.find((s) => s.codec_type === 'subtitle'))
-      })
-    })
-    if (!hasSubStream) return undefined
-    await new Promise<void>((res, rej) => {
-      Ffmpeg(mkvPath)
-        .outputOptions(['-map', '0:s:0', '-c:s', 'ass'])
-        .output(assPath)
-        .on('error', (err) => {
-          console.error('[remux] Subtitle extraction error:', err.message)
-          rej(err)
-        })
-        .on('end', () => res())
-        .run()
-    })
-    const content = fs.readFileSync(assPath, 'utf-8')
-    console.log('[remux] Subtitle extracted:', assPath)
-    return content
-  } catch {
-    return undefined
-  }
 }
 
 /**
@@ -162,8 +118,8 @@ export function register({
   playerLockService,
   playerPresenceService,
   getFfmpegPath,
-  getFfprobePath,
-  attachedLibraryService
+  attachedLibraryService,
+  subtitleCache
 }: AppDeps): void {
   // `{ reason: 'drive-disconnected' }` when an open failed because `filePath`
   // is under an attached Shared Library root that can't be read now (#582).
@@ -175,6 +131,41 @@ export function register({
       return {}
     }
   }
+
+  const embeddedSubtitles = async (mkvPath: string): Promise<string | undefined> =>
+    (await subtitleCache.peek(mkvPath)) ??
+    ((await subtitleCache.hasSubtitleTrack(mkvPath)) ? subtitleCache.ensure(mkvPath) : undefined)
+
+  // The subtitle half of an MSE open's reply. A cached track goes in the reply.
+  // Otherwise the extraction is started and `player:stream-subtitles` always
+  // follows, with `null` when it fails, because the renderer holds the start of
+  // playback for it.
+  const openSubtitles = async (
+    sender: WebContents,
+    mkvPath: string,
+    sessionId: string
+  ): Promise<Pick<MseOpenResult, 'hasSubtitlesPending' | 'subtitleContent'>> => {
+    const cached = await subtitleCache.peek(mkvPath)
+    if (cached) return { hasSubtitlesPending: false, subtitleContent: cached }
+    if (!(await subtitleCache.hasSubtitleTrack(mkvPath))) return { hasSubtitlesPending: false }
+    void subtitleCache
+      .ensure(mkvPath)
+      .catch(() => undefined)
+      .then((content) => {
+        if (sender.isDestroyed()) return
+        sender.send(EVENT_CHANNELS.PLAYER_STREAM_SUBTITLES, { sessionId, content: content ?? null })
+      })
+    return { hasSubtitlesPending: true }
+  }
+
+  // The player asks for the next episode's track while the current one plays.
+  ipcMain.handle(CHANNELS.PLAYER_PREFETCH_SUBTITLES, async (_event, filePath: string) => {
+    if (typeof filePath !== 'string' || !filePath.toLowerCase().endsWith('.mkv')) return
+    const mkvPath = attachedLibraryService.spawnPathFor(filePath)
+    if (await subtitleCache.peek(mkvPath)) return
+    if (!(await subtitleCache.hasSubtitleTrack(mkvPath))) return
+    await subtitleCache.ensure(mkvPath, { background: true })
+  })
 
   // After a `<video>` error (#788): gone (with main's drive reason when it is on
   // an attached library that went away) or still there.
@@ -401,7 +392,6 @@ export function register({
       filePath: string
     ): Promise<{ mp4Path: string; subtitleContent?: string } | PlayerOpenError> => {
       const ffmpegPath = getFfmpegPath()
-      const ffprobePath = getFfprobePath()
       if (!ffmpegPath) return { error: 'ffmpeg not available' }
       if (!fs.existsSync(filePath))
         return { error: 'File not found', ...(await driveReason(filePath)) }
@@ -413,7 +403,6 @@ export function register({
       const stamp = Date.now()
       const baseName = path.basename(mkvPath, path.extname(mkvPath))
       const mp4Path = path.join(streamingService.tmpDir, `${baseName}-${stamp}.mp4`)
-      const assPath = path.join(streamingService.tmpDir, `${baseName}-${stamp}.ass`)
 
       Ffmpeg.setFfmpegPath(ffmpegPath)
 
@@ -432,10 +421,8 @@ export function register({
           .run()
       })
 
-      const subtitlePromise = extractFirstSubtitle(ffmpegPath, ffprobePath, mkvPath, assPath)
+      const subtitlePromise = embeddedSubtitles(mkvPath)
 
-      // Both settle before a failure is answered, so the extraction can't
-      // write its `.ass` after the cleanup below.
       const [remux, subtitles] = await Promise.allSettled([remuxPromise, subtitlePromise])
       if (remux.status === 'fulfilled') {
         const subtitleContent = subtitles.status === 'fulfilled' ? subtitles.value : undefined
@@ -443,12 +430,10 @@ export function register({
       }
       // A failed remux (its input gone mid-copy, #582) leaves no partial output
       // behind in the tmpDir, which would otherwise outlive the drive.
-      for (const partial of [mp4Path, assPath]) {
-        try {
-          await fs.promises.unlink(partial)
-        } catch {
-          /* never written */
-        }
+      try {
+        await fs.promises.unlink(mp4Path)
+      } catch {
+        /* never written */
       }
       const err = remux.reason
       const msg = err instanceof Error ? err.message : String(err)
@@ -472,7 +457,6 @@ export function register({
       // read and a `!==` comparison against the captured value never misfires.
       const openedAtGeneration = cleanupGeneration
       const ffmpegPath = getFfmpegPath()
-      const ffprobePath = getFfprobePath()
       if (!ffmpegPath) return { error: 'ffmpeg not available' }
       // A drive already gone when the session opens (#582).
       if (!fs.existsSync(filePath))
@@ -497,8 +481,6 @@ export function register({
       fs.mkdirSync(streamingService.tmpDir, { recursive: true })
 
       const sessionId = randomUUID()
-      const baseName = path.basename(mkvPath, path.extname(mkvPath))
-
       const session: MseSession = {
         proc: null as unknown as ChildProcess,
         pendingBytes: 0,
@@ -560,35 +542,7 @@ export function register({
         requestedSeek
       )
 
-      // Kick off subtitle extraction in parallel; push to renderer when ready.
-      const assPath = path.join(streamingService.tmpDir, `${baseName}-${sessionId}.ass`)
-      let hasSubtitlesPending = false
-      try {
-        if (ffprobePath) {
-          Ffmpeg.setFfprobePath(ffprobePath)
-          hasSubtitlesPending = await new Promise<boolean>((res) => {
-            Ffmpeg.ffprobe(mkvPath, (err, metadata) => {
-              res(err ? false : !!metadata.streams?.find((s) => s.codec_type === 'subtitle'))
-            })
-          })
-        }
-      } catch {
-        /* ignore probe failures */
-      }
-
-      if (hasSubtitlesPending) {
-        extractFirstSubtitle(ffmpegPath, ffprobePath, mkvPath, assPath)
-          .then((content) => {
-            if (!content) return
-            const sender = event.sender
-            if (sender && !sender.isDestroyed()) {
-              sender.send(EVENT_CHANNELS.PLAYER_STREAM_SUBTITLES, { sessionId, content })
-            }
-          })
-          .catch(() => {
-            /* already logged */
-          })
-      }
+      const subtitles = await openSubtitles(event.sender, mkvPath, sessionId)
 
       const contentStart = await offsetPromise
       // Re-read at the reply (#280). The check above the spawn closes the
@@ -619,7 +573,7 @@ export function register({
         generation: session.generation,
         duration: probe.duration,
         mimeType: streamCopyMime,
-        hasSubtitlesPending,
+        ...subtitles,
         contentStart,
         refusedSeek
       }
@@ -639,7 +593,6 @@ export function register({
     ): Promise<MseOpenResult | PlayerOpenError> => {
       const openedAtGeneration = cleanupGeneration
       const ffmpegPath = getFfmpegPath()
-      const ffprobePath = getFfprobePath()
       if (!ffmpegPath) return { error: 'ffmpeg not available' }
       if (!fs.existsSync(filePath))
         return { error: 'File not found', ...(await driveReason(filePath)) }
@@ -662,8 +615,6 @@ export function register({
       const mimeType = `video/mp4; codecs="avc1.640028, ${audioCodecForMime}"`
 
       const sessionId = randomUUID()
-      const baseName = path.basename(mkvPath, path.extname(mkvPath))
-
       const session: MseSession = {
         proc: null as unknown as ChildProcess,
         pendingBytes: 0,
@@ -717,34 +668,7 @@ export function register({
         requestedSeek
       )
 
-      const assPath = path.join(streamingService.tmpDir, `${baseName}-${sessionId}.ass`)
-      let hasSubtitlesPending = false
-      try {
-        if (ffprobePath) {
-          Ffmpeg.setFfprobePath(ffprobePath)
-          hasSubtitlesPending = await new Promise<boolean>((res) => {
-            Ffmpeg.ffprobe(mkvPath, (err, metadata) => {
-              res(err ? false : !!metadata.streams?.find((s) => s.codec_type === 'subtitle'))
-            })
-          })
-        }
-      } catch {
-        /* ignore */
-      }
-
-      if (hasSubtitlesPending) {
-        extractFirstSubtitle(ffmpegPath, ffprobePath, mkvPath, assPath)
-          .then((content) => {
-            if (!content) return
-            const sender = event.sender
-            if (sender && !sender.isDestroyed()) {
-              sender.send(EVENT_CHANNELS.PLAYER_STREAM_SUBTITLES, { sessionId, content })
-            }
-          })
-          .catch(() => {
-            /* already logged */
-          })
-      }
+      const subtitles = await openSubtitles(event.sender, mkvPath, sessionId)
 
       const contentStart = await anchorPromise
       // Same reply-time re-read as the copy handler (#280) — the suspension
@@ -761,7 +685,7 @@ export function register({
         generation: session.generation,
         duration: probe.duration,
         mimeType,
-        hasSubtitlesPending,
+        ...subtitles,
         contentStart,
         refusedSeek
       }
@@ -798,6 +722,7 @@ export function register({
       session.pendingBytes = 0
       session.prelude = []
       session.endPending = false
+      session.errorPending = undefined
       session.done = false
       session.error = null
       // Hold new chunks in the prelude until the renderer has set its
@@ -840,9 +765,13 @@ export function register({
       if (session.endPending) {
         sender.send(EVENT_CHANNELS.PLAYER_STREAM_END, { sessionId })
       }
+      if (session.errorPending) {
+        sender.send(EVENT_CHANNELS.PLAYER_STREAM_ERROR, session.errorPending)
+      }
     }
     session.prelude = []
     session.endPending = false
+    session.errorPending = undefined
   })
 
   // Backpressure ack: renderer reports bytes it has appended into its SourceBuffer.

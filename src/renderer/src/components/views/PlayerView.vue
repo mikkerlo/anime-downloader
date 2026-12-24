@@ -244,7 +244,7 @@ const subs = useSubtitles({
   getVideoEl: () => videoRef.value,
   getStreamSessionId: () => streamSessionId.value
 });
-const { activeSubtitleContent, initSubtitles, destroySubtitles } = subs;
+const { activeSubtitleContent, initSubtitles, destroySubtitles, waitingForSubtitles } = subs;
 activeSubtitleContent.value = props.subtitleContent;
 
 // Translation selector state
@@ -1001,6 +1001,48 @@ function resetEpisodeTracking(): void {
   episodeOpenedAt = Date.now();
 }
 
+// Extracts the next episode's embedded subtitles while this one plays, so its
+// open doesn't wait for them. Local files only, so it ignores the prefetch
+// setting, which is about downloads. Only the translation `goToEpisode` would
+// open: each one is a read of the whole file from the disk that is playing.
+let subtitlesPrefetchedFor = '';
+async function prefetchNextSubtitles(): Promise<void> {
+  const nextIndex = activeEpisodeIndex.value + 1;
+  const nextEp = canNext.value ? props.allEpisodes[nextIndex] : undefined;
+  if (!nextEp || nextEp.downloadedTrIds.length === 0) return;
+  const translationId = activeTranslationId.value;
+  const key = `${nextEp.episodeInt}:${translationId}`;
+  if (subtitlesPrefetchedFor === key) return;
+  subtitlesPrefetchedFor = key;
+  try {
+    const next = await resolveEpisodeTranslation(
+      {
+        translations: fetchedTranslations.get(nextEp.id) || nextEp.translations,
+        downloadedTrIds: nextEp.downloadedTrIds
+      },
+      {
+        translationId,
+        type: activeTranslations.value.find((t) => t.id === translationId)?.type || ''
+      },
+      () => fetchEpisodeWindowTranslations(nextIndex)
+    );
+    if (unmounted || next.outcome !== 'resolved' || !next.forceLocal) return;
+    const local = await window.api.playerFindLocalFile(
+      props.animeName,
+      nextEp.episodeInt,
+      next.translation.id,
+      nextEp.episodeFull,
+      props.animeId
+    );
+    if (unmounted || !local || local.subtitleContent) return;
+    if (local.filePath.toLowerCase().endsWith('.mkv')) {
+      await window.api.playerPrefetchSubtitles(local.filePath);
+    }
+  } catch (err) {
+    console.warn('[player] subtitle prefetch failed:', err);
+  }
+}
+
 async function tryPrefetch(): Promise<void> {
   if (prefetchSetting.value === 'off') return;
   if (!canNext.value) return;
@@ -1305,6 +1347,30 @@ const videoSrc = computed(() => {
 // up in a log.
 const PLAYER_CLOSED_BAIL = { ok: false, error: 'player closed' } as const;
 
+// Holds the start of an `.mkv` until its embedded subtitles are there, before
+// the MSE session starts, so the `<video>` never plays without them. Main keeps
+// them cached, so only the first open of a file waits. In a room nobody is held
+// up: the subtitles attach when they arrive.
+//
+// The caller re-checks `shouldBail` right after. A switch to a CDN stream takes
+// over without bumping `prepareEpoch`, but it always moves `activeFilePath`, so
+// this open then supersedes itself.
+async function holdForSubtitles(
+  opened: MseOpenResult,
+  filePath: string,
+  myPrepare: number
+): Promise<void> {
+  if (activeSubtitleContent.value) return;
+  let content = opened.subtitleContent ?? null;
+  if (!content && opened.hasSubtitlesPending) {
+    content = await subs.awaitStreamSubtitles(opened.sessionId, { hold: !syncplaySessionLive() });
+  }
+  if (shouldBail(myPrepare)) return;
+  if (activeFilePath.value !== filePath) prepareEpoch++;
+  else if (content) activeSubtitleContent.value = content;
+}
+watch(activeFilePath, () => subs.skipSubtitleWait(), { flush: 'sync' });
+
 /**
  * Surface a failed prepare in the player's error UI — unless the "failure" is
  * the ladder's own unwind.
@@ -1336,6 +1402,8 @@ async function prepareMkvForPlayback(filePath: string): Promise<{ ok: true } | P
   // what supersedes whatever open was in flight, and a bail that skipped the
   // bump would leave a parked predecessor believing it is still current.
   const myPrepare = ++prepareEpoch;
+  // A predecessor waiting for its subtitles unwinds now, not at its timeout.
+  subs.skipSubtitleWait();
   // Entry checkpoint. The two other callers (`selectTranslation`,
   // `goToEpisode`) reach here from their own resumed continuations, so the
   // component can already be gone before the first await below. The supersede
@@ -1463,6 +1531,7 @@ async function prepareMkvForPlayback(filePath: string): Promise<{ ok: true } | P
         // superseded prepare must not start it either — it would overwrite the
         // winner's `streamSessionId` with the id of a session it is about to
         // reap.
+        await holdForSubtitles(streamResult, filePath, myPrepare);
         if (shouldBail(myPrepare)) {
           if ('sessionId' in streamResult)
             void window.api.playerCloseStreamSession(streamResult.sessionId).catch(() => {});
@@ -1657,6 +1726,11 @@ async function prepareHevcTranscode(
     // Nothing of ours survives the blanket kill, so no close below it.
     if (shouldBail(myPrepare)) return PLAYER_CLOSED_BAIL;
     return { ok: false, error: `Browser rejected transcoded mime: ${r.mimeType}` };
+  }
+  await holdForSubtitles(r, filePath, myPrepare);
+  if (shouldBail(myPrepare)) {
+    if ('sessionId' in r) void window.api.playerCloseStreamSession(r.sessionId).catch(() => {});
+    return PLAYER_CLOSED_BAIL;
   }
   msePlayer.startMseSession({
     sessionId: r.sessionId,
@@ -1991,12 +2065,9 @@ function onTimeUpdate(): void {
   saveProgress();
   maybeMarkWatched();
   maybeMarkPendingPrevWatched();
-  if (
-    prefetchSetting.value === 'progress-50' &&
-    duration.value > 0 &&
-    currentTime.value / duration.value >= 0.5
-  ) {
-    tryPrefetch();
+  if (duration.value > 0 && currentTime.value / duration.value >= 0.5) {
+    if (prefetchSetting.value === 'progress-50') tryPrefetch();
+    void prefetchNextSubtitles();
   }
 }
 
@@ -3155,6 +3226,8 @@ onMounted(async () => {
     }
   }
   if (unmounted) return;
+  // Before the settings and WebGPU awaits below: the video is starting already.
+  if (isMkv.value && videoRef.value) initSubtitles(videoRef.value);
 
   // Initialize quality from available streams
   if (props.streamUrl && props.availableStreams.length > 0) {
@@ -3201,7 +3274,7 @@ onMounted(async () => {
       if (anime4kPreset.value !== 'off' && webgpuAvailable.value) {
         await a4k.startPipeline();
       }
-      if (activeSubtitleContent.value) {
+      if (activeSubtitleContent.value && !subs.hasRenderer()) {
         initSubtitles(video);
       }
     };
@@ -3228,6 +3301,7 @@ onBeforeUnmount(() => {
   unmounted = true;
   // Release the merge hold (#516) ahead of everything that can throw.
   void window.api.playerViewClosed();
+  subs.skipSubtitleWait();
   // Stream-skip detection cancel + signature-updated unsub + grace timer
   // cleanup all live inside useSkipMarkers' onBeforeUnmount.
   saveProgress(true);
@@ -3346,6 +3420,18 @@ const bufferedProgress = computed(() => {
         <div class="remux-spinner"></div>
         <p class="remux-title">Preparing MKV for playback...</p>
         <p class="remux-hint">Remuxing to MP4 (stream copy, no re-encoding)</p>
+      </div>
+    </div>
+
+    <!-- First open of an MKV: its embedded subtitles are being extracted -->
+    <div v-if="waitingForSubtitles" class="remux-overlay" data-testid="subtitle-wait">
+      <div class="remux-modal">
+        <div class="remux-spinner"></div>
+        <p class="remux-title">Loading subtitles…</p>
+        <p class="remux-hint">Only the first time this file is opened</p>
+        <button class="remux-close-btn" @click="subs.skipSubtitleWait()">
+          Start without subtitles
+        </button>
       </div>
     </div>
 

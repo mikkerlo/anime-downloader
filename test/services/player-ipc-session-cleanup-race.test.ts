@@ -10,6 +10,7 @@
 // the fix: they are the executable form of "the renderer-side `unmounted`
 // ladder is not optional", because the main-side generation self-reap provably
 // cannot reach either.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -155,6 +156,7 @@ describe('player.ipc — session reaping across a close (#280)', () => {
       },
       // Empty ffprobe path skips the fluent-ffmpeg subtitle probe.
       getFfmpegPath: () => '/bin/ffmpeg',
+      subtitleCache: noSubtitleCache,
       getFfprobePath: () => '',
       attachedLibraryService: { spawnPathFor: (p: string) => p }
     } as unknown as AppDeps

@@ -1,6 +1,7 @@
 // A legacy `player:remux-mkv` whose input disappears mid-remux (#582) leaves no
-// partial `${baseName}-${stamp}.mp4` or `.ass` in the streaming tmpDir: a
-// drive pulled during the full-file copy would otherwise leave them behind.
+// partial `${baseName}-${stamp}.mp4` in the streaming tmpDir: a
+// drive pulled during the full-file copy would otherwise leave it behind.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -11,8 +12,7 @@ import { InMemoryStorage } from '../helpers/in-memory-storage'
 import type { AppDeps } from '../../src/main/ipc'
 
 // The fake writes its output as it starts, the way ffmpeg creates its output
-// file before copying, then fails (the input vanished) or finishes. The
-// subtitle extraction writes its `.ass` and finishes after the remux failed.
+// file before copying, then fails (the input vanished) or finishes.
 const behaviour = { remux: 'fail' as 'fail' | 'ok' }
 vi.mock('fluent-ffmpeg', () => {
   const Ffmpeg = (input: string): Record<string, unknown> => {
@@ -30,25 +30,18 @@ vi.mock('fluent-ffmpeg', () => {
       },
       run: () => {
         fs.writeFileSync(output, 'partial bytes')
-        const isAss = output.endsWith('.ass')
-        setTimeout(
-          () => {
-            if (!isAss && behaviour.remux === 'fail') {
-              handlers.error?.(new Error(`${input}: No such file or directory`))
-            } else {
-              handlers.end?.()
-            }
-          },
-          isAss ? 40 : 10
-        )
+        setTimeout(() => {
+          if (behaviour.remux === 'fail') {
+            handlers.error?.(new Error(`${input}: No such file or directory`))
+          } else {
+            handlers.end?.()
+          }
+        }, 10)
       }
     }
     return builder
   }
   Ffmpeg.setFfmpegPath = (): void => {}
-  Ffmpeg.setFfprobePath = (): void => {}
-  Ffmpeg.ffprobe = (_p: string, cb: (e: unknown, m: unknown) => void): void =>
-    cb(null, { streams: [{ codec_type: 'subtitle' }] })
   return { default: Ffmpeg }
 })
 
@@ -79,6 +72,7 @@ describe('player:remux-mkv: a failed remux cleans its partial output', () => {
       coldStorageService: {},
       mp4StatsService: {},
       getFfmpegPath: () => '/bin/ffmpeg',
+      subtitleCache: { ...noSubtitleCache, peek: async () => '[Script Info]' },
       getFfprobePath: () => '/bin/ffprobe',
       attachedLibraryService: { spawnPathFor: (p: string) => p, classifyMissing }
     } as unknown as AppDeps)
@@ -96,7 +90,7 @@ describe('player:remux-mkv: a failed remux cleans its partial output', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  it('the input disappears mid-remux: an error, and no .mp4 or .ass left in the tmpDir', async () => {
+  it('the input disappears mid-remux: an error, and no .mp4 left in the tmpDir', async () => {
     behaviour.remux = 'fail'
     classifyMissing.mockResolvedValueOnce('drive-disconnected')
     const res = await remux()
@@ -110,8 +104,11 @@ describe('player:remux-mkv: a failed remux cleans its partial output', () => {
   it('a remux that succeeds keeps its output', async () => {
     behaviour.remux = 'ok'
     const res = await remux()
-    expect(res).toMatchObject({ mp4Path: expect.stringMatching(/Show - 01-\d+\.mp4$/) })
+    expect(res).toMatchObject({
+      mp4Path: expect.stringMatching(/Show - 01-\d+\.mp4$/),
+      subtitleContent: '[Script Info]'
+    })
     const mp4 = path.basename((res as { mp4Path: string }).mp4Path)
-    expect(fs.readdirSync(tmpDir).sort()).toEqual([mp4.replace(/\.mp4$/, '.ass'), mp4])
+    expect(fs.readdirSync(tmpDir)).toEqual([mp4])
   })
 })

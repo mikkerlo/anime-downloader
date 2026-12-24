@@ -3,6 +3,7 @@
 // processes, and the file-head probe alone has a 10 s timeout, so a probe that
 // hangs on an odd file must not hold the open's reply that long. The open
 // waits at most OPEN_AT_ZERO_PROBE_CAP_MS and then replies 0, the old value.
+import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import * as fs from 'fs'
@@ -75,6 +76,7 @@ describe('player.ipc — the open at T = 0 waits a capped time for its offset pr
     ;(ipcMain.handle as unknown as ReturnType<typeof vi.fn>).mockClear()
     register({
       store: new InMemoryStorage({ hevcTranscodeOnPlay: 'ask' }),
+      subtitleCache: noSubtitleCache,
       streamingService,
       smotretApi: {},
       coldStorageService: {},

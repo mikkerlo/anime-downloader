@@ -444,6 +444,7 @@ export class DownloadManager {
   private destroyed = false
   private activeMergeOutputPath: string | null = null
   private ffmpegDriver: FfmpegDriver = DEFAULT_FFMPEG_DRIVER
+  private onSubtitlesMerged: (mkvPath: string, assPath: string) => Promise<void> = async () => {}
   // One ffmpeg at a time (#576): taken per merge — one queue group, one scan
   // file or one export file — never per cycle, and handed FIFO to the next
   // waiter. It owns `activeFfmpegCmd`, `activeMergeOutputPath`,
@@ -668,6 +669,11 @@ export class DownloadManager {
   /** Merge hold (#516): true while any player view is open. */
   setMergeHoldCheck(isHeld: () => boolean): void {
     this.isMergeHeld = isHeld
+  }
+
+  /** Gets each merged `.mkv` with its `.ass`, before the `.ass` is deleted. */
+  setSubtitlesMergedHook(hook: (mkvPath: string, assPath: string) => Promise<void>): void {
+    this.onSubtitlesMerged = hook
   }
 
   setOfflineCheck(isOffline: () => boolean): void {
@@ -1202,7 +1208,7 @@ export class DownloadManager {
    *   **and** its size is `bytesReceived`, or short of it by at most
    *   `PART_IN_FLIGHT_SLACK`. The size half is the one that matters.
    *   `startDownload` stats the `.part` and resumes with
-   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:1909-1914`), so a same-named `.part` left
+   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:1928-1933`), so a same-named `.part` left
    *   by some *other* download is appended to from its own length and nothing
    *   anywhere reports an error — the "adopts someone else's files" hazard.
    *   Equality would be the wrong test, though, because the counter legitimately
@@ -1231,7 +1237,7 @@ export class DownloadManager {
    * `busy` is separate because a `downloading` item or a `merging` merge cannot
    * be settled by looking at files at all: both hold their paths in locals taken
    * under the old root, and `mkdirSync(…, { recursive: true })`
-   * (`src/main/download-manager.ts:1905`)
+   * (`src/main/download-manager.ts:1924`)
    * recreates a dead mount path rather than failing, so a live write may be
    * landing somewhere that is neither the old drive nor the new one. The caller
    * refuses on it.
@@ -1392,6 +1398,15 @@ export class DownloadManager {
     }
   }
 
+  /** A failure here must not reach the merge's catch, which deletes the merged `.mkv`. */
+  private async notifySubtitlesMerged(mkvPath: string, assPath: string): Promise<void> {
+    try {
+      await this.onSubtitlesMerged(mkvPath, assPath)
+    } catch (err) {
+      console.warn('[merge] caching the merged subtitles failed:', err)
+    }
+  }
+
   private async _mergeAll(
     ffmpegPath: string,
     ffprobePath: string,
@@ -1499,6 +1514,7 @@ export class DownloadManager {
           this.schedulePersist()
           console.log(`[merge] Completed: ${mkvFilename}`)
           // Delete source files after successful merge
+          if (subtitlePath) await this.notifySubtitlesMerged(mkvPath, subtitlePath)
           await removeFile(videoPath)
           if (subtitlePath) await removeFile(subtitlePath)
           // The last statement of the success path, so the dispatch below the try
@@ -1774,6 +1790,9 @@ export class DownloadManager {
             }
 
             // Delete source files
+            if (item.subtitlePath) {
+              await this.notifySubtitlesMerged(item.outputPath, item.subtitlePath)
+            }
             await removeFile(item.videoPath)
             if (item.subtitlePath) await removeFile(item.subtitlePath)
 

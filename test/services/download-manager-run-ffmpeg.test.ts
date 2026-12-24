@@ -205,6 +205,21 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       expect(dm.getMergeStatus(1)).toBe('completed')
     })
 
+    it('turns the timemark into a percent, hours and minutes included', async () => {
+      seedTwo()
+      probe = async () => 7446
+      const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
+      await settleDisk()
+      commands[0].spawned()
+      commands[0].emit('progress', { timemark: '01:02:03.00' })
+      expect((dm as unknown as Internals).mergeStatuses.get(1)?.percent).toBe(50)
+      commands[0].emit('end')
+      await settleDisk()
+      commands[1].spawned()
+      commands[1].emit('end')
+      await cycle
+    })
+
     it('does not fail the merge when setPriority throws (ESRCH)', async () => {
       seedTwo()
       priorityError = Object.assign(new Error('setPriority ESRCH'), { code: 'ESRCH' })

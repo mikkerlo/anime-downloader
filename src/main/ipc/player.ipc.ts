@@ -545,7 +545,7 @@ export function register({
       const contentStart = await offsetPromise
       // Re-read at the reply (#280). The check above the spawn closes the
       // "no ffmpeg is spawned behind a sweep" hole, but the window reopens
-      // below it: the `probeMedia` promise and `await offsetPromise` are
+      // below it: `await openSubtitles(…)` and `await offsetPromise` are
       // two more suspension points, and a cleanup landing in either one DOES
       // find the session and sweeps it — yet the handler would still return a
       // full success payload naming a dead, deregistered `sessionId`, leaving

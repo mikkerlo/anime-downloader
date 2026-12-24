@@ -1,8 +1,9 @@
 import * as fs from 'fs'
 import { episodeVideoCandidates } from '../lib/episode-video-path'
+import { pickFolder } from '../lib/pick-folder'
 import { filenameAliases } from '@shared/filename'
 import * as path from 'path'
-import { ipcMain, BrowserWindow, dialog } from 'electron'
+import { ipcMain, BrowserWindow } from 'electron'
 import Ffmpeg from 'fluent-ffmpeg'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/ipc/channels'
 import { VIDEO_EXTS } from '@shared/episode-files'
@@ -385,14 +386,8 @@ export function register(deps: AppDeps): void {
   ipcMain.handle(CHANNELS.DOWNLOAD_PICK_DIR, async (): Promise<StoragePickDirResult> => {
     const win = BrowserWindow.getFocusedWindow()
     if (!win) return { dir: null, refusedReason: null, roots: storageRootsState(deps) }
-    const result = await dialog.showOpenDialog(win, {
-      properties: ['openDirectory'],
-      title: 'Select download directory'
-    })
-    if (result.canceled || result.filePaths.length === 0) {
-      return { dir: null, refusedReason: null, roots: storageRootsState(deps) }
-    }
-    const dir = result.filePaths[0]
+    const dir = await pickFolder(store, win, { title: 'Select download directory' })
+    if (dir === null) return { dir: null, refusedReason: null, roots: storageRootsState(deps) }
     const refusedReason = rootMoveRefusal(deps, 'downloadDir', dir, 'changing the download folder')
     if (refusedReason) {
       return { dir: null, refusedReason, roots: storageRootsState(deps) }

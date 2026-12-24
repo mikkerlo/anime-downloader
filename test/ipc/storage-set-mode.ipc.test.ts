@@ -91,6 +91,9 @@ describe('storage IPC — set-mode (#443)', () => {
   let fallbackDir: string
   let store: InMemoryStorage
   let setStoreValue: Mock
+  /** Every key written, but for the folder a picker remembers for the next dialog. */
+  const writtenKeys = (): unknown[] =>
+    setStoreValue.mock.calls.map(([key]) => key).filter((key) => key !== 'lastPickedDir')
   let setDownloadDir: Mock
   let hasRootBoundWork: Mock
   let coldStorageService: ReturnType<typeof createColdStorageService>
@@ -252,7 +255,7 @@ describe('storage IPC — set-mode (#443)', () => {
       // something unambiguous to adopt instead of its optimistic ref.
       expect(result.mode).toBe('simple')
       expect(store.get('storageMode')).toBe('simple')
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 
@@ -284,7 +287,7 @@ describe('storage IPC — set-mode (#443)', () => {
       const result = await setMode('hybrid')
 
       expect(result.mode).toBe('simple')
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
   })
@@ -467,8 +470,30 @@ describe('storage IPC — set-mode (#443)', () => {
 
       expect(picked.dir).toBeNull()
       expect(picked.refusedReason).toBeNull()
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
     })
+  })
+
+  // Electron 43+ opens a dialog without a `defaultPath` in Downloads. Each picker
+  // must both read and store the last folder, so every step hands on to the next.
+  it('every root picker opens where the previous one ended', async () => {
+    wire({ storageMode: 'advanced', downloadDir: dlDir, hotStorageDir: hotDir })
+    const openedAt = (): unknown =>
+      ((dialog.showOpenDialog as Mock).mock.lastCall?.[1] as { defaultPath?: string }).defaultPath
+    const steps = [
+      CHANNELS.DOWNLOAD_PICK_DIR,
+      CHANNELS.STORAGE_PICK_HOT_DIR,
+      CHANNELS.STORAGE_PICK_COLD_DIR,
+      CHANNELS.DOWNLOAD_PICK_DIR
+    ]
+    let previous: string | undefined
+    for (const [i, channel] of steps.entries()) {
+      const picked = join(tmpRoot, `picked-${i}`)
+      pickerReturns(picked)
+      await invoke(channel)
+      expect(openedAt()).toBe(previous)
+      previous = picked
+    }
   })
 
   // #447. The pickers move the effective root exactly the way `set-mode` does,
@@ -492,7 +517,7 @@ describe('storage IPC — set-mode (#443)', () => {
       // value for the renderer to adopt.
       expect(picked.dir).toBeNull()
       expect(store.get('downloadDir')).toBe(dlDir)
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 
@@ -506,7 +531,7 @@ describe('storage IPC — set-mode (#443)', () => {
       expect(picked.refusedReason).toBeTruthy()
       expect(picked.dir).toBeNull()
       expect(store.get('hotStorageDir')).toBe(hotDir)
-      expect(setStoreValue).not.toHaveBeenCalled()
+      expect(writtenKeys()).toEqual([])
       expect(setDownloadDir).not.toHaveBeenCalled()
     })
 
@@ -652,7 +677,7 @@ describe('storage IPC — set-mode (#443)', () => {
 
         expect(picked.refusedReason).toBeTruthy()
         expect(picked.dir).toBeNull()
-        expect(setStoreValue).not.toHaveBeenCalled()
+        expect(writtenKeys()).toEqual([])
         expect(moved).not.toHaveBeenCalled()
         // And the manager's cached root is still the one the item's `.part` is
         // under, which is the thing all of this is protecting.

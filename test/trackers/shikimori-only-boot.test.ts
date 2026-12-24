@@ -58,7 +58,7 @@ describe('a Shikimori-only boot', () => {
     })
     store.migrateWatchProgressV2()
     store.ensureInstallId()
-    const fake = createFakeSafeStorage({ async: false, platform: 'darwin' })
+    const fake = createFakeSafeStorage({ platform: 'darwin' })
     const vault = createCredentialVault({ store, safeStorage: fake.holder })
     registerSettings({
       store,

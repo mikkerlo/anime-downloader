@@ -11,7 +11,7 @@ import { createTrackerLifecycle } from '../../src/main/trackers/lifecycle'
 
 function rig(afterLogin?: (id: TrackerId) => void) {
   const store = new InMemoryStorage(structuredClone(STORE_DEFAULTS) as Record<string, unknown>)
-  const safe = createFakeSafeStorage({ async: true })
+  const safe = createFakeSafeStorage()
   const vault = createCredentialVault({ store, safeStorage: safe.holder, warn: () => {} })
   const lifecycle = createTrackerLifecycle({
     store,

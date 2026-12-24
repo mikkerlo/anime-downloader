@@ -64,7 +64,7 @@ export async function malTrackerRig(
     ...(opts.mirror ? { anilistUser: MIRROR_USER, trackerPrimary: 'mal' } : {}),
     ...opts.seed
   })
-  const safe = createFakeSafeStorage({ async: true })
+  const safe = createFakeSafeStorage()
   const vault = createCredentialVault({ store, safeStorage: safe.holder, warn: () => {} })
   const creds = opts.creds === undefined ? malCreds() : opts.creds
   if (creds) vault.commit('myanimelistCredentials', await vault.encrypt(creds))

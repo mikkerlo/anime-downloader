@@ -108,7 +108,7 @@ function rig(
     myanimelistClientConfig: { clientId: CLIENT_ID },
     myanimelistUser: opts.user ?? null
   })
-  const safe = createFakeSafeStorage({ async: true })
+  const safe = createFakeSafeStorage()
   const vault = createCredentialVault({ store, safeStorage: safe.holder, warn: () => {} })
   const client = createMalClient({ spacingMs: 0, sleep: async () => {} })
   const servers: http.Server[] = []

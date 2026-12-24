@@ -38,18 +38,17 @@ export type VaultRead<T = unknown> =
 
 /**
  * The part of Electron's `safeStorage` the vault uses. Local rather than
- * `Electron.SafeStorage`: the locked Electron (41.10.7) has no async methods,
- * so they are optional here and the vault uses them whenever they exist.
+ * `Electron.SafeStorage`, so the synchronous methods, which Electron 46 removes,
+ * can't be called by accident. Both kinds share the key store, so a blob an
+ * older version encrypted synchronously still decrypts.
  * `setUsePlainTextEncryption` is deliberately absent; the vault never calls it.
  */
 export interface SafeStorageLike {
-  isEncryptionAvailable(): boolean
-  encryptString(plainText: string): Buffer
-  decryptString(encrypted: Buffer): string
+  isAsyncEncryptionAvailable(): Promise<boolean>
+  encryptStringAsync(plainText: string): Promise<Buffer>
+  decryptStringAsync(encrypted: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>
   /** Linux only. */
   getSelectedStorageBackend?(): string
-  encryptStringAsync?(plainText: string): Promise<Buffer>
-  decryptStringAsync?(encrypted: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>
 }
 
 /**
@@ -78,8 +77,8 @@ export function createSafeStorageHolder(
       const get = await attached
       if (!instance) {
         instance = get()
-        // Tells `basic_text` (Chromium's hardcoded key, which reports
-        // encryption unavailable) apart from a locked gnome-keyring.
+        // Tells `basic_text` (Chromium's hardcoded key, which `canEncrypt`
+        // refuses) apart from a locked gnome-keyring.
         if (platform === 'linux' && typeof instance.getSelectedStorageBackend === 'function') {
           log(`[vault] safeStorage backend: ${instance.getSelectedStorageBackend()}`)
         }
@@ -128,6 +127,16 @@ export interface CredentialVaultDeps {
   warn?: (message: string) => void
 }
 
+/**
+ * With no keyring, Linux's async API still reports true and encrypts with
+ * Chromium's public key, which the synchronous check used to refuse. That is no
+ * better than plain text and would hide the warning, so it counts as unavailable.
+ */
+async function canEncrypt(safe: SafeStorageLike): Promise<boolean> {
+  if (safe.getSelectedStorageBackend?.() === 'basic_text') return false
+  return safe.isAsyncEncryptionAvailable()
+}
+
 const VAULT_KEY_SET: ReadonlySet<string> = new Set(VAULT_KEYS)
 
 function assertVaultKey(key: string): void {
@@ -166,15 +175,13 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     if (value === undefined) throw new TypeError('credential vault: cannot encrypt undefined')
     const json = JSON.stringify(value)
     const safe = await deps.safeStorage.get()
-    if (!safe.isEncryptionAvailable()) {
+    if (!(await canEncrypt(safe))) {
       warn(
         `[vault] encryption unavailable; storing a sign-in in plain text. ${VAULT_PLAIN_WARNING}`
       )
       return { v: 1, enc: 'plain', data: json }
     }
-    const cipher = safe.encryptStringAsync
-      ? await safe.encryptStringAsync(json)
-      : safe.encryptString(json)
+    const cipher = await safe.encryptStringAsync(json)
     return { v: 1, enc: 'safeStorage', data: cipher.toString('base64') }
   }
 
@@ -254,7 +261,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
         return locked(key, readBytes, String(err))
       }
       lockedBytes.delete(key)
-      if (!safe.isEncryptionAvailable()) return { state: 'ok', value, mode: 'plain' }
+      if (!(await canEncrypt(safe))) return { state: 'ok', value, mode: 'plain' }
       const upgraded = await writeBack(key, readBytes, value)
       return { state: 'ok', value, mode: upgraded ? 'safeStorage' : 'plain' }
     }
@@ -262,16 +269,9 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     let value: T
     let reEncrypt = false
     try {
-      const cipher = Buffer.from(raw.data, 'base64')
-      let json: string
-      if (safe.decryptStringAsync) {
-        const out = await safe.decryptStringAsync(cipher)
-        json = out.result
-        reEncrypt = out.shouldReEncrypt
-      } else {
-        json = safe.decryptString(cipher)
-      }
-      value = JSON.parse(json) as T
+      const out = await safe.decryptStringAsync(Buffer.from(raw.data, 'base64'))
+      reEncrypt = out.shouldReEncrypt
+      value = JSON.parse(out.result) as T
     } catch (err) {
       return locked(key, readBytes, String(err))
     }

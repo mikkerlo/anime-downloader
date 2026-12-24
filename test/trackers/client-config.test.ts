@@ -12,7 +12,7 @@ function rig(seed: Record<string, unknown> = {}) {
     myanimelistClientSecret: null,
     ...seed
   })
-  const fake = createFakeSafeStorage({ async: true })
+  const fake = createFakeSafeStorage()
   const vault = createCredentialVault({ store, safeStorage: fake.holder, warn: () => {} })
   return { store, fake, vault }
 }

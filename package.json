@@ -1,12 +1,13 @@
 {
   "name": "anime-dl-app",
-  "version": "7.11.5",
+  "version": "7.11.6",
   "description": "Anime episode downloader",
   "main": "./out/main/index.js",
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
@@ -93,7 +94,7 @@
     "@vitejs/plugin-vue": "^6.0.5",
     "@vitest/coverage-v8": "^3.2.7",
     "@vue/test-utils": "^2.4.10",
-    "electron": "^41.10.7",
+    "electron": "^45.8.2",
     "electron-builder": "26.16.1",
     "electron-vite": "^5.0.0",
     "eslint": "^9.39.4",

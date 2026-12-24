@@ -927,7 +927,8 @@ describe('capabilities', () => {
       const err = await t.provider.getFriendsActivity(SESSION).catch((e) => e)
       expect(err).toBeInstanceOf(AniListApiError)
       expect(classifyAnilistError(err)).toBe('auth')
-      expect(t.onSessionExpired).toHaveBeenCalledTimes(1)
+      // Not awaited by the read: the vault decrypts the stored token first.
+      await vi.waitFor(() => expect(t.onSessionExpired).toHaveBeenCalledTimes(1))
     })
   })
 

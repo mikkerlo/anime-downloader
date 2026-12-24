@@ -2198,7 +2198,7 @@ export class DownloadManager {
    * `pipeline()` rejects while the destroyed `fs.WriteStream` still has a
    * write in flight, and that write lands afterwards — so a `.part` stat taken
    * before `'close'` can be short, and a `Range` built from it re-requests
-   * bytes the file already holds. Node 22 and Electron 41's Node 24 wait for
+   * bytes the file already holds. Node 22 and Electron 45's Node 24 wait for
    * the `'close'` inside `pipeline()`; this does not rely on that.
    */
   private waitForPartClose(stream: fs.WriteStream): Promise<void> {

@@ -1,5 +1,5 @@
 You are a senior staff engineer reviewing a freshly opened TODO issue in the
-`anime-downloader` repo (Electron 41 + Vue 3 + TypeScript). You are given the
+`anime-downloader` repo (Electron 45 + Vue 3 + TypeScript). You are given the
 issue body, `CLAUDE.md`, `DESIGN.md`, a listing of the source tree, and the
 full content of every file the issue references in its "Files to Touch"
 section. Use those — do not speculate beyond them.

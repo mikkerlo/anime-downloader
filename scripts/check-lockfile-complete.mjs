@@ -7,7 +7,7 @@
 // (arborist 9.1.6) re-resolves every node with a missing edge, optional ones
 // included, and `npm ci` then fails with "Missing: … from lock file". The #337
 // regeneration dropped `@electron/windows-sign` and its subtree that way, and
-// CI, on Node 20's npm 10, never noticed.
+// CI, then on Node 20's npm 10, never noticed.
 //
 // The walk: each package entry's `dependencies`, `optionalDependencies` and
 // required `peerDependencies` (a peer marked optional in `peerDependenciesMeta`
@@ -17,8 +17,8 @@
 // printed as `<from> -<kind>-> <name>`.
 //
 // It models where a package resolves, not which version: an entry present at a
-// version outside the edge's range passes here, and npm 10's `npm ci` already
-// rejects that as "Invalid". It reads one file and needs no network and no
+// version outside the edge's range passes here, and `npm ci` (npm 10 and 11)
+// already rejects that as "Invalid". It reads one file and needs no network and no
 // `node_modules`.
 //
 // Run: npm run check:lockfile-complete

@@ -3,9 +3,12 @@ import { createHash, randomUUID } from 'crypto'
 import * as fsPromises from 'fs/promises'
 import * as os from 'os'
 import * as path from 'path'
+import { DEMUX_READ_ERROR } from '../../streaming'
 
 /** Subtitle files kept, by last use. A typical `.ass` is 50 KB to 2 MB. */
 const MAX_FILES = 200
+/** A temp file this old belongs to a run that was killed, on quit or by a crash. */
+const STALE_TMP_MS = 60 * 60 * 1000
 
 /**
  * The first subtitle track of local `.mkv` files, as ASS text in
@@ -48,7 +51,7 @@ export function createSubtitleCache(deps: {
     return path.join(dir, `${id}.ass`)
   }
 
-  /** stdout of a run that exits 0. */
+  /** stdout of a run that exits 0 and read its whole input. */
   function run(binary: string, args: string[], background = false): Promise<string> {
     return new Promise((resolve, reject) => {
       const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
@@ -70,7 +73,8 @@ export function createSubtitleCache(deps: {
       })
       child.once('close', (code) => {
         children.delete(child)
-        if (code === 0) resolve(stdout)
+        // After a read error ffmpeg ends as if the file did, with exit code 0.
+        if (code === 0 && !DEMUX_READ_ERROR.test(stderr)) resolve(stdout)
         else reject(new Error(`${path.basename(binary)} exited ${code}: ${stderr.trim()}`))
       })
     })
@@ -88,7 +92,15 @@ export function createSubtitleCache(deps: {
   }
 
   async function evict(): Promise<void> {
-    const names = (await fsPromises.readdir(dir)).filter((n) => n.endsWith('.ass'))
+    const all = await fsPromises.readdir(dir)
+    for (const name of all.filter((n) => n.endsWith('.tmp'))) {
+      const file = path.join(dir, name)
+      const stat = await fsPromises.stat(file).catch(() => null)
+      if (stat && Date.now() - stat.mtimeMs > STALE_TMP_MS) {
+        await fsPromises.rm(file, { force: true })
+      }
+    }
+    const names = all.filter((n) => n.endsWith('.ass'))
     if (names.length <= MAX_FILES) return
     const files: { file: string; usedAt: number }[] = []
     for (const name of names) {

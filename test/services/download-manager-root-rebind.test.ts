@@ -25,7 +25,7 @@
 //     exists **and** its size is `bytesReceived`, or short of it by at most
 //     `PART_IN_FLIGHT_SLACK`. The important one: on resume `startDownload` stats
 //     the `.part` and sends `Range: bytes=<size>-`
-//     (`src/main/download-manager.ts:1910-1915`), so a same-named `.part`
+//     (`src/main/download-manager.ts:1915-1920`), so a same-named `.part`
 //     belonging to some other download is appended to with no error anywhere.
 //     The slack is not laxity: `trackProgress` counts a chunk before `throttle`
 //     and the write stream see it and `destroy()` persists before aborting, so a
@@ -42,7 +42,7 @@
 //   - `downloading` items and `merging` merges → `busy`, which the caller
 //     refuses on: those hold paths in locals under the old root, and
 //     `mkdirSync(…, { recursive: true })`
-//     (`src/main/download-manager.ts:1906`) can recreate a dead mount path, so
+//     (`src/main/download-manager.ts:1911`) can recreate a dead mount path, so
 //     a live write may be landing somewhere that is neither root.
 //
 // The method mutates nothing — the `store.set` + `resyncDownloadDir()` half

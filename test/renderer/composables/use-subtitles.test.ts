@@ -11,7 +11,11 @@ vi.mock('libass-wasm/dist/js/subtitles-octopus.js', () => {
   }
 })
 
-import { SUBTITLE_WAIT_MS, useSubtitles } from '../../../src/renderer/src/composables/use-subtitles'
+import {
+  SUBTITLE_SPINNER_DELAY_MS,
+  SUBTITLE_WAIT_MS,
+  useSubtitles
+} from '../../../src/renderer/src/composables/use-subtitles'
 
 type Api = {
   onPlayerStreamSubtitles: (
@@ -185,15 +189,27 @@ describe('useSubtitles — holding the start for a session', () => {
     return { s, send }
   }
 
-  it('waits for the session’s subtitles and shows that it does', async () => {
+  it('waits for the session’s subtitles and shows that it does, but not at once', async () => {
+    vi.useFakeTimers()
     const { s, send } = setup()
     const wait = s.awaitStreamSubtitles('a', { hold: true })
+    vi.advanceTimersByTime(SUBTITLE_SPINNER_DELAY_MS - 1)
+    expect(s.waitingForSubtitles.value).toBe(false)
+    vi.advanceTimersByTime(1)
     expect(s.waitingForSubtitles.value).toBe(true)
     send({ sessionId: 'other', content: 'no' })
     expect(s.waitingForSubtitles.value).toBe(true)
     send({ sessionId: 'a', content: 'ass' })
     expect(await wait).toBe('ass')
     expect(s.waitingForSubtitles.value).toBe(false)
+
+    // A wait that ends sooner never shows it.
+    const short = s.awaitStreamSubtitles('b', { hold: true })
+    send({ sessionId: 'b', content: 'ass' })
+    await short
+    vi.advanceTimersByTime(SUBTITLE_SPINNER_DELAY_MS)
+    expect(s.waitingForSubtitles.value).toBe(false)
+    vi.useRealTimers()
   })
 
   it('uses an event that came before the open reply (regression: it was dropped)', async () => {
@@ -201,6 +217,13 @@ describe('useSubtitles — holding the start for a session', () => {
     send({ sessionId: 'a', content: 'early' })
     expect(await s.awaitStreamSubtitles('a', { hold: false })).toBe('early')
     expect(await s.awaitStreamSubtitles('b', { hold: false })).toBeNull()
+  })
+
+  it('keeps an early event when a superseded open gets its own after it', async () => {
+    const { s, send } = setup()
+    send({ sessionId: 'winner', content: 'mine' })
+    send({ sessionId: 'loser', content: 'other' })
+    expect(await s.awaitStreamSubtitles('winner', { hold: false })).toBe('mine')
   })
 
   it('ends on a failed extraction, on skip, on a newer wait and on the timeout', async () => {
@@ -217,8 +240,9 @@ describe('useSubtitles — holding the start for a session', () => {
     const superseded = s.awaitStreamSubtitles('c', { hold: true })
     const timedOut = s.awaitStreamSubtitles('d', { hold: true })
     expect(await superseded).toBeNull()
+    vi.advanceTimersByTime(SUBTITLE_WAIT_MS - 1)
     expect(s.waitingForSubtitles.value).toBe(true)
-    vi.advanceTimersByTime(SUBTITLE_WAIT_MS)
+    vi.advanceTimersByTime(1)
     expect(await timedOut).toBeNull()
     expect(s.waitingForSubtitles.value).toBe(false)
     vi.useRealTimers()

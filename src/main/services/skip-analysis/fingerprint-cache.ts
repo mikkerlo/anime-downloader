@@ -97,8 +97,13 @@ export function createFingerprintCache(deps: {
     loaded.set(animeId, rows)
     await fsPromises.mkdir(dir, { recursive: true })
     const tmp = `${fileOf(animeId)}.tmp`
-    await fsPromises.writeFile(tmp, encode(rows), 'utf-8')
-    await fsPromises.rename(tmp, fileOf(animeId))
+    try {
+      await fsPromises.writeFile(tmp, encode(rows), 'utf-8')
+      await fsPromises.rename(tmp, fileOf(animeId))
+    } catch (err) {
+      await fsPromises.rm(tmp, { force: true }).catch(() => undefined)
+      throw err
+    }
   }
 
   /** For callers whose own work is done: losing the cached copy must not fail it. */
@@ -110,13 +115,11 @@ export function createFingerprintCache(deps: {
     }
   }
 
-  async function animeIds(): Promise<number[]> {
-    try {
-      const names = await fsPromises.readdir(dir)
-      return names.flatMap((n) => FILE_RE.exec(n)?.[1] ?? []).map(Number)
-    } catch {
-      return []
-    }
+  /** Of the files, and of rows that are only in memory because their save failed. */
+  async function animeIds(): Promise<Set<number>> {
+    const names = await fsPromises.readdir(dir).catch(() => [] as string[])
+    const onDisk = names.flatMap((n) => FILE_RE.exec(n)?.[1] ?? []).map(Number)
+    return new Set([...onDisk, ...loaded.keys()])
   }
 
   async function prune(animeId: number, drop: (key: string) => boolean): Promise<number> {

@@ -24,14 +24,16 @@ interface Rig {
   onLocked: ReturnType<typeof vi.fn>
 }
 
-function rig(opts: { available?: boolean; seed?: Record<string, unknown> } = {}): Rig {
+function rig(
+  opts: { available?: boolean; backend?: string; seed?: Record<string, unknown> } = {}
+): Rig {
   const store = new InMemoryStorage({
     anilistCredentials: null,
     myanimelistCredentials: null,
     myanimelistClientSecret: null,
     ...opts.seed
   })
-  const fake = createFakeSafeStorage({ available: opts.available })
+  const fake = createFakeSafeStorage({ available: opts.available, backend: opts.backend })
   const warn = vi.fn()
   const onLocked = vi.fn()
   const vault = createCredentialVault({ store, safeStorage: fake.holder, warn, onLocked })
@@ -63,6 +65,17 @@ describe('credential vault', () => {
     expect(await r.vault.read(KEY)).toEqual({ state: 'ok', value: TOKEN, mode: 'plain' })
     expect(r.fake.setUsePlainTextEncryption).not.toHaveBeenCalled()
     expect(r.fake.touched).not.toContain('setUsePlainTextEncryption')
+  })
+
+  // Measured on Electron 45.8.2: with no keyring the async API reports true and
+  // encrypts with Chromium's public key.
+  it('with no keyring (basic_text), a sign-in is stored plain with the warning though the async API reports available', async () => {
+    const r = rig({ backend: 'basic_text', available: true })
+    await r.vault.write(KEY, TOKEN)
+    expect(r.store.get(KEY)).toEqual({ v: 1, enc: 'plain', data: JSON.stringify(TOKEN) })
+    expect(r.warn).toHaveBeenCalledTimes(1)
+    expect(r.warn.mock.calls[0][0]).toContain(VAULT_PLAIN_WARNING)
+    expect(await r.vault.read(KEY)).toEqual({ state: 'ok', value: TOKEN, mode: 'plain' })
   })
 
   it('an undecryptable blob reads as locked and stays byte-identical, also after a re-encrypt attempt and a fallback attempt', async () => {
@@ -265,6 +278,17 @@ describe('credential vault', () => {
       expect(await r.vault.read(KEY)).toEqual({ state: 'ok', value: TOKEN, mode: 'plain' })
       expect(bytes(r)).toBe(before)
       expect(r.set).not.toHaveBeenCalled()
+    })
+
+    it('with no keyring (basic_text), the plain blob stays byte-identical and is upgraded once a keyring is back', async () => {
+      const r = rig({ backend: 'basic_text', available: true, seed: { [KEY]: PLAIN } })
+      const before = bytes(r)
+      expect(await r.vault.read(KEY)).toEqual({ state: 'ok', value: TOKEN, mode: 'plain' })
+      expect(bytes(r)).toBe(before)
+      expect(r.set).not.toHaveBeenCalled()
+      r.fake.backend = 'gnome_libsecret'
+      expect(await r.vault.read(KEY)).toEqual({ state: 'ok', value: TOKEN, mode: 'safeStorage' })
+      expect((r.store.get(KEY) as VaultBlob).enc).toBe('safeStorage')
     })
 
     it('a logout landing during the upgrade’s encrypt leaves the key null', async () => {

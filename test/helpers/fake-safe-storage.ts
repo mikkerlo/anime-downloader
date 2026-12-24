@@ -28,6 +28,8 @@ export interface FakeSafeStorage {
   readonly touched: string[]
   readonly setUsePlainTextEncryption: Mock
   available: boolean
+  /** What `getSelectedStorageBackend` reports. No keyring is `basic_text` with `available` true. */
+  backend: string
   key: string
   /** Bumped on every encrypt, so a re-encrypt yields different bytes. */
   generation: number
@@ -44,7 +46,7 @@ export interface FakeSafeStorage {
 const PREFIX = 'fake-ss'
 
 export function createFakeSafeStorage(
-  opts: { available?: boolean; platform?: NodeJS.Platform } = {}
+  opts: { available?: boolean; backend?: string; platform?: NodeJS.Platform } = {}
 ): FakeSafeStorage {
   const touched: string[] = []
   const logs: string[] = []
@@ -79,7 +81,7 @@ export function createFakeSafeStorage(
       result: decryptNow(cipher),
       shouldReEncrypt: fake.shouldReEncrypt
     }),
-    getSelectedStorageBackend: () => 'gnome_libsecret',
+    getSelectedStorageBackend: () => fake.backend,
     setUsePlainTextEncryption
   }
   const instance = new Proxy(target, {
@@ -104,6 +106,7 @@ export function createFakeSafeStorage(
     touched,
     setUsePlainTextEncryption,
     available: opts.available ?? true,
+    backend: opts.backend ?? 'gnome_libsecret',
     key: 'user-key',
     generation: 0,
     shouldReEncrypt: false,

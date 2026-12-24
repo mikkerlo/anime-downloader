@@ -349,7 +349,7 @@ async function sumShowFiles(animeName: string): Promise<{ bytes: number; files: 
 // concurrent-dedupe behavior is unit-testable. `getDirsToScan` reads
 // `coldStorageService` lazily (declared below) — only invoked at scan time, so
 // the forward reference resolves at runtime. The synchronous
-// `fileScanner.scanEpisodeFiles` is what skip-analysis + cold-storage consume.
+// `fileScanner.scanEpisodeFiles` is what cold-storage consumes.
 const fileScanner = createEpisodeFileScanner({
   getDirsToScan: () => {
     const dirs = [coldStorageService.getDownloadDir()]

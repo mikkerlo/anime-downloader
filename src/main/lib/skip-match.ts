@@ -1,5 +1,5 @@
 // The CPU half of local OP/ED detection: fingerprint comparison, pure and
-// synchronous. It costs about half a second per episode pair, so the app only
+// synchronous. It costs about 0.15 s per episode pair, so the app only
 // ever runs it on a worker thread (`skip-match.worker.ts`), never on main.
 
 import { popcount32, type Fingerprint } from '../fingerprint'

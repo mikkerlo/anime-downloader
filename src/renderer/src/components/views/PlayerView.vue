@@ -1003,28 +1003,43 @@ function resetEpisodeTracking(): void {
 
 // Extracts the next episode's embedded subtitles while this one plays, so its
 // open doesn't wait for them. Local files only, so it ignores the prefetch
-// setting, which is about downloads. Once per episode.
+// setting, which is about downloads. Only the translation `goToEpisode` would
+// open: each one is a read of the whole file from the disk that is playing.
 let subtitlesPrefetchedFor = '';
 async function prefetchNextSubtitles(): Promise<void> {
-  const nextEp = canNext.value ? props.allEpisodes[activeEpisodeIndex.value + 1] : undefined;
-  if (!nextEp || subtitlesPrefetchedFor === nextEp.episodeInt) return;
-  subtitlesPrefetchedFor = nextEp.episodeInt;
-  for (const translationId of nextEp.downloadedTrIds) {
-    if (unmounted) return;
-    try {
-      const local = await window.api.playerFindLocalFile(
-        props.animeName,
-        nextEp.episodeInt,
+  const nextIndex = activeEpisodeIndex.value + 1;
+  const nextEp = canNext.value ? props.allEpisodes[nextIndex] : undefined;
+  if (!nextEp || nextEp.downloadedTrIds.length === 0) return;
+  const translationId = activeTranslationId.value;
+  const key = `${nextEp.episodeInt}:${translationId}`;
+  if (subtitlesPrefetchedFor === key) return;
+  subtitlesPrefetchedFor = key;
+  try {
+    const next = await resolveEpisodeTranslation(
+      {
+        translations: fetchedTranslations.get(nextEp.id) || nextEp.translations,
+        downloadedTrIds: nextEp.downloadedTrIds
+      },
+      {
         translationId,
-        nextEp.episodeFull,
-        props.animeId
-      );
-      if (local && !local.subtitleContent && local.filePath.toLowerCase().endsWith('.mkv')) {
-        await window.api.playerPrefetchSubtitles(local.filePath);
-      }
-    } catch (err) {
-      console.warn('[player] subtitle prefetch failed:', err);
+        type: activeTranslations.value.find((t) => t.id === translationId)?.type || ''
+      },
+      () => fetchEpisodeWindowTranslations(nextIndex)
+    );
+    if (unmounted || next.outcome !== 'resolved' || !next.forceLocal) return;
+    const local = await window.api.playerFindLocalFile(
+      props.animeName,
+      nextEp.episodeInt,
+      next.translation.id,
+      nextEp.episodeFull,
+      props.animeId
+    );
+    if (unmounted || !local || local.subtitleContent) return;
+    if (local.filePath.toLowerCase().endsWith('.mkv')) {
+      await window.api.playerPrefetchSubtitles(local.filePath);
     }
+  } catch (err) {
+    console.warn('[player] subtitle prefetch failed:', err);
   }
 }
 

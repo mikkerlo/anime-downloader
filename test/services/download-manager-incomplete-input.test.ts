@@ -185,12 +185,15 @@ describe('merging a cut-short .mp4 (#815)', () => {
     lengths(23, 23.7, 720)
     ff.setPackets(async () => 569)
     await merge([PARTIAL])
-    expectIncomplete('looks incomplete (23.7 s of 30.0 s)')
+    expectIncomplete('looks incomplete (16.7 s of 23.0 s)')
   })
 
-  it('a file short by one frame merges in spite of the complaint', async () => {
+  it.each([
+    ['one frame', 479],
+    ['exactly 1 s', 456]
+  ])('a file short by %s merges in spite of the complaint', async (_name, packets) => {
     lengths(20, 20)
-    ff.setPackets(async () => 479)
+    ff.setPackets(async () => packets)
     await merge([PARTIAL])
     expectMerged()
   })
@@ -219,29 +222,62 @@ describe('merging a cut-short .mp4 (#815)', () => {
     expect(video()).toMatchObject({ status: 'completed', bytesReceived: 5 })
     expect(video().incompleteFile).toBeUndefined()
     expect(internals.mergeStatuses.get(1)).toMatchObject({ status: 'failed' })
-    expect(internals.mergeStatuses.get(1)?.error).toContain('Reading the video failed')
+    expect(internals.mergeStatuses.get(1)?.error).toBe(
+      'Reading the video failed: Error during demuxing: Input/output error'
+    )
     expect(fs.existsSync(mp4) && fs.existsSync(ass)).toBe(true)
     expect(fs.existsSync(mkv)).toBe(false)
   })
 
-  it.each([
-    ['Retry', () => dm.resume('video-1')],
-    ['Restart', () => dm.restart('video-1')]
-  ])('%s downloads it again and clears the mark', async (_name, act) => {
-    lengths(20, 10)
-    await merge()
-    expect(dm.isIncompleteFile(mp4)).toBe(true)
-    expect(dm.isIncompleteFile(ass)).toBe(false)
+  describe('downloading it again', () => {
+    let realFetch: typeof globalThis.fetch
+    let answer: (r: Response | Error) => void
 
-    const started: string[] = []
-    internals.startDownload = async (i) => {
-      i.status = 'downloading'
-      started.push(i.id)
-    }
-    await act()
-    expect(started).toEqual(['video-1'])
-    expect(video().error).toBeUndefined()
-    expect(dm.isIncompleteFile(mp4)).toBe(false)
+    beforeEach(async () => {
+      realFetch = globalThis.fetch
+      globalThis.fetch = (() =>
+        new Promise<Response>((resolve, reject) => {
+          answer = (r) => (r instanceof Error ? reject(r) : resolve(r))
+        })) as typeof fetch
+      lengths(20, 10)
+      await merge()
+      expect(dm.isIncompleteFile(mp4)).toBe(true)
+      expect(dm.isIncompleteFile(ass)).toBe(false)
+    })
+    afterEach(() => {
+      globalThis.fetch = realFetch
+    })
+
+    const whole = (): Response => new Response('whole', { headers: { 'content-length': '5' } })
+
+    // Until then the cut file is still the one on disk, for the skip analysis too.
+    it.each([
+      ['Retry', () => dm.resume('video-1')],
+      ['Restart', () => dm.restart('video-1')]
+    ])('%s keeps the mark until the new file is there', async (_name, act) => {
+      await act()
+      await until(() => answer !== undefined, 'the request')
+      expect(video()).toMatchObject({ status: 'downloading', error: undefined })
+      expect(dm.isIncompleteFile(mp4)).toBe(true)
+      answer(whole())
+      await until(() => video().status === 'completed', 'the download')
+      expect(fs.readFileSync(mp4, 'utf8')).toBe('whole')
+      expect(dm.isIncompleteFile(mp4)).toBe(false)
+    })
+
+    it('a player holding the cut file keeps the mark until it lets go', async () => {
+      let locked = true
+      dm.setFileLockCheck(() => locked)
+      dm.resume('video-1')
+      await until(() => answer !== undefined, 'the request')
+      answer(whole())
+      await until(() => video().status === 'completed', 'the download')
+      expect(dm.isIncompleteFile(mp4)).toBe(true)
+      locked = false
+      expect(dm.finalizeDeferred()).toEqual([1])
+      expect(fs.readFileSync(mp4, 'utf8')).toBe('whole')
+      expect(dm.isIncompleteFile(mp4)).toBe(false)
+    })
   })
 
   it('a later pass leaves the failed download alone', async () => {

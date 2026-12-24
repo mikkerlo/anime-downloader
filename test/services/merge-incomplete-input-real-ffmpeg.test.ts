@@ -65,7 +65,8 @@ describe.skipIf(!hasFfmpeg)('merging a cut-short .mp4 with the real ffmpeg (#815
       ...['-itsoffset', '4', '-i', fixture('full'), '-i', fixture('full')],
       ...['-map', '0:v', '-map', '1:a', '-c', 'copy', ...fast, fixture('delayed')]
     )
-    // Past ffprobe's analysis window: it then reports the subtitle's length.
+    // Past ffprobe's analysis window: its `start_time` is then 0, which hides a
+    // cut smaller than the delay.
     ffmpeg(
       ...['-itsoffset', '6', '-i', fixture('full'), '-i', fixture('full')],
       ...['-map', '0:v', '-map', '1:a', '-c', 'copy', ...fast, fixture('late')]
@@ -75,7 +76,7 @@ describe.skipIf(!hasFfmpeg)('merging a cut-short .mp4 with the real ffmpeg (#815
     cut('full', 0.5)
     // Its last picture is past 29 s, so only the start offset shows the cut.
     cut('delayed', 0.93)
-    cut('late', 0.6)
+    cut('late', 0.93)
     cut('trimmed', 0.8)
   })
 
@@ -129,8 +130,7 @@ describe.skipIf(!hasFfmpeg)('merging a cut-short .mp4 with the real ffmpeg (#815
     ['delayed-cut', 'libx264', /s of 30\.0 s\)/],
     ['late-cut', 'copy', /s of 30\.0 s\)/],
     ['late-cut', 'libx264', /s of 30\.0 s\)/],
-    // Its length passes against the declared 23 s, so the 30 is from the packets.
-    ['trimmed-cut', 'copy', /s of 30\.0 s\)/],
+    ['trimmed-cut', 'copy', /s of 23\.0 s\)/],
     ['trimmed-cut', 'libx264', /s of 23\.0 s\)/]
   ])('%s, %s: the download fails and the sources stay', async (name, codec, message) => {
     const video = await merge(name, codec)

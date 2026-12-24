@@ -224,7 +224,10 @@ export interface DownloadItem {
   totalBytes: number
   speed: number
   error?: string
-  /** The finished `.mp4` turned out to be cut short when it was merged (#815). */
+  /**
+   * A merge found the `.mp4` on disk cut short (#815). Set until a new download
+   * takes that file's place, so also while it runs or after it fails.
+   */
   incompleteFile?: boolean
 }
 
@@ -963,7 +966,6 @@ export class DownloadManager {
     if (item && (item.status === 'paused' || item.status === 'failed')) {
       item.status = 'queued'
       item.error = undefined
-      item.incompleteFile = undefined
       this.schedulePersist()
       this.processQueue()
     }
@@ -1022,7 +1024,6 @@ export class DownloadManager {
     item.totalBytes = 0
     item.speed = 0
     item.error = undefined
-    item.incompleteFile = undefined
     item.status = 'queued'
     this.schedulePersist()
     this.processQueue()
@@ -1256,7 +1257,7 @@ export class DownloadManager {
    *   **and** its size is `bytesReceived`, or short of it by at most
    *   `PART_IN_FLIGHT_SLACK`. The size half is the one that matters.
    *   `startDownload` stats the `.part` and resumes with
-   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:2067-2072`), so a same-named `.part` left
+   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:2074-2079`), so a same-named `.part` left
    *   by some *other* download is appended to from its own length and nothing
    *   anywhere reports an error — the "adopts someone else's files" hazard.
    *   Equality would be the wrong test, though, because the counter legitimately
@@ -1285,7 +1286,7 @@ export class DownloadManager {
    * `busy` is separate because a `downloading` item or a `merging` merge cannot
    * be settled by looking at files at all: both hold their paths in locals taken
    * under the old root, and `mkdirSync(…, { recursive: true })`
-   * (`src/main/download-manager.ts:2063`)
+   * (`src/main/download-manager.ts:2070`)
    * recreates a dead mount path rather than failing, so a live write may be
    * landing somewhere that is neither the old drive nor the new one. The caller
    * refuses on it.
@@ -1393,7 +1394,10 @@ export class DownloadManager {
       if (this.isFileLocked(filePath)) continue
       const partPath = filePath + '.part'
       try {
-        if (fs.existsSync(partPath)) fs.renameSync(partPath, filePath)
+        if (fs.existsSync(partPath)) {
+          fs.renameSync(partPath, filePath)
+          video.incompleteFile = undefined
+        }
       } catch (err) {
         console.error(`[download] Deferred rename failed: ${video.filename}`, err)
         continue
@@ -1702,7 +1706,10 @@ export class DownloadManager {
     try {
       stillWanted()
       const readError = warnings.find((line) => INPUT_READ_ERROR.test(line))
-      if (readError) throw new Error(`Reading the video failed: ${readError}`)
+      if (readError) {
+        // Without ffmpeg's `[demuxer @ address]`: this is shown on the queue card.
+        throw new Error(`Reading the video failed: ${readError.replace(/^\[[^\]]*\]\s*/, '')}`)
+      }
 
       const driver = this.ffmpegDriver
       const output = await driver.probeVideoTrack(ffprobePath, outputPath, check.signal)
@@ -1723,7 +1730,7 @@ export class DownloadManager {
         if (packets !== null) {
           const missing = (input.frames - packets) / input.frameRate
           if (missing > MERGE_DURATION_TOLERANCE_S) {
-            throw shortOf(packets / input.frameRate, input.frames / input.frameRate)
+            throw shortOf(input.duration - missing, input.duration)
           }
           console.warn(`[merge] ffmpeg reported "${damage}"; ${missing.toFixed(2)} s is missing`)
           return
@@ -2359,6 +2366,7 @@ export class DownloadManager {
       console.log(`[download] Player holds file, deferring finalize: ${item.filename}`)
     } else {
       fs.renameSync(partPath, filePath)
+      item.incompleteFile = undefined
     }
   }
 

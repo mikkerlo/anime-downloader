@@ -79,7 +79,7 @@ Measured with the pinned ffmpeg 6.1 on 30 s, 24 fps files with 10 s between keyf
 
 What an incomplete input does (`IncompleteInputError`, "The downloaded file looks incomplete (9.5 s of 20.0 s). Re-download it."):
 
-- **Queue merge.** The partial `.mkv` goes and both sources stay. The video item fails, not the merge: `status: 'failed'`, the message, and `incompleteFile: true` in `queue.json`. Its row then offers Retry and Restart, no pass merges it again before that, and the kept `.ass` is there for the merge after the new download. Until then automatic OP/ED analysis leaves the file out (`isIncompleteFile`). Clearing the row from the queue also drops that mark.
+- **Queue merge.** The partial `.mkv` goes and both sources stay. The video item fails, not the merge: `status: 'failed'`, the message, and `incompleteFile: true` in `queue.json`. Its row then offers Retry and Restart, no pass merges it again before that, and the kept `.ass` is there for the merge after the new download. Until the new file has replaced the cut one, automatic OP/ED analysis leaves it out (`isIncompleteFile`). Clearing the row from the queue also drops that mark.
 - **Scan & merge.** The file is listed in `failed`. The `.mkv` is removed after any failed or cancelled scan merge, because the next scan would take it for a finished one.
 - **Shared Library export.** That file fails with the message, as for any other merge error.
 

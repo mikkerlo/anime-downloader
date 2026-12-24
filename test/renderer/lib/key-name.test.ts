@@ -13,6 +13,9 @@ describe('keyName', () => {
     // Latin layouts keep the letter that is printed on the key.
     ['Dvorak: the key that types t', { key: 't', code: 'KeyK' }, 'T'],
     ['AZERTY: the key that types a', { key: 'a', code: 'KeyQ' }, 'A'],
+    ['AZERTY: the comma on the US M key', { key: ',', code: 'KeyM' }, ','],
+    ['AZERTY: that key, shifted', { key: '?', code: 'KeyM' }, '?'],
+    ['Dvorak: the period on the US E key', { key: '.', code: 'KeyE' }, '.'],
     ['a named key', { key: 'ArrowLeft', code: 'ArrowLeft' }, 'ArrowLeft'],
     ['Space', { key: ' ', code: 'Space' }, ' ']
   ])('%s', (_name, press, expected) => {

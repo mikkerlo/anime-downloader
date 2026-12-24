@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import type { AnyMock } from '../helpers/any-mock'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import * as shikimori from '../../src/main/shikimori'
@@ -24,7 +25,7 @@ function mockFetchOnce(body: unknown, status = 200): void {
 }
 
 function lastFetchUrl(): string {
-  const calls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls
+  const calls = (global.fetch as AnyMock).mock.calls
   return calls[calls.length - 1][0] as string
 }
 
@@ -75,7 +76,7 @@ describe('shikimori client — fixture replay', () => {
     it('sends Bearer auth + User-Agent', async () => {
       mockFetchOnce(fixture('whoami.json'))
       await shikimori.getUser('access-token')
-      const init = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit
+      const init = (global.fetch as AnyMock).mock.calls[0][1] as RequestInit
       expect(init.headers).toMatchObject({
         Authorization: 'Bearer access-token',
         'User-Agent': 'anime-dl'
@@ -159,7 +160,7 @@ describe('shikimori client — fixture replay', () => {
       mockFetchOnce(fixture('user-rate-created.json'))
       const rate = await shikimori.createUserRate('tok', 1, 5114, 0, 'watching', 0, 0)
       expect(rate).toMatchObject({ id: 99001, status: 'watching', target_id: 5114 })
-      const init = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit
+      const init = (global.fetch as AnyMock).mock.calls[0][1] as RequestInit
       expect(init.method).toBe('POST')
       const body = JSON.parse(init.body as string)
       expect(body).toEqual({
@@ -186,7 +187,7 @@ describe('shikimori client — fixture replay', () => {
         status: 'completed',
         updated_at: '2026-05-03T18:30:00.000+03:00'
       })
-      const init = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit
+      const init = (global.fetch as AnyMock).mock.calls[0][1] as RequestInit
       expect(init.method).toBe('PATCH')
       expect(lastFetchUrl()).toContain('/api/v2/user_rates/12345')
       const body = JSON.parse(init.body as string)
@@ -244,7 +245,7 @@ describe('shikimori client — fixture replay', () => {
       mockFetchOnce(fixture('anime-details-62922.json'))
       const d = await shikimori.getAnimeDetailsPublic(62922)
       expect(d).toMatchObject({ id: 62922, score: '6.24', status: 'ongoing' })
-      const calls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls
+      const calls = (global.fetch as AnyMock).mock.calls
       expect(calls).toHaveLength(1)
       expect(new URL(calls[0][0] as string).pathname).toBe('/api/animes/62922')
       const headers = (calls[0][1] as RequestInit).headers as Record<string, string>
@@ -366,7 +367,7 @@ describe('shikimori client — fixture replay', () => {
       mockFetchOnce(fixture('similar.json'))
       await shikimori.getSimilar('tok', 5114)
       expect(lastFetchUrl()).toContain('/api/animes/5114/similar')
-      const init = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit
+      const init = (global.fetch as AnyMock).mock.calls[0][1] as RequestInit
       expect(init.headers).toMatchObject({ Authorization: 'Bearer tok' })
     })
   })
@@ -393,7 +394,7 @@ describe('shikimori client — fixture replay', () => {
       expect(lastFetchUrl()).toContain('status=ongoing')
       expect(lastFetchUrl()).toContain('order=ranked')
       expect(lastFetchUrl()).toContain('limit=30')
-      const init = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1] as RequestInit
+      const init = (global.fetch as AnyMock).mock.calls[0][1] as RequestInit
       expect(init.headers).toMatchObject({ Authorization: 'Bearer tok' })
     })
   })
@@ -592,7 +593,7 @@ describe('shikimori client — fixture replay', () => {
       const [a, b] = await Promise.all([ensureFresh(store), ensureFresh(store)])
 
       expect(a).toBe(b)
-      expect((global.fetch as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1)
+      expect((global.fetch as AnyMock).mock.calls).toHaveLength(1)
     })
 
     it('holds the single-flight guard until the rotated credentials are persisted', async () => {
@@ -706,7 +707,7 @@ describe('shikimori client — fixture replay', () => {
   })
 
   describe('429 back-off cap (#567)', () => {
-    function rateLimitEverything(retryAfter: string): ReturnType<typeof vi.fn> {
+    function rateLimitEverything(retryAfter: string): AnyMock {
       const stub = vi.fn(
         async () =>
           ({
@@ -786,7 +787,7 @@ describe('shikimori client — fixture replay', () => {
       try {
         const cancelled: number[] = []
         global.fetch = vi.fn(async () => {
-          const n = (global.fetch as ReturnType<typeof vi.fn>).mock.calls.length
+          const n = (global.fetch as AnyMock).mock.calls.length
           return new Response(
             new ReadableStream<Uint8Array>({
               cancel: () => {

@@ -5,6 +5,7 @@
 // attached.
 import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AnyMock } from '../helpers/any-mock'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -132,7 +133,7 @@ beforeEach(() => {
     sharedLibraryImport: svc
   } as unknown as AppDeps
   ;(BrowserWindow as unknown as { fromWebContents: () => null }).fromWebContents = () => null
-  ;(ipcMain.handle as unknown as ReturnType<typeof vi.fn>).mockClear()
+  ;(ipcMain.handle as unknown as AnyMock).mockClear()
   registerPlayer(deps)
   registerSharedLibrary(deps)
   handlers = new Map(

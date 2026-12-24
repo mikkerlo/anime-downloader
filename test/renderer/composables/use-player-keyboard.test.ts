@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import type { AnyMock } from '../../helpers/any-mock'
 import { ref } from 'vue'
 import {
   usePlayerKeyboard,
@@ -6,7 +7,7 @@ import {
 } from '../../../src/renderer/src/composables/use-player-keyboard'
 
 type SpyDispatcher = {
-  fn: ReturnType<typeof vi.fn>
+  fn: AnyMock
   calls: PlayerAction[]
 }
 
@@ -41,8 +42,8 @@ function fakeEvent(opts: {
   target?: { tagName: string; type?: string; isContentEditable?: boolean } | null
 }): KeyboardEvent {
   const ev: Partial<KeyboardEvent> & {
-    preventDefault: ReturnType<typeof vi.fn>
-    stopPropagation: ReturnType<typeof vi.fn>
+    preventDefault: AnyMock
+    stopPropagation: AnyMock
   } = {
     key: opts.key,
     code: opts.code ?? '',
@@ -110,7 +111,7 @@ describe('usePlayerKeyboard — range inputs do not swallow player keys', () => 
     const ev = fakeEvent({ key, target: range })
     handleKeyDown(ev)
     expect(dispatcher.calls).toEqual([action])
-    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
+    expect((ev.preventDefault as AnyMock).mock.calls.length).toBe(1)
   })
 
   it('Shift+ArrowLeft on a focused range input → prev-episode', () => {
@@ -118,7 +119,7 @@ describe('usePlayerKeyboard — range inputs do not swallow player keys', () => 
     const ev = fakeEvent({ key: 'ArrowLeft', shift: true, target: range })
     handleKeyDown(ev)
     expect(dispatcher.calls).toEqual(['prev-episode'])
-    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
+    expect((ev.preventDefault as AnyMock).mock.calls.length).toBe(1)
   })
 
   it('Home on a focused range input stays native (no dispatch, no preventDefault)', () => {
@@ -126,7 +127,7 @@ describe('usePlayerKeyboard — range inputs do not swallow player keys', () => 
     const ev = fakeEvent({ key: 'Home', target: range })
     handleKeyDown(ev)
     expect(dispatcher.calls).toHaveLength(0)
-    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0)
+    expect((ev.preventDefault as AnyMock).mock.calls.length).toBe(0)
   })
 
   it('ArrowLeft on a focused text input is still suppressed', () => {
@@ -134,7 +135,7 @@ describe('usePlayerKeyboard — range inputs do not swallow player keys', () => 
     const ev = fakeEvent({ key: 'ArrowLeft', target: { tagName: 'INPUT', type: 'text' } })
     handleKeyDown(ev)
     expect(dispatcher.calls).toHaveLength(0)
-    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0)
+    expect((ev.preventDefault as AnyMock).mock.calls.length).toBe(0)
   })
 })
 
@@ -266,21 +267,21 @@ describe('usePlayerKeyboard — preventDefault + stopPropagation', () => {
     const { handleKeyDown } = makeKeyboard({})
     const ev = fakeEvent({ key: 'q' })
     handleKeyDown(ev)
-    expect((ev.stopPropagation as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
+    expect((ev.stopPropagation as AnyMock).mock.calls.length).toBe(1)
   })
 
   it('calls preventDefault when an action matches', () => {
     const { handleKeyDown } = makeKeyboard({})
     const ev = fakeEvent({ key: 'Escape' })
     handleKeyDown(ev)
-    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
+    expect((ev.preventDefault as AnyMock).mock.calls.length).toBe(1)
   })
 
   it('does NOT call preventDefault on unhandled keys', () => {
     const { handleKeyDown } = makeKeyboard({})
     const ev = fakeEvent({ key: 'q' })
     handleKeyDown(ev)
-    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0)
+    expect((ev.preventDefault as AnyMock).mock.calls.length).toBe(0)
   })
 
   it('does not run handler at all when target is INPUT (returns before stop+prevent)', () => {
@@ -288,8 +289,8 @@ describe('usePlayerKeyboard — preventDefault + stopPropagation', () => {
     const ev = fakeEvent({ key: 'Escape', target: { tagName: 'INPUT' } })
     handleKeyDown(ev)
     // stopPropagation always runs (it's the first line), but preventDefault doesn't.
-    expect((ev.stopPropagation as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
-    expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0)
+    expect((ev.stopPropagation as AnyMock).mock.calls.length).toBe(1)
+    expect((ev.preventDefault as AnyMock).mock.calls.length).toBe(0)
   })
 })
 

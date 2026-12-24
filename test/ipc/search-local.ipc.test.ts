@@ -186,7 +186,9 @@ describe('search:local over attached Shared Libraries (#583)', () => {
     const spyAll = (target: Record<string, unknown>, label: string, names: string[]): void => {
       for (const name of names) {
         const original = target[name] as (...a: unknown[]) => unknown
-        vi.spyOn(target as never, name as never).mockImplementation(((...args: unknown[]) => {
+        vi.spyOn(target as Record<string, (...a: unknown[]) => unknown>, name).mockImplementation(((
+          ...args: unknown[]
+        ) => {
           if (args.slice(0, 2).some(under)) seen.push(`${label}${name}(${String(args[0])})`)
           return original.apply(target, args)
         }) as never)

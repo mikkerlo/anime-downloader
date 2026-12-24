@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import type { AnyMock } from '../helpers/any-mock'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 
-let probeMock: ReturnType<typeof vi.fn>
+let probeMock: AnyMock
 
 vi.mock('../../src/main/mp4-faststart', () => ({
   probeMp4Faststart: (...args: unknown[]) => probeMock(...args)

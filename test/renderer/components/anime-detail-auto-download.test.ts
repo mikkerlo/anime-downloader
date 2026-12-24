@@ -135,7 +135,8 @@ describe('AnimeDetailView — Auto-download (#706)', () => {
   })
 
   it('Shikimori-only: the subscribe failure alert still names Shikimori', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const alert = vi.fn()
+    vi.stubGlobal('alert', alert)
     const api = installApi({ accounts: { shikimori: 'active' } })
     const w = await mountView()
     await button(w).trigger('click')
@@ -151,7 +152,8 @@ describe('AnimeDetailView — Auto-download (#706)', () => {
   })
 
   it('AniList-only: enabled, and the alert names AniList', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const alert = vi.fn()
+    vi.stubGlobal('alert', alert)
     const api = installApi({ accounts: { anilist: 'active' } })
     const w = await mountView()
     expect(button(w).exists()).toBe(true)

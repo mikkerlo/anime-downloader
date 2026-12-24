@@ -103,6 +103,8 @@ beforeEach(() => server.reset())
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  // Spies on `fs.promises`: a later test would wrap this one's.
+  vi.restoreAllMocks()
 })
 
 describe('(must 1) a pending result survives a wholesale refresh', () => {

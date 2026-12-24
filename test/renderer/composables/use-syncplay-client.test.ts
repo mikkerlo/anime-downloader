@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import type { AnyMock } from '../../helpers/any-mock'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { defineComponent, h, nextTick, ref } from 'vue'
@@ -525,8 +526,8 @@ describe('useSyncplayClient — applySyncplayReadyGate', () => {
     const v = fakeVideo({ paused: false } as Partial<HTMLVideoElement>)
     const s = useSyncplayClient(makeDeps({ video: v }))
     s.applySyncplayReadyGate()
-    expect((v.play as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(0)
-    expect((v.pause as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(0)
+    expect((v.play as AnyMock).mock.calls).toHaveLength(0)
+    expect((v.pause as AnyMock).mock.calls).toHaveLength(0)
   })
 })
 
@@ -982,7 +983,7 @@ describe('useSyncplayClient — user presses survive a readiness gate cycle (#30
     client.onLocalPause()
 
     // The buffer refills: the gate re-arms upward and plays us.
-    ;(v.play as ReturnType<typeof vi.fn>).mockClear()
+    ;(v.play as AnyMock).mockClear()
     client.onLocalCanPlay()
     expect(v.play).toHaveBeenCalled()
 
@@ -992,8 +993,8 @@ describe('useSyncplayClient — user presses survive a readiness gate cycle (#30
     // `pause`, which would swallow the real press below and leave the case
     // passing in the wrong direction.
     ;(v as { paused: boolean }).paused = false
-    ;(v.pause as ReturnType<typeof vi.fn>).mockClear()
-    ;(v.play as ReturnType<typeof vi.fn>).mockClear()
+    ;(v.pause as AnyMock).mockClear()
+    ;(v.play as AnyMock).mockClear()
     client.onLocalPlay()
     // The nested gate takes neither branch — `shouldPlay` is true and the
     // element is already playing — so it arms nothing that could eat the press.
@@ -1029,7 +1030,7 @@ describe('useSyncplayClient — user presses survive a readiness gate cycle (#30
     // play. Ordering the element's state *before* `onLocalCanPlay` is what keeps
     // the gate from issuing a synthetic resume of its own: `shouldPlay` is true
     // and `v.paused` is false, so it takes neither branch and arms nothing.
-    ;(v.play as ReturnType<typeof vi.fn>).mockClear()
+    ;(v.play as AnyMock).mockClear()
     ;(v as { paused: boolean }).paused = false
     client.onLocalCanPlay()
     expect(v.play).not.toHaveBeenCalled()
@@ -1085,7 +1086,7 @@ describe('useSyncplayClient — user presses survive a readiness gate cycle (#30
     // The release is the gate's own play, so it is an echo and not a second
     // user command — no duplicate discrete send when readiness returns.
     sendLocalState.mockClear()
-    ;(v.play as ReturnType<typeof vi.fn>).mockClear()
+    ;(v.play as AnyMock).mockClear()
     client.syncplayRoomUsers.value = [{ username: 'peer', file: null, isReady: true }]
     await nextTick()
     expect(v.play).toHaveBeenCalled()
@@ -2039,7 +2040,7 @@ describe('useSyncplayClient — pre-metadata deferral (#240)', () => {
   //
   // `v.paused` in the guard removes the case by construction. The fake's `pause`
   // is rewired below to the HTML internal pause steps, because the bare
-  // `vi.fn()` at `test/renderer/composables/use-syncplay-client.test.ts:199`
+  // `vi.fn()` at `test/renderer/composables/use-syncplay-client.test.ts:200`
   // fires no event and the whole point here is what the event would do.
   it('does not announce a pause when a buffering element takes a playing state', async () => {
     const sendLocalState = vi.fn()
@@ -2173,7 +2174,7 @@ describe('useSyncplayClient — pre-metadata deferral (#240)', () => {
   //
   // "Exactly once" is a real assertion about the guard and not an artifact of
   // the fake, and the natural reading is the opposite: `fakeVideo`'s `pause` is a
-  // bare `vi.fn()` (test/renderer/composables/use-syncplay-client.test.ts:199)
+  // bare `vi.fn()` (test/renderer/composables/use-syncplay-client.test.ts:200)
   // that does **not** flip `paused`, so nothing about the fake would stop a
   // second call from landing. Only `v.paused` in the disarm's guard does — and
   // here it is what excludes the disarm, since the element is playing.
@@ -2269,7 +2270,7 @@ describe('useSyncplayClient — pre-metadata deferral (#240)', () => {
 
     client.syncplayRoomUsers.value = [{ username: 'peer', file: null, isReady: true }]
     await nextTick()
-    ;(v.pause as ReturnType<typeof vi.fn>).mockClear()
+    ;(v.pause as AnyMock).mockClear()
 
     // Only the roster watch runs here — no inbound state, so nothing reaches
     // `applyRemoteStateToElement`.
@@ -4610,7 +4611,7 @@ describe('useSyncplayClient — a pending user pause outranks the room (#228)', 
     // pause stands, and only the gate's own `!pendingUserPause` term stops it
     // resuming us.
     emitRemoteState({ position: 320, paused: false, doSeek: false, setBy: 'peer' })
-    ;(v.play as ReturnType<typeof vi.fn>).mockClear()
+    ;(v.play as AnyMock).mockClear()
 
     driveGateEntry(client)
 
@@ -4739,7 +4740,7 @@ describe('useSyncplayClient — a pending user pause outranks the room (#228)', 
     expect(client.syncplayPausedBy.value).toBe('me')
     // `syncplayLastRemotePlaying` has no accessor — the gate is how it is
     // observed. A stale `true` there resumes the element the user just paused.
-    ;(v.play as ReturnType<typeof vi.fn>).mockClear()
+    ;(v.play as AnyMock).mockClear()
     driveGateEntry(client)
     expect(v.play).not.toHaveBeenCalled()
   })
@@ -5091,7 +5092,7 @@ describe('useSyncplayClient — a pending user pause outranks the room (#228)', 
         client: Client
         v: HTMLVideoElement
         emitRemoteState: (s: Partial<SyncplayRemoteState>) => void
-        sendSnapshot: ReturnType<typeof vi.fn>
+        sendSnapshot: AnyMock
       }> => {
         vi.useFakeTimers()
         const sendSnapshot = vi.fn()
@@ -5404,7 +5405,7 @@ describe('useSyncplayClient — a pending user pause outranks the room (#228)', 
     client.syncplayStatus.value = { state: 'ready', username: 'me', roomPaused: true }
     await nextTick()
     expect(client.syncplayToast.value).toBe('')
-    ;(v.play as ReturnType<typeof vi.fn>).mockClear()
+    ;(v.play as AnyMock).mockClear()
 
     driveGateEntry(client)
     expect(v.play).not.toHaveBeenCalled()
@@ -6719,8 +6720,8 @@ describe('useSyncplayClient — an episode start in a paused room lands paused (
     client: Client
     v: FakeVideo
     emitRemoteState: (s: Partial<SyncplayRemoteState>) => void
-    sendLocalState: ReturnType<typeof vi.fn>
-    sendSnapshot: ReturnType<typeof vi.fn>
+    sendLocalState: AnyMock
+    sendSnapshot: AnyMock
   }> => {
     vi.useFakeTimers()
     const sendLocalState = vi.fn()
@@ -6895,9 +6896,7 @@ describe('useSyncplayClient — an episode start in a paused room lands paused (
 // one file push and nowhere else, and holds snapshot pushes from the outgoing
 // element until the new source has metadata.
 describe('useSyncplayClient — the episode-switch mark and snapshot hold (#486)', () => {
-  const ready = async (
-    deps: Deps
-  ): Promise<{ client: Client; setFile: ReturnType<typeof vi.fn> }> => {
+  const ready = async (deps: Deps): Promise<{ client: Client; setFile: AnyMock }> => {
     const setFile = vi.fn()
     setApi({ syncplaySetFile: setFile })
     const { client } = trackedMount(deps)
@@ -6908,7 +6907,7 @@ describe('useSyncplayClient — the episode-switch mark and snapshot hold (#486)
     return { client, setFile }
   }
 
-  const switches = (setFile: ReturnType<typeof vi.fn>): unknown[] =>
+  const switches = (setFile: AnyMock): unknown[] =>
     setFile.mock.calls.map(([p]) => (p as SyncplayFilePayload).episodeSwitch)
 
   it('carries a local mark on the episode push once, and never on a later re-push', async () => {
@@ -7282,9 +7281,7 @@ describe('useSyncplayClient — a follow walk announces only where it ends up (#
     return { deps, episode }
   }
 
-  const ready = async (
-    deps: Deps
-  ): Promise<{ client: Client; setFile: ReturnType<typeof vi.fn> }> => {
+  const ready = async (deps: Deps): Promise<{ client: Client; setFile: AnyMock }> => {
     const setFile = vi.fn()
     setApi({ syncplaySetFile: setFile })
     const { client } = trackedMount(deps)
@@ -7295,14 +7292,14 @@ describe('useSyncplayClient — a follow walk announces only where it ends up (#
     return { client, setFile }
   }
 
-  const pushes = (setFile: ReturnType<typeof vi.fn>): [string, unknown][] =>
+  const pushes = (setFile: AnyMock): [string, unknown][] =>
     setFile.mock.calls.map(([p]) => {
       const f = p as SyncplayFilePayload
       return [f.episodeInt, f.episodeSwitch]
     })
 
   /** Each push's `followShortOf` (#506). */
-  const shorts = (setFile: ReturnType<typeof vi.fn>): (string | undefined)[] =>
+  const shorts = (setFile: AnyMock): (string | undefined)[] =>
     setFile.mock.calls.map(([p]) => (p as SyncplayFilePayload).followShortOf)
 
   /** `handleRemoteEpisodeChange`'s begin for a room pick of 0-based `index`. */
@@ -7932,8 +7929,8 @@ describe('useSyncplayClient — a pause edge snaps to the room (#524)', () => {
     v: FakeVideo
     client: Client
     emitRemoteState: (s: Partial<SyncplayRemoteState>) => void
-    sendLocalState: ReturnType<typeof vi.fn>
-    sendSnapshot: ReturnType<typeof vi.fn>
+    sendLocalState: AnyMock
+    sendSnapshot: AnyMock
   }> {
     const v = fakeVideo({
       currentTime: position,

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import type { AnyMock } from '../../helpers/any-mock'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { safeEvictEnd, useMsePlayer } from '../../../src/renderer/src/composables/use-mse-player'
@@ -91,7 +92,7 @@ beforeEach(() => {
 // `retracts exactly its own seek operation when the land write throws`, at the
 // bottom of this file, which uses its own recording registry instead.
 let nextFakeSeekOpId = 1
-function fakeSeekOp(): { id: number; retract: ReturnType<typeof vi.fn> } {
+function fakeSeekOp(): { id: number; retract: AnyMock } {
   return { id: nextFakeSeekOpId++, retract: vi.fn() }
 }
 
@@ -473,7 +474,9 @@ describe('useMsePlayer — buffer-ahead gate on respawn (#127)', () => {
       fakeSb.buffered.ranges = [[99, 105]]
     }
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const video = {
       currentTime: 100,
@@ -599,7 +602,9 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
       fakeSb.buffered.ranges = [[95, 112]]
     }
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const video = {
       currentTime: 100,
@@ -645,7 +650,9 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
     const fakeSb = new FakeSourceBuffer()
     fakeSb.buffered.ranges = [[90, 130]]
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const video = {
       currentTime: 100,
@@ -681,7 +688,9 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
   it('resume-from-middle lands the playhead on the resume target (not stalled at 0)', () => {
     const fakeSb = new FakeSourceBuffer()
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const video = {
       currentTime: 0,
@@ -720,7 +729,9 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
   it('play-from-start does not move the playhead', () => {
     const fakeSb = new FakeSourceBuffer()
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const video = {
       currentTime: 0,
@@ -760,7 +771,9 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
   ])('applies a negative open offset — $label', ({ resumeTarget, refusedSeek }) => {
     const fakeSb = new FakeSourceBuffer()
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const video = {
       currentTime: 0,
@@ -802,7 +815,9 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
   it('marks the resume land as programmatic before writing currentTime (#239)', () => {
     const fakeSb = new FakeSourceBuffer()
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const video = {
       currentTime: 0,
@@ -875,7 +890,9 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
     ({ resumeTarget, offset, at, ranges }) => {
       const fakeSb = new FakeSourceBuffer()
       const fakeMs = new FakeMediaSource(fakeSb)
-      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+        return fakeMs
+      })
 
       const video = {
         currentTime: at,
@@ -924,13 +941,15 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
   describe('resume land vs. a syncplay room (#240)', () => {
     function landHarness(opts: { at: number; resumeTarget: number; roomOwns: boolean }): {
       video: { currentTime: number }
-      beginProgrammaticSeek: ReturnType<typeof vi.fn>
+      beginProgrammaticSeek: AnyMock
       fakeSb: FakeSourceBuffer
       m: ReturnType<typeof useMsePlayer>
     } {
       const fakeSb = new FakeSourceBuffer()
       const fakeMs = new FakeMediaSource(fakeSb)
-      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+        return fakeMs
+      })
 
       const video = {
         currentTime: opts.at,
@@ -989,7 +1008,9 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
       let roomOwns = true
       const fakeSb = new FakeSourceBuffer()
       const fakeMs = new FakeMediaSource(fakeSb)
-      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+        return fakeMs
+      })
       const video = {
         currentTime: 120,
         paused: true,
@@ -1106,13 +1127,15 @@ describe('useMsePlayer — unbuffered seek keeps playhead on target (#198)', () 
       ranges: [number, number][]
     }): {
       video: { currentTime: number }
-      beginProgrammaticSeek: ReturnType<typeof vi.fn>
+      beginProgrammaticSeek: AnyMock
       m: ReturnType<typeof useMsePlayer>
     } {
       const duration = opts.duration ?? DURATION
       const fakeSb = new NoEvictSourceBuffer()
       const fakeMs = new FakeMediaSource(fakeSb)
-      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+        return fakeMs
+      })
 
       // An unknown duration means an empty seekable range, so there is nothing
       // to clamp against — the fail-open case must not be clamped to 0 by the
@@ -1374,7 +1397,9 @@ describe('useMsePlayer — refill playback operations are exact (#306)', () => {
       fakeSb.buffered.ranges = [[99, 105]]
     }
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const video = {
       currentTime: 100,
@@ -1513,7 +1538,7 @@ describe('useMsePlayer — the resume land retracts its own seek operation (#306
   // a distinct spy per registration, so "which operation was retracted" is
   // answerable rather than just "something was".
   function fakeSeekRegistry() {
-    const registered: { id: number; target: number; retract: ReturnType<typeof vi.fn> }[] = []
+    const registered: { id: number; target: number; retract: AnyMock }[] = []
     const retracted: number[] = []
     let next = 1
     return {
@@ -1533,7 +1558,9 @@ describe('useMsePlayer — the resume land retracts its own seek operation (#306
   it('retracts exactly its own seek operation when the land write throws', () => {
     const fakeSb = new FakeSourceBuffer()
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const reg = fakeSeekRegistry()
     let writes = 0
@@ -1604,11 +1631,13 @@ describe('useMsePlayer — the resume land retracts its own seek operation (#306
   it('consumes the pending flag when the registration itself throws, so the land does not retry', () => {
     const fakeSb = new FakeSourceBuffer()
     const fakeMs = new FakeMediaSource(fakeSb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
 
     const reg = fakeSeekRegistry()
     let begins = 0
-    const begin = (target: number): { id: number; retract: ReturnType<typeof vi.fn> } => {
+    const begin = (target: number): { id: number; retract: AnyMock } => {
       begins++
       if (begins === 1) throw new Error('registry unavailable')
       return reg.begin(target)
@@ -1753,7 +1782,9 @@ describe('useMsePlayer — stream end vs. the seek reply (#607)', () => {
     const fakeSb = new FakeSourceBuffer(log)
     fakeSb.buffered.ranges = [[0, 5]]
     const fakeMs = new FakeMediaSource(fakeSb, log)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => fakeMs)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return fakeMs
+    })
     const video = {
       currentTime: 1400,
       paused: true,
@@ -1971,7 +2002,9 @@ describe('useMsePlayer — a stream error during the seek continuation (#634)', 
     function open(sessionId: string): DetachableSourceBuffer {
       const sb = new DetachableSourceBuffer()
       const ms = new FakeMediaSource(sb)
-      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => ms)
+      ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+        return ms
+      })
       m.startMseSession({
         sessionId,
         generation: 0,
@@ -2282,7 +2315,9 @@ describe('useMsePlayer — far seek vs. the back-eviction (#640)', () => {
     const m = useMsePlayer(makeDeps({ getVideoEl: () => video as unknown as HTMLVideoElement }))
     const sb = new CuttingSourceBuffer()
     const ms = new FakeMediaSource(sb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => ms)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return ms
+    })
     m.startMseSession({
       sessionId: 's1',
       generation: GEN,
@@ -2477,8 +2512,8 @@ interface StallVideo {
   seeking: boolean
   readyState: number
   error: null
-  play: ReturnType<typeof vi.fn>
-  pause: ReturnType<typeof vi.fn>
+  play: AnyMock
+  pause: AnyMock
 }
 
 function stallVideo(currentTime: number, readyState = 4): StallVideo {
@@ -2547,7 +2582,9 @@ function harness653() {
     )
     const sb = new GopSourceBuffer(o.fileKeyframes ?? [])
     const ms = new GopMediaSource(sb)
-    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(() => ms)
+    ;(globalThis as Record<string, unknown>).MediaSource = vi.fn(function () {
+      return ms
+    })
     const start = (sessionId = 's1'): void =>
       m.startMseSession({
         sessionId,

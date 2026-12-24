@@ -537,7 +537,8 @@ describe('HomeView — Recently viewed (#771)', () => {
   })
 
   it('Clear asks inline; Cancel keeps the list, Clear empties it and hides the rail', async () => {
-    const confirm = vi.spyOn(window, 'confirm')
+    const confirm = vi.fn()
+    vi.stubGlobal('confirm', confirm)
     const api = stubViewed([viewed(1), viewed(2)])
     const wrapper = mount(HomeView)
     await flushPromises()
@@ -555,7 +556,6 @@ describe('HomeView — Recently viewed (#771)', () => {
     expect(api.recentlyViewedClear).toHaveBeenCalledTimes(1)
     expect(rail(wrapper).exists()).toBe(false)
     expect(confirm).not.toHaveBeenCalled()
-    confirm.mockRestore()
   })
 
   it('a card click opens the title on Home', async () => {

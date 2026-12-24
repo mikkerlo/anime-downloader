@@ -7,6 +7,7 @@
  * state (`deps`, `tickRunning`, `lockReleaseAt`).
  */
 import { describe, it, expect, vi } from 'vitest'
+import type { AnyMock } from '../helpers/any-mock'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { SmotretApi } from '../../src/main/smotret-api'
@@ -28,12 +29,12 @@ type AutoDownloaderModule = typeof import('../../src/main/auto-downloader')
 
 interface Ctx {
   store: InMemoryStorage
-  broadcast: ReturnType<typeof vi.fn>
+  broadcast: AnyMock
   smotret: SmotretApiStub
   dlMgr: DownloadManagerStub
-  refreshShikimoriDetails: ReturnType<typeof vi.fn>
+  refreshShikimoriDetails: AnyMock
   /** The `airing` dep as `index.ts` builds it, with its read spied on. */
-  airing: AiringDep & { getAiringInfo: ReturnType<typeof vi.fn> }
+  airing: AiringDep & { getAiringInfo: AnyMock }
   anilist: FakeTracker<'anilist'>
   autoDl: AutoDownloaderModule
 }

@@ -5,6 +5,7 @@
 // the real episode scanner.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AnyMock } from '../helpers/any-mock'
 import * as fs from 'fs'
 import * as path from 'path'
 import { itemKey } from '../../src/main/lib/shared-library/format'
@@ -930,7 +931,7 @@ describe('Shared Library export (#574) — integration', () => {
 
 describe('an export into an attached library refreshes its in-memory copy (#616)', () => {
   let attached: AttachedLibraryService
-  let onChanged: ReturnType<typeof vi.fn>
+  let onChanged: AnyMock
   let written: [string, string][]
   let refreshes: Promise<unknown>[]
   let shared: string

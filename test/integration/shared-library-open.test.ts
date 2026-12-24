@@ -3,6 +3,7 @@
 // the real ColdStorageService on a temp download root.
 import { noSubtitleCache } from '../helpers/no-subtitle-cache'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import type { AnyMock } from '../helpers/any-mock'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -33,12 +34,12 @@ const OWNER = { id: 4242, nickname: 'owner', avatar: '' }
 let handlers: Map<string, Handler>
 let downloadDir: string
 let drive: string
-let getMergeStatus: ReturnType<typeof vi.fn>
-let getPartialVideoPath: ReturnType<typeof vi.fn>
+let getMergeStatus: AnyMock
+let getPartialVideoPath: AnyMock
 let harness: ReturnType<typeof makeHarness>
 let deps: AppDeps
 // The merge runner's one entry these flows kick (#584, #789).
-let runLibrary: ReturnType<typeof vi.fn>
+let runLibrary: AnyMock
 
 function call<T>(channel: string, ...args: unknown[]): Promise<T> {
   return Promise.resolve(handlers.get(channel)!({ sender: { id: 1 } }, ...args) as T)
@@ -123,7 +124,7 @@ beforeEach(() => {
     syncRunner: { runLibrary }
   } as unknown as AppDeps
   ;(BrowserWindow as unknown as { fromWebContents: () => null }).fromWebContents = () => null
-  ;(ipcMain.handle as unknown as ReturnType<typeof vi.fn>).mockClear()
+  ;(ipcMain.handle as unknown as AnyMock).mockClear()
   registerPlayer(deps)
   registerSharedLibrary(deps)
   handlers = new Map(
@@ -341,7 +342,7 @@ describe('spawn paths', () => {
   const marked = (p: string): string => `\\\\?\\${p}`
 
   function remuxDeps(): {
-    streaming: Record<string, ReturnType<typeof vi.fn>>
+    streaming: Record<string, AnyMock>
     handler: (filePath: string) => Promise<unknown>
     transcode: (filePath: string) => Promise<unknown>
   } {
@@ -368,7 +369,7 @@ describe('spawn paths', () => {
       spawnPath: { ...path, toNamespacedPath: marked },
       log: { log: () => {}, warn: () => {}, error: () => {} }
     })
-    ;(ipcMain.handle as unknown as ReturnType<typeof vi.fn>).mockClear()
+    ;(ipcMain.handle as unknown as AnyMock).mockClear()
     registerPlayer({
       ...deps,
       streamingService: { ...streaming, tmpDir: tmp },

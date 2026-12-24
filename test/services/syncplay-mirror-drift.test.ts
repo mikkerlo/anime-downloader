@@ -38,7 +38,9 @@ import { EventEmitter } from 'events'
 
 class FakeSocket extends EventEmitter {
   setKeepAlive = vi.fn()
-  write: ((data: string) => void) & { mock?: { calls: unknown[][] } } = vi.fn()
+  write: ((data: string) => void) & { mock?: { calls: unknown[][] } } = vi.fn(
+    (_data: string): void => {}
+  )
   destroy = vi.fn(() => {
     this.emit('close')
   })

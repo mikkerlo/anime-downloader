@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import type { AnyMock } from '../../helpers/any-mock'
 import { effectScope, ref, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useShikimoriStore } from '../../../src/renderer/src/stores/shikimori'
@@ -69,7 +70,7 @@ function status(): TrackerSyncStatus {
   }
 }
 
-type ApiFns = Record<string, ReturnType<typeof vi.fn>>
+type ApiFns = Record<string, AnyMock>
 
 let api: ApiFns
 
@@ -155,7 +156,7 @@ async function makeRate(opts: { anime?: AnimeDetail | null; settle?: boolean } =
   return { s, trackers }
 }
 
-const loadRelated = (): ReturnType<typeof vi.fn> => vi.fn().mockResolvedValue(undefined)
+const loadRelated = (): AnyMock => vi.fn().mockResolvedValue(undefined)
 
 beforeEach(() => {
   installApi()

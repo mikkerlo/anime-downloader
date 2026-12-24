@@ -87,14 +87,18 @@ export function fsWritesUnder(root: string): () => { call: string; path: string 
   }
   const seen: { call: string; path: string }[] = []
   const promises = fs.promises as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
+  // A second watcher gets the first one's spy back from `spyOn`, so it has to
+  // wrap that spy's implementation; calling the spy itself would never end.
+  const unspied = <T extends (...a: never[]) => unknown>(fn: T): T =>
+    (vi.isMockFunction(fn) ? (fn.getMockImplementation() as T | undefined) : undefined) ?? fn
   for (const name of WRITE_CALLS) {
-    const original = promises[name]
-    vi.spyOn(fs.promises, name as never).mockImplementation(((...args: unknown[]) => {
+    const original = unspied(promises[name])
+    vi.spyOn(promises, name).mockImplementation(((...args: unknown[]) => {
       for (const a of args.slice(0, 2)) if (under(a)) seen.push({ call: name, path: String(a) })
       return original.apply(fs.promises, args)
     }) as never)
   }
-  const open = promises.open
+  const open = unspied(promises.open)
   vi.spyOn(fs.promises, 'open').mockImplementation(((...args: unknown[]) => {
     if (under(args[0]) && isWriteFlag(args[1])) seen.push({ call: 'open', path: String(args[0]) })
     return open.apply(fs.promises, args)

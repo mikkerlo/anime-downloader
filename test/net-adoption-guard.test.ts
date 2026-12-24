@@ -124,9 +124,13 @@ function scanMain(root: string = ROOT): Array<Finding & { file: string }> {
   })
 }
 
+// Parsed once, while the file loads: a parse of the whole tree takes seconds on
+// a busy CI runner, and one per assertion ran into the 5 s test timeout.
+const MAIN_FINDINGS = scanMain()
+
 function countPerFile(kind: Finding['kind']): Record<string, number> {
   const perFile: Record<string, number> = {}
-  for (const f of scanMain().filter((x) => x.kind === kind)) {
+  for (const f of MAIN_FINDINGS.filter((x) => x.kind === kind)) {
     perFile[f.file] = (perFile[f.file] ?? 0) + 1
   }
   return perFile
@@ -203,7 +207,7 @@ describe('net adoption guard — src/main', () => {
   })
 
   it('has no bare fetch outside lib/net.ts', () => {
-    expect(scanMain().filter((f) => f.kind === 'fetch')).toEqual([])
+    expect(MAIN_FINDINGS.filter((f) => f.kind === 'fetch')).toEqual([])
   })
 
   // The probe is the one request that must reach the network while offline.

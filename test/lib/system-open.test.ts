@@ -1,6 +1,6 @@
 // Play in the system's default app (#788): the per-OS mapping of what
 // `shell.openPath` says, the Linux `xdg-mime` pre-check, and that the Linux
-// open is never awaited (its promise never settles there).
+// open is never awaited (its answer says nothing there).
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'

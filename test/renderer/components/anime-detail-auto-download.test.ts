@@ -2,7 +2,7 @@
 // The detail page's Auto-download button (#706): the account half of the gate
 // comes from the trackers store's `airing` source, `isShowFinished` from that
 // source's details, and a MAL-only account sees the button disabled with a hint.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AnimeDetailView from '../../../src/renderer/src/components/views/AnimeDetailView.vue'
@@ -116,6 +116,10 @@ const button = (w: VueWrapper) => w.find('[data-testid="detail-auto-dl"]')
 
 beforeEach(() => {
   setActivePinia(createPinia())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('AnimeDetailView — Auto-download (#706)', () => {

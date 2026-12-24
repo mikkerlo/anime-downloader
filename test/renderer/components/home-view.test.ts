@@ -215,6 +215,7 @@ describe('HomeView', () => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 function smotret(id: number): AnimeSearchResult {

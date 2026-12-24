@@ -514,6 +514,14 @@ describe('never written, for every classification', () => {
     await fs.promises.unlink(path.join(root, '.anime-dl', 'probe'))
     expect(writes().map((w) => w.call)).toEqual(['writeFile', 'unlink'])
   })
+
+  it('stacked watchers each see exactly their own root (control)', async () => {
+    const roots = [copyFixtureLibrary(), copyFixtureLibrary()]
+    const seen = roots.map((r) => fsWritesUnder(r))
+    const files = roots.map((r) => path.join(r, '.anime-dl', 'probe'))
+    for (const f of files) await fs.promises.writeFile(f, '')
+    expect(seen.map((s) => s())).toEqual(files.map((f) => [{ call: 'writeFile', path: f }]))
+  })
 })
 
 describe('read-only check', () => {

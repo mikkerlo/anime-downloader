@@ -5,21 +5,23 @@
 // when the user switches language. `code` names the physical key instead, but on
 // Dvorak or AZERTY it is not the letter printed on it. So a key the layout maps
 // to a Latin letter keeps that letter, and any other falls back to its US name.
-// Except punctuation on a letter key: AZERTY types `,` where the US has M, and
-// that press is a comma, not a second M.
+// The same goes for ASCII punctuation: AZERTY types `,` where the US has M and
+// `;` where it has the comma, and those are two keys. Only the shifted half of a
+// US pair is folded, so Shift+[ is `[` and not `{`.
 
+/** Each US punctuation key: unshifted, then shifted. */
 const US_PUNCTUATION: Record<string, string> = {
-  Backquote: '`',
-  Minus: '-',
-  Equal: '=',
-  BracketLeft: '[',
-  BracketRight: ']',
-  Backslash: '\\',
-  Semicolon: ';',
-  Quote: "'",
-  Comma: ',',
-  Period: '.',
-  Slash: '/'
+  Backquote: '`~',
+  Minus: '-_',
+  Equal: '=+',
+  BracketLeft: '[{',
+  BracketRight: ']}',
+  Backslash: '\\|',
+  Semicolon: ';:',
+  Quote: '\'"',
+  Comma: ',<',
+  Period: '.>',
+  Slash: '/?'
 }
 
 /** What `key` holds when an IME or a dead key takes the press. */
@@ -31,10 +33,11 @@ type KeyPress = Pick<KeyboardEvent, 'key'> & Partial<Pick<KeyboardEvent, 'code'>
 export function keyName({ key, code = '' }: KeyPress): string {
   if (key.length !== 1 && !NO_CHARACTER.has(key)) return key
   if (/^[a-z]$/i.test(key)) return key.toUpperCase()
-  const physical = /^(?:Key([A-Z])|Digit(\d))$/.exec(code)
-  if (physical?.[1] && /^[!-~]$/.test(key)) return key
-  if (physical) return physical[1] ?? physical[2]
-  return US_PUNCTUATION[code] ?? key.toUpperCase()
+  const digit = /^Digit(\d)$/.exec(code)?.[1]
+  if (digit) return digit
+  const pair = US_PUNCTUATION[code]
+  if (/^[!-~]$/.test(key) && !pair?.includes(key)) return key
+  return pair?.[0] ?? /^Key([A-Z])$/.exec(code)?.[1] ?? key.toUpperCase()
 }
 
 /** Whether the press is the key a binding names, as typed or by its US name. */

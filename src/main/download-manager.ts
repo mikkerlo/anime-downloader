@@ -1208,7 +1208,7 @@ export class DownloadManager {
    *   **and** its size is `bytesReceived`, or short of it by at most
    *   `PART_IN_FLIGHT_SLACK`. The size half is the one that matters.
    *   `startDownload` stats the `.part` and resumes with
-   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:1923-1928`), so a same-named `.part` left
+   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:1928-1933`), so a same-named `.part` left
    *   by some *other* download is appended to from its own length and nothing
    *   anywhere reports an error — the "adopts someone else's files" hazard.
    *   Equality would be the wrong test, though, because the counter legitimately
@@ -1237,7 +1237,7 @@ export class DownloadManager {
    * `busy` is separate because a `downloading` item or a `merging` merge cannot
    * be settled by looking at files at all: both hold their paths in locals taken
    * under the old root, and `mkdirSync(…, { recursive: true })`
-   * (`src/main/download-manager.ts:1919`)
+   * (`src/main/download-manager.ts:1924`)
    * recreates a dead mount path rather than failing, so a live write may be
    * landing somewhere that is neither the old drive nor the new one. The caller
    * refuses on it.
@@ -1863,9 +1863,14 @@ export class DownloadManager {
       if (this.exportMergesCancelled.delete(jobId)) throw mergeAbortError()
       if (this.destroyed) throw new MergeQuitError()
       if (this.isMergeHeld()) return 'held'
-      if (!(await exists(opts.videoPath))) return 'gone'
+      // Registered before the await, or `cancelExportMerge` finds the job nowhere.
       this.activeMergeOwner = 'export'
       this.activeExportJobId = jobId
+      const found = await exists(opts.videoPath)
+      if (this.exportMergesCancelled.has(jobId)) throw mergeAbortError()
+      if (this.destroyed) throw new MergeQuitError()
+      if (this.isMergeHeld()) return 'held'
+      if (!found) return 'gone'
       opts.onAcquired?.()
       try {
         return await this.runFfmpeg({

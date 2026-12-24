@@ -15,6 +15,10 @@ describe('keyName', () => {
     ['AZERTY: the key that types a', { key: 'a', code: 'KeyQ' }, 'A'],
     ['AZERTY: the comma on the US M key', { key: ',', code: 'KeyM' }, ','],
     ['AZERTY: that key, shifted', { key: '?', code: 'KeyM' }, '?'],
+    ['AZERTY: the semicolon on the US comma key', { key: ';', code: 'Comma' }, ';'],
+    ['AZERTY: a dead key', { key: 'Dead', code: 'BracketLeft' }, '['],
+    ['US [, shifted', { key: '{', code: 'BracketLeft' }, '['],
+    ['US 1, shifted', { key: '!', code: 'Digit1' }, '1'],
     ['Dvorak: the period on the US E key', { key: '.', code: 'KeyE' }, '.'],
     ['a named key', { key: 'ArrowLeft', code: 'ArrowLeft' }, 'ArrowLeft'],
     ['Space', { key: ' ', code: 'Space' }, ' ']
@@ -30,6 +34,10 @@ describe('isKey', () => {
   })
   it('still matches a binding recorded as a non-Latin letter by an older version', () => {
     expect(isKey({ key: 'л', code: 'KeyK' }, 'Л')).toBe(true)
+  })
+  it('keeps the AZERTY comma and semicolon apart', () => {
+    expect(isKey({ key: ';', code: 'Comma' }, ',')).toBe(false)
+    expect(isKey({ key: ',', code: 'KeyM' }, ',')).toBe(true)
   })
   it('does not match the physical position on a Latin layout', () => {
     expect(isKey({ key: 't', code: 'KeyK' }, 'K')).toBe(false)

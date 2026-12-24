@@ -110,13 +110,11 @@ export function createFingerprintCache(deps: {
     }
   }
 
-  async function animeIds(): Promise<number[]> {
-    try {
-      const names = await fsPromises.readdir(dir)
-      return names.flatMap((n) => FILE_RE.exec(n)?.[1] ?? []).map(Number)
-    } catch {
-      return []
-    }
+  /** Of the files, and of rows that are only in memory because their save failed. */
+  async function animeIds(): Promise<Set<number>> {
+    const names = await fsPromises.readdir(dir).catch(() => [] as string[])
+    const onDisk = names.flatMap((n) => FILE_RE.exec(n)?.[1] ?? []).map(Number)
+    return new Set([...onDisk, ...loaded.keys()])
   }
 
   async function prune(animeId: number, drop: (key: string) => boolean): Promise<number> {

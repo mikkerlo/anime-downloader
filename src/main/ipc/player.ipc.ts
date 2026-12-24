@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { randomUUID } from 'crypto'
 import { type ChildProcess } from 'child_process'
-import Ffmpeg from 'fluent-ffmpeg'
+import { FfmpegCommand } from '../lib/ffmpeg-command'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/ipc/channels'
 import { VIDEO_EXT_RE, VIDEO_EXT_OR_PART_RE } from '@shared/episode-files'
 import { sanitizeFilename } from '../download-manager'
@@ -404,11 +404,9 @@ export function register({
       const baseName = path.basename(mkvPath, path.extname(mkvPath))
       const mp4Path = path.join(streamingService.tmpDir, `${baseName}-${stamp}.mp4`)
 
-      Ffmpeg.setFfmpegPath(ffmpegPath)
-
       const remuxPromise = new Promise<void>((resolve, reject) => {
-        Ffmpeg(mkvPath)
-          .outputOptions(['-c', 'copy', '-movflags', '+faststart'])
+        new FfmpegCommand(mkvPath, ffmpegPath)
+          .outputOptions('-c', 'copy', '-movflags', '+faststart')
           .output(mp4Path)
           .on('error', (err) => {
             console.error('[remux] FFmpeg error:', err.message)
@@ -547,7 +545,7 @@ export function register({
       const contentStart = await offsetPromise
       // Re-read at the reply (#280). The check above the spawn closes the
       // "no ffmpeg is spawned behind a sweep" hole, but the window reopens
-      // below it: the `Ffmpeg.ffprobe` promise and `await offsetPromise` are
+      // below it: `await openSubtitles(…)` and `await offsetPromise` are
       // two more suspension points, and a cleanup landing in either one DOES
       // find the session and sweeps it — yet the handler would still return a
       // full success payload naming a dead, deregistered `sessionId`, leaving

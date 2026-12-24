@@ -86,7 +86,7 @@ interface MergeCall {
  * Replaces `runFfmpeg` with a promise the test settles by hand. Mirrors the
  * real one's bookkeeping: `activeFfmpegCmd` is published while the "merge" runs
  * and cleared when it settles, and `kill()` rejects the promise the way
- * fluent-ffmpeg's 'error' event does, so `cancelMerge` exercises its real path.
+ * `FfmpegCommand`'s 'error' event does, so `cancelMerge` exercises its real path.
  */
 function stubFfmpeg(dm: DownloadManager): MergeCall[] {
   const internals = dm as unknown as Internals

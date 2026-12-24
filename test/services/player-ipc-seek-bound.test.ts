@@ -78,7 +78,7 @@ describe('player.ipc — the open seek is bounded against the probed duration (#
       smotretApi: {},
       coldStorageService: {},
       mp4StatsService: {},
-      // Empty ffprobe path skips the fluent-ffmpeg subtitle probe, keeping the
+      // Empty ffprobe path skips the subtitle probe, keeping the
       // test hermetic; ffmpeg must be non-empty to pass the availability gate.
       getFfmpegPath: () => '/bin/ffmpeg',
       subtitleCache: noSubtitleCache,

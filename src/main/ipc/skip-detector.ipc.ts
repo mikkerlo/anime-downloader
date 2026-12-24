@@ -2,7 +2,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { ipcMain } from 'electron'
-import Ffmpeg from 'fluent-ffmpeg'
+import { FfmpegCommand } from '../lib/ffmpeg-command'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/ipc/channels'
 import { fingerprintCacheKey, formatChaptersMetadata } from '../skip-detector'
 import type { EpisodeInput, ShowSkipDetections, EpisodeSkipDetection } from '../skip-detector'
@@ -179,11 +179,9 @@ export function register({
 
         await fs.promises.writeFile(chaptersMetaFile, chaptersMeta, 'utf8')
         await new Promise<void>((resolve, reject) => {
-          Ffmpeg.setFfmpegPath(ffmpegPath)
-          Ffmpeg(ep.filePath)
+          new FfmpegCommand(ep.filePath, ffmpegPath)
             .input(chaptersMetaFile)
-            .outputOptions('-y')
-            .outputOptions(['-map', '0', '-map_chapters', '1', '-c', 'copy'])
+            .outputOptions('-map', '0', '-map_chapters', '1', '-c', 'copy')
             .output(tmpOut)
             .on('end', () => resolve())
             .on('error', reject)

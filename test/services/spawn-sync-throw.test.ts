@@ -15,6 +15,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { verifyBinary, checkFfmpegAt, type BinaryCheck } from '../../src/main/ffmpeg-binaries'
 import { probeDuration } from '../../src/main/lib/probe-duration'
+import { FfmpegCommand, probeMedia } from '../../src/main/lib/ffmpeg-command'
 import { NEEDS_ROSETTA } from '../../src/main/lib/spawn-failure'
 import {
   createBinariesStep,
@@ -352,5 +353,28 @@ describe('the copy-seek timestamp probes with a synchronous spawn throw (#652)',
     // Both readFirstProbeLine runs (ffmpeg throws first) and both probeFileHead runs.
     expect(armed.calls.filter((p) => p === ffmpeg)).toHaveLength(3)
     expect(armed.calls.filter((p) => p === ffprobe)).toHaveLength(2)
+  })
+})
+
+describe('FfmpegCommand and probeMedia with a synchronous spawn throw', () => {
+  it('run() returns, then reports one error and no start; probeMedia rejects', async () => {
+    onPlatform('darwin')
+    const ffmpeg = armedBinary('ffmpeg', 'EBADARCH')
+    const ffprobe = armedBinary('ffprobe', 'EBADARCH')
+    const events: string[] = []
+    const err = await new Promise<Error>((resolve) => {
+      new FfmpegCommand('/x.mp4', ffmpeg)
+        .output('/x.mkv')
+        .on('start', () => events.push('start'))
+        .on('error', (e) => {
+          events.push('error')
+          resolve(e)
+        })
+        .run()
+      events.push('returned')
+    })
+    expect(events).toEqual(['returned', 'error'])
+    expect(err.message).toBe('spawn Unknown system error -86')
+    await expect(probeMedia(ffprobe, '/x.mkv')).rejects.toThrow('spawn Unknown system error -86')
   })
 })

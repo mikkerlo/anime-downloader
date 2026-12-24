@@ -1,7 +1,7 @@
-// A fake fluent-ffmpeg for the ffmpeg-mutex and export-merge tests (#576),
+// A fake `FfmpegCommand` for the ffmpeg-mutex and export-merge tests (#576),
 // handed in through `DownloadManager.setFfmpegDriver`. Each command records
 // every builder call, runs only when the test says so (`finish` / `fail`),
-// and, like fluent-ffmpeg, reports a kill as an 'error'.
+// and, like the real one, reports a kill as an 'error'.
 
 import { EventEmitter } from 'events'
 import * as fs from 'fs'
@@ -46,7 +46,7 @@ export class FakeCommand extends EventEmitter {
   }
   kill(signal: string): this {
     this.signals.push(signal)
-    // fluent-ffmpeg reports the killed process as an error, after the kill.
+    // The real one reports the killed process as an error, after the kill.
     setTimeout(() => this.fail(`ffmpeg was killed with signal ${signal}`), 0)
     return this
   }
@@ -61,8 +61,9 @@ export class FakeCommand extends EventEmitter {
     return this.calls.flatMap((c) => c.args.flat().map(String))
   }
 
+  /** Against the fake probe's 60 s. */
   progress(percent: number): void {
-    this.emit('progress', { percent })
+    this.emit('progress', { timemark: `00:00:${(percent * 60) / 100}` })
   }
 
   /** ffmpeg exits 0: writes `bytes` to the output first. */

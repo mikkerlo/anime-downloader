@@ -839,6 +839,7 @@ const sharedLibraryImport = createSharedLibraryImportService({
 const skipAnalysisService = createSkipAnalysisService({
   store,
   scanEpisodeFiles: fileScanner.scanEpisodeFilesAsync,
+  isIncompleteFile: (p) => downloadManager.isIncompleteFile(p),
   fingerprints: createFingerprintCache({
     dir: path.join(app.getPath('userData'), 'skip-fingerprints'),
     store

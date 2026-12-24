@@ -25,6 +25,7 @@ describe('SkipAnalysisService', () => {
   let store: InMemoryStorage
   let broadcasts: { channel: string; args: unknown[] }[]
   let scanResult: SkipAnalysisFileCheckResult
+  let incomplete: string[]
   let svc: SkipAnalysisService
   let dir: string
   let fingerprints: ReturnType<typeof createFingerprintCache>
@@ -43,11 +44,13 @@ describe('SkipAnalysisService', () => {
     })
     broadcasts = []
     scanResult = {}
+    incomplete = []
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skip-analysis-'))
     fingerprints = createFingerprintCache({ dir: path.join(dir, 'fp'), store })
     svc = createSkipAnalysisService({
       store,
       scanEpisodeFiles: async () => scanResult,
+      isIncompleteFile: (p) => incomplete.includes(p),
       fingerprints,
       matcher: inProcessSkipMatcher,
       sanitizeFilename: (s) => s,
@@ -186,6 +189,14 @@ describe('SkipAnalysisService', () => {
       const ep = await svc.buildAutoSkipEpisodes('show')
       expect(ep.map((e) => e.episodeInt)).toEqual(['1', '2', '10'])
       expect(ep[1].filePath).toBe('/x/show - 02.mkv') // mkv preferred
+    })
+    it('leaves out an episode whose file a merge found cut short (#815)', async () => {
+      scanResult = {
+        'show - 01': [{ type: 'mp4', filePath: '/x/show - 01.mp4' }],
+        'show - 02': [{ type: 'mp4', filePath: '/x/show - 02.mp4' }]
+      }
+      incomplete = ['/x/show - 02.mp4']
+      expect((await svc.buildAutoSkipEpisodes('show')).map((e) => e.episodeInt)).toEqual(['1'])
     })
     it('skips entries whose folder name does not match', async () => {
       scanResult = { 'other - 01': [{ type: 'mp4', filePath: '/x/other - 01.mp4' }] }

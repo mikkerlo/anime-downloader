@@ -14,6 +14,8 @@ import { fetchWithTimeout } from './lib/net'
 import { isNetworkError } from './lib/errors'
 import { createListenerSet } from './lib/listener-set'
 import { createMutex } from './lib/async-mutex'
+import { INPUT_READ_ERROR } from './lib/ffmpeg-stderr'
+import { countVideoPackets, probeVideoTrack, type VideoTrack } from './lib/probe-duration'
 import { subtitleMeta } from './lib/subtitle-meta'
 
 interface RunFfmpegOptions {
@@ -68,6 +70,23 @@ export class MergeQuitError extends Error {
   }
 }
 
+/** How much shorter than its input a merged video track may be. */
+export const MERGE_DURATION_TOLERANCE_S = 1
+
+/**
+ * `runFfmpeg`'s rejection when ffmpeg reached the end of a file that stops too
+ * early (#815). The download is what's bad, so merging it again can't help.
+ */
+export class IncompleteInputError extends Error {
+  constructor(detail: string) {
+    super(`The downloaded file looks incomplete (${detail}). Re-download it.`)
+    this.name = 'IncompleteInputError'
+  }
+}
+
+const shortOf = (got: number, expected: number): IncompleteInputError =>
+  new IncompleteInputError(`${got.toFixed(1)} s of ${expected.toFixed(1)} s`)
+
 /**
  * The `FfmpegCommand` surface `runFfmpeg` drives (#516). Injectable through
  * `setFfmpegDriver` so a test can hand in a fake command and run the real
@@ -78,6 +97,17 @@ export class MergeQuitError extends Error {
 export interface FfmpegDriver {
   createCommand: (input: string, ffmpegPath: string) => FfmpegCommand
   probeDuration: (ffmpegPath: string, ffprobePath: string, videoPath: string) => Promise<number>
+  /** The first video track (#815), or null when it can't be told. */
+  probeVideoTrack: (
+    ffprobePath: string,
+    file: string,
+    signal?: AbortSignal
+  ) => Promise<VideoTrack | null>
+  countVideoPackets: (
+    ffprobePath: string,
+    file: string,
+    signal?: AbortSignal
+  ) => Promise<number | null>
   setPriority: (pid: number, priority: number) => void
   unlinkSync: (file: string) => void
 }
@@ -111,6 +141,18 @@ async function probeDuration(
 const DEFAULT_FFMPEG_DRIVER: FfmpegDriver = {
   createCommand: (input, ffmpegPath) => new FfmpegCommand(input, ffmpegPath),
   probeDuration,
+  probeVideoTrack: async (ffprobePath, file, signal) => {
+    const track = await probeVideoTrack(ffprobePath, file, signal)
+    if (!('error' in track)) return track
+    console.warn(`[ffprobe] No video track length for ${file}: ${track.error}`)
+    return null
+  },
+  countVideoPackets: async (ffprobePath, file, signal) => {
+    const count = await countVideoPackets(ffprobePath, file, signal)
+    if (!('error' in count)) return count.packets
+    console.warn(`[ffprobe] Could not count the packets of ${file}: ${count.error}`)
+    return null
+  },
   setPriority: (pid, priority) => os.setPriority(pid, priority),
   unlinkSync: (file) => fs.unlinkSync(file)
 }
@@ -182,6 +224,8 @@ export interface DownloadItem {
   totalBytes: number
   speed: number
   error?: string
+  /** The finished `.mp4` turned out to be cut short when it was merged (#815). */
+  incompleteFile?: boolean
 }
 
 export interface EpisodeGroup {
@@ -439,6 +483,8 @@ export class DownloadManager {
   // persists or completes once the queue has been written for the last time.
   private destroyed = false
   private activeMergeOutputPath: string | null = null
+  // The check of a merged file, after its ffmpeg exited (#815).
+  private activeMergeCheck: AbortController | null = null
   private ffmpegDriver: FfmpegDriver = DEFAULT_FFMPEG_DRIVER
   private onSubtitlesMerged: (mkvPath: string, assPath: string) => Promise<void> = async () => {}
   // One ffmpeg at a time (#576): taken per merge — one queue group, one scan
@@ -917,6 +963,7 @@ export class DownloadManager {
     if (item && (item.status === 'paused' || item.status === 'failed')) {
       item.status = 'queued'
       item.error = undefined
+      item.incompleteFile = undefined
       this.schedulePersist()
       this.processQueue()
     }
@@ -975,6 +1022,7 @@ export class DownloadManager {
     item.totalBytes = 0
     item.speed = 0
     item.error = undefined
+    item.incompleteFile = undefined
     item.status = 'queued'
     this.schedulePersist()
     this.processQueue()
@@ -1039,9 +1087,7 @@ export class DownloadManager {
       // is now conditional instead of returning out of the whole method, so
       // the pending-merge status reset below always runs.
       if (this.merging) this.cancelledMerges.add(translationId)
-      if (this.activeFfmpegCmd && this.activeMergeTranslationId === translationId) {
-        this.activeFfmpegCmd.kill('SIGKILL')
-      }
+      if (this.activeMergeTranslationId === translationId) this.stopActiveMerge()
       // Also cancel pending merges by resetting their status
       this.mergeStatuses.delete(translationId)
       return
@@ -1051,10 +1097,16 @@ export class DownloadManager {
     // so a Cancel pressed while duration is being probed or between two groups
     // is not lost. An export's merge (#576) isn't the queue's to cancel.
     if (this.merging) this.mergeCancelled = true
-    if (this.activeFfmpegCmd && this.activeMergeOwner !== 'export') {
-      this.mergeCancelled = true
-      this.activeFfmpegCmd.kill('SIGKILL')
+    if (this.activeMergeOwner !== 'export') {
+      if (this.activeFfmpegCmd) this.mergeCancelled = true
+      this.stopActiveMerge()
     }
+  }
+
+  /** Kills the running merge's ffmpeg, or ends the check of its output (#815). */
+  private stopActiveMerge(): void {
+    this.activeFfmpegCmd?.kill('SIGKILL')
+    this.activeMergeCheck?.abort()
   }
 
   /**
@@ -1066,7 +1118,7 @@ export class DownloadManager {
     if (this.activeMergeOwner === 'export' && this.activeExportJobId === jobId) {
       // Before the spawn (probing), the flag stops it after the probe.
       this.exportMergesCancelled.add(jobId)
-      this.activeFfmpegCmd?.kill('SIGKILL')
+      this.stopActiveMerge()
       return
     }
     const waiting = this.exportMergesWaiting.get(jobId)
@@ -1204,7 +1256,7 @@ export class DownloadManager {
    *   **and** its size is `bytesReceived`, or short of it by at most
    *   `PART_IN_FLIGHT_SLACK`. The size half is the one that matters.
    *   `startDownload` stats the `.part` and resumes with
-   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:1915-1920`), so a same-named `.part` left
+   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:2067-2072`), so a same-named `.part` left
    *   by some *other* download is appended to from its own length and nothing
    *   anywhere reports an error — the "adopts someone else's files" hazard.
    *   Equality would be the wrong test, though, because the counter legitimately
@@ -1233,7 +1285,7 @@ export class DownloadManager {
    * `busy` is separate because a `downloading` item or a `merging` merge cannot
    * be settled by looking at files at all: both hold their paths in locals taken
    * under the old root, and `mkdirSync(…, { recursive: true })`
-   * (`src/main/download-manager.ts:1911`)
+   * (`src/main/download-manager.ts:2063`)
    * recreates a dead mount path rather than failing, so a live write may be
    * landing somewhere that is neither the old drive nor the new one. The caller
    * refuses on it.
@@ -1536,6 +1588,11 @@ export class DownloadManager {
           if (this.mergeCancelled || this.cancelledMerges.has(group.translationId)) {
             this.mergeStatuses.delete(group.translationId)
             console.log(`[merge] Cancelled: ${mkvFilename}`)
+          } else if (err instanceof IncompleteInputError) {
+            this.mergeStatuses.delete(group.translationId)
+            this.failIncompleteDownload(group.video.id, err.message)
+            console.error(`[merge] Incomplete input: ${group.video.filename} - ${err.message}`)
+            this.schedulePersist()
           } else {
             const msg = err instanceof Error ? err.message : 'Unknown error'
             this.mergeStatuses.set(group.translationId, { status: 'failed', error: msg })
@@ -1593,12 +1650,100 @@ export class DownloadManager {
     return held
   }
 
+  /**
+   * A merge found the downloaded video cut short (#815). The merge has nothing to
+   * retry, so the video item fails instead: its row offers Retry and Restart, and
+   * the pass skips the group until the file has been downloaded again. The
+   * sources stay; the `.ass` is what that later merge needs.
+   */
+  private failIncompleteDownload(videoId: string, message: string): void {
+    const item = this.queue.find((i) => i.id === videoId)
+    // Cancelled, or queued again, while the merge ran.
+    if (item?.status !== 'completed') return
+    item.status = 'failed'
+    item.error = message
+    item.incompleteFile = true
+    // There is no `.part`, and these would say there should be one.
+    item.bytesReceived = 0
+    item.totalBytes = 0
+  }
+
+  /** Whether `filePath` is a downloaded video a merge found cut short (#815). */
+  isIncompleteFile(filePath: string): boolean {
+    return this.queue.some(
+      (i) => i.incompleteFile === true && path.join(this.downloadDir, i.filename) === filePath
+    )
+  }
+
+  /**
+   * Rejects when a merge that exited 0 didn't get the whole input (#815): ffmpeg
+   * takes a file that stops early for one that ends there. In order:
+   *
+   * 1. A read error (an unplugged drive, a dropped share) says nothing about the
+   *    file, so it is an ordinary failure that the next pass retries.
+   * 2. A merged video track more than a second shorter than the input's is
+   *    incomplete.
+   * 3. That can miss a cut: a stream copy keeps the pictures an edit list hides,
+   *    which can outweigh the missing ones. So when ffmpeg called the input
+   *    damaged, a copy's packets are counted against the input's index as well.
+   * 4. With nothing to compare, ffmpeg's complaint decides.
+   */
+  private async verifyMergedOutput(
+    { ffprobePath, outputPath, codec = 'copy', stopped }: RunFfmpegOptions,
+    input: VideoTrack | null,
+    warnings: readonly string[]
+  ): Promise<void> {
+    const check = new AbortController()
+    this.activeMergeCheck = check
+    const stillWanted = (): void => {
+      if (this.destroyed) throw new Error('destroyed')
+      if (check.signal.aborted || stopped?.()) throw mergeAbortError()
+    }
+    try {
+      stillWanted()
+      const readError = warnings.find((line) => INPUT_READ_ERROR.test(line))
+      if (readError) throw new Error(`Reading the video failed: ${readError}`)
+
+      const driver = this.ffmpegDriver
+      const output = await driver.probeVideoTrack(ffprobePath, outputPath, check.signal)
+      stillWanted()
+      const damage = /partial file|corrupt input packet/.exec(warnings.join('\n'))?.[0]
+      const comparable = input !== null && output !== null
+      if (comparable && output.duration < input.duration - MERGE_DURATION_TOLERANCE_S) {
+        throw shortOf(output.duration, input.duration)
+      }
+      if (!damage) return
+      if (comparable && codec !== 'copy') {
+        console.warn(`[merge] ffmpeg reported "${damage}", but ${outputPath} has its full length`)
+        return
+      }
+      if (comparable && input.frames !== null && input.frameRate !== null) {
+        const packets = await driver.countVideoPackets(ffprobePath, outputPath, check.signal)
+        stillWanted()
+        if (packets !== null) {
+          const missing = (input.frames - packets) / input.frameRate
+          if (missing > MERGE_DURATION_TOLERANCE_S) {
+            throw shortOf(packets / input.frameRate, input.frames / input.frameRate)
+          }
+          console.warn(`[merge] ffmpeg reported "${damage}"; ${missing.toFixed(2)} s is missing`)
+          return
+        }
+      }
+      throw new IncompleteInputError(`ffmpeg: ${damage}`)
+    } finally {
+      this.activeMergeCheck = null
+    }
+  }
+
   private async runFfmpeg(opts: RunFfmpegOptions): Promise<RunFfmpegOutcome> {
     const { ffmpegPath, ffprobePath, videoPath, outputPath, subMeta, onPercent } = opts
     const subtitlePath = opts.subtitlePath ?? null
     const videoCodec = opts.codec ?? 'copy'
     const driver = this.ffmpegDriver
-    const totalDuration = await driver.probeDuration(ffmpegPath, ffprobePath, videoPath)
+    const [totalDuration, inputTrack] = await Promise.all([
+      driver.probeDuration(ffmpegPath, ffprobePath, videoPath),
+      driver.probeVideoTrack(ffprobePath, videoPath)
+    ])
     console.log(`[merge] Probed duration: ${totalDuration}s for ${videoPath}`)
     const withSubtitles = subtitlePath !== null && (await exists(subtitlePath))
     // Re-checked after the probe (#516): the caller's gate ran before it, and
@@ -1607,6 +1752,13 @@ export class DownloadManager {
     if (this.destroyed) throw new Error('destroyed')
     if (this.isMergeHeld()) return 'held'
     if (opts.stopped?.()) throw mergeAbortError()
+
+    const clearActive = (): void => {
+      this.activeFfmpegCmd = null
+      this.activeMergeTranslationId = null
+      this.activeMergeOutputPath = null
+      this.activeMergeOwner = null
+    }
 
     return new Promise((resolve, reject) => {
       const cmd = driver
@@ -1656,22 +1808,20 @@ export class DownloadManager {
           onPercent?.(Math.min(100, Math.round(pct)))
         })
         .on('end', () => {
+          // Only the command: until the output is checked (#815), Cancel still has
+          // to find this merge and `destroy()` still has to remove its output.
           this.activeFfmpegCmd = null
-          this.activeMergeTranslationId = null
-          this.activeMergeOutputPath = null
-          this.activeMergeOwner = null
           // ffmpeg can exit 0 just before `destroy()` and have 'end' arrive
           // after it, once stderr closes. `destroy()` has then unlinked this
           // finished output, so resolving would let the caller unlink the
           // sources as well and record a merge with no file on disk (#516).
-          if (this.destroyed) reject(new Error('destroyed'))
-          else resolve('done')
+          // The check rejects then, before and after each of its probes.
+          this.verifyMergedOutput(opts, inputTrack, cmd.inputWarnings)
+            .finally(clearActive)
+            .then(() => resolve('done'), reject)
         })
         .on('error', (err) => {
-          this.activeFfmpegCmd = null
-          this.activeMergeTranslationId = null
-          this.activeMergeOutputPath = null
-          this.activeMergeOwner = null
+          clearActive()
           reject(err)
         })
 
@@ -1789,6 +1939,8 @@ export class DownloadManager {
             // Quit (#516): `destroy()` killed this merge and unlinked its output;
             // the source stays, so the next scan picks the file up again.
             if (this.destroyed) break
+            // A partial output would pass for "already merged" in the next scan.
+            await removeFile(item.outputPath)
             const msg = err instanceof Error ? err.message : 'Unknown error'
             result.failed.push(`${item.label}: ${msg}`)
             console.error(`[scan-merge] Failed: ${item.label} - ${msg}`)
@@ -2291,15 +2443,15 @@ export class DownloadManager {
     // .mkv may sit at the final path. After the persist above, so the queue
     // keeps this group 'merging' for the boot fallback; the kill's rejection
     // takes the `destroyed` branches, which persist nothing.
-    if (this.activeFfmpegCmd) {
-      try {
-        this.activeFfmpegCmd.kill('SIGKILL')
-      } catch (err) {
-        console.warn('[merge] Could not kill ffmpeg on quit:', err)
-      }
-      if (this.activeMergeOutputPath) {
-        unlinkKilledOutput(this.activeMergeOutputPath, this.ffmpegDriver.unlinkSync)
-      }
+    try {
+      this.stopActiveMerge()
+    } catch (err) {
+      console.warn('[merge] Could not kill ffmpeg on quit:', err)
+    }
+    // Also while the finished output is being checked (#815), with no ffmpeg left:
+    // for a scan nothing else would remove it.
+    if (this.activeMergeOutputPath) {
+      unlinkKilledOutput(this.activeMergeOutputPath, this.ffmpegDriver.unlinkSync)
     }
   }
 

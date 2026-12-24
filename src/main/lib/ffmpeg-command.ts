@@ -7,9 +7,11 @@
 
 import { execFile, spawn, type ChildProcess } from 'child_process'
 import { EventEmitter } from 'events'
+import { INPUT_DAMAGE_LINE, INPUT_READ_ERROR } from './ffmpeg-stderr'
 
 /** How much of stderr an error message can draw on. */
 const STDERR_LINES = 100
+const INPUT_WARNINGS = 10
 
 export interface FfmpegProgress {
   /** `HH:MM:SS.ss` of the output written so far. */
@@ -30,6 +32,11 @@ interface Events {
  */
 export class FfmpegCommand extends EventEmitter<Events> {
   ffmpegProc?: ChildProcess
+  /**
+   * The stderr lines that say the input was short, damaged or unreadable (#815).
+   * ffmpeg still exits 0 then, so `end` doesn't mean the output is complete.
+   */
+  readonly inputWarnings: string[] = []
   private readonly inputs: string[]
   private readonly codecs: string[] = []
   private readonly options: string[] = []
@@ -80,6 +87,18 @@ export class FfmpegCommand extends EventEmitter<Events> {
     ]
   }
 
+  /** Capped, but a read error is always kept: it changes what the others mean. */
+  private noteInputWarning(line: string): void {
+    const readError = INPUT_READ_ERROR.test(line)
+    if (!readError && !INPUT_DAMAGE_LINE.test(line)) return
+    if (
+      this.inputWarnings.length < INPUT_WARNINGS ||
+      (readError && !this.inputWarnings.some((l) => INPUT_READ_ERROR.test(l)))
+    ) {
+      this.inputWarnings.push(line)
+    }
+  }
+
   run(): void {
     let settled = false
     const settle = (err?: Error): void => {
@@ -114,6 +133,7 @@ export class FfmpegCommand extends EventEmitter<Events> {
         if (timemark) {
           if (!settled) this.emit('progress', { timemark })
         } else if (line) {
+          this.noteInputWarning(line)
           lines.push(line)
           if (lines.length > STDERR_LINES) lines.shift()
         }
@@ -122,6 +142,7 @@ export class FfmpegCommand extends EventEmitter<Events> {
     proc.on('error', settle)
     // `close`, not `exit`: by then stderr is complete and the output is closed.
     proc.on('close', (code, signal) => {
+      if (rest) this.noteInputWarning(rest)
       if (signal) settle(new Error(`ffmpeg was killed with signal ${signal}`))
       else if (code) {
         if (rest) lines.push(rest)

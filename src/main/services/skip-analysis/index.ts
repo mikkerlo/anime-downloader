@@ -28,7 +28,7 @@ const STREAM_DETECT_DEADLINE_MS = 120_000
 // lives in one place rather than being inlined twice — two copies had already
 // been edited as a pair once and would drift on the next pass. Deliberately
 // generic: an empty path means *any* of "the bootstrap download is still in
-// flight" (`src/main/index.ts:1255` is fire-and-forget), "the download failed",
+// flight" (`src/main/index.ts:1256` is fire-and-forget), "the download failed",
 // or "this platform has no fpcalc asset at all" (32-bit Windows). The old text
 // advised a restart, which is wrong for the first and third of those.
 const FPCALC_UNAVAILABLE_MESSAGE =
@@ -38,6 +38,8 @@ export interface SkipAnalysisServiceDeps {
   store: StorageService
   /** The async scanner: the folders can be on a drive that has to spin up. */
   scanEpisodeFiles: (animeName: string) => Promise<SkipAnalysisFileCheckResult>
+  /** A download a merge found cut short (#815): left out of an automatic analysis. */
+  isIncompleteFile?: (filePath: string) => boolean
   fingerprints: FingerprintCache
   /** Runs the comparison off the main thread. */
   matcher: SkipMatcher
@@ -128,6 +130,7 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
   const {
     store,
     scanEpisodeFiles,
+    isIncompleteFile,
     fingerprints,
     matcher,
     sanitizeFilename,
@@ -272,6 +275,7 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
       const mkv = files.find((f) => f.type === 'mkv')
       const pick = mkv || files[0]
       if (!pick || !pick.filePath) continue
+      if (isIncompleteFile?.(pick.filePath)) continue
       if (inputs.some((e) => e.episodeInt === episodeInt)) continue
       inputs.push({ episodeInt, episodeLabel: `Episode ${episodeInt}`, filePath: pick.filePath })
     }

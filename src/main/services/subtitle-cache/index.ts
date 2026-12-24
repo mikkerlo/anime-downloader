@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'crypto'
 import * as fsPromises from 'fs/promises'
 import * as os from 'os'
 import * as path from 'path'
-import { DEMUX_READ_ERROR } from '../../streaming'
+import { DEMUX_READ_ERROR } from '../../lib/ffmpeg-stderr'
 
 /** Subtitle files kept, by last use. A typical `.ass` is 50 KB to 2 MB. */
 const MAX_FILES = 200

@@ -6,11 +6,13 @@
 import { EventEmitter } from 'events'
 import * as fs from 'fs'
 import type { FfmpegDriver } from '../../src/main/download-manager'
+import type { VideoTrack } from '../../src/main/lib/probe-duration'
 
 export class FakeCommand extends EventEmitter {
   readonly inputs: string[]
   readonly calls: { method: string; args: unknown[] }[] = []
   readonly signals: string[] = []
+  readonly inputWarnings: string[] = []
   output_: string | null = null
   ran = false
   settled = false
@@ -91,18 +93,34 @@ export interface FakeFfmpeg {
   unlinks: string[]
   /** Replaces the probe (default: 60 s). */
   setProbe: (fn: (video: string) => Promise<number>) => void
+  /** Replaces the video track probe (default: 60 s for every file). */
+  setTrack: (fn: (file: string, signal?: AbortSignal) => Promise<VideoTrack | null>) => void
+  /** Replaces the packet count (default: every frame is there). */
+  setPackets: (fn: (file: string, signal?: AbortSignal) => Promise<number | null>) => void
   /** Called as each command is created. */
   onCreate: ((cmd: FakeCommand) => void) | null
 }
 
 export function fakeFfmpeg(): FakeFfmpeg {
   let probe: (video: string) => Promise<number> = async () => 60
+  let track: Parameters<FakeFfmpeg['setTrack']>[0] = async () => ({
+    duration: 60,
+    frames: 1440,
+    frameRate: 24
+  })
+  let packets: Parameters<FakeFfmpeg['setPackets']>[0] = async () => 1440
   const f: FakeFfmpeg = {
     commands: [],
     probes: [],
     unlinks: [],
     setProbe: (fn) => {
       probe = fn
+    },
+    setTrack: (fn) => {
+      track = fn
+    },
+    setPackets: (fn) => {
+      packets = fn
     },
     onCreate: null,
     driver: {
@@ -116,6 +134,8 @@ export function fakeFfmpeg(): FakeFfmpeg {
         f.probes.push(video)
         return probe(video)
       },
+      probeVideoTrack: (_ffprobe, file, signal) => track(file, signal),
+      countVideoPackets: (_ffprobe, file, signal) => packets(file, signal),
       setPriority: () => {},
       unlinkSync: (file) => {
         f.unlinks.push(file)

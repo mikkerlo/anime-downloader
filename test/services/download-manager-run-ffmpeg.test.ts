@@ -16,6 +16,7 @@ import {
   type FfmpegDriver,
   type MergeStatus
 } from '../../src/main/download-manager'
+import { settleDisk } from '../helpers/settle-disk'
 
 const FFMPEG = '/fake/ffmpeg'
 const FFPROBE = '/fake/ffprobe'
@@ -101,9 +102,6 @@ class FakeCommand extends EventEmitter {
   }
 }
 
-// Long enough for the merge pass's disk calls, which are asynchronous.
-const flush = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 40))
-
 describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
   let userDataDir: string
   let downloadDir: string
@@ -187,7 +185,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
     it('lowers the merge to PRIORITY_LOW exactly once, with the spawned PID', async () => {
       seedTwo()
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       expect(commands).toHaveLength(1)
       expect(commands[0].ran).toBe(true)
       expect(priorities).toEqual([])
@@ -196,7 +194,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       expect(priorities).toEqual([[4242, PRIORITY_LOW]])
 
       commands[0].emit('end')
-      await flush()
+      await settleDisk()
       commands[1].spawned(4343)
       commands[1].emit('end')
       await cycle
@@ -211,10 +209,10 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       seedTwo()
       priorityError = Object.assign(new Error('setPriority ESRCH'), { code: 'ESRCH' })
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       commands[0].spawned()
       commands[0].emit('end')
-      await flush()
+      await settleDisk()
       commands[1].spawned()
       commands[1].emit('end')
       await cycle
@@ -225,7 +223,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
     it('a hold that rises between run() and spawn still lowers priority, kills nothing and completes', async () => {
       const { aMp4 } = seedTwo()
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       expect(commands[0].ffmpegProc).toBeUndefined()
 
       held = true
@@ -253,16 +251,16 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       probe = () => new Promise<number>((resolve) => (finishProbe = resolve))
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       expect(dm.getMergeStatus(1)).toBe('merging')
 
       held = true
       finishProbe(60)
-      await flush()
+      await settleDisk()
       // Before awaiting the cycle: a spawned command would leave it pending.
       expect(commands).toHaveLength(0)
       await cycle
-      await flush()
+      await settleDisk()
 
       expect(dm.getMergeStatus(1)).toBe('pending')
       expect(fs.existsSync(aMkv)).toBe(true)
@@ -280,10 +278,10 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       probe = () => new Promise<number>((resolve) => (finishProbe = resolve))
 
       const scan = dm.scanAndMerge(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       held = true
       finishProbe(60)
-      await flush()
+      await settleDisk()
       expect(commands).toHaveLength(0)
       const result = await scan
 
@@ -300,13 +298,13 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
     it('persists merging before ffmpeg spawns, with no destroy() at all', async () => {
       seedTwo()
       void dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       expect(commands[0].ran).toBe(true)
       // The app dies here: kill -9 / power loss. Whatever is in queue.json now
       // is what the next boot sees.
       expect(persisted(1)).toBe('merging')
       commands[0].emit('error', new Error('cleanup'))
-      await flush()
+      await settleDisk()
     })
   })
 
@@ -314,7 +312,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
     it("kills the active merge after persisting, unlinks the partial .mkv, and the 'error' that follows undoes nothing", async () => {
       const { aMp4, aMkv } = seedTwo()
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       commands[0].spawned()
       fs.writeFileSync(aMkv, 'partial')
       let persistedAtKill: string | undefined
@@ -330,7 +328,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       // What a real SIGKILL produces.
       commands[0].emit('error', new Error('ffmpeg was killed with signal SIGKILL'))
       await cycle
-      await flush()
+      await settleDisk()
 
       expect(persisted(1)).toBe('merging')
       expect(dm.getMergeStatus(1)).toBe('merging')
@@ -352,7 +350,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       }> {
         const { aMkv } = seedTwo()
         const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-        await flush()
+        await settleDisk()
         commands[0].spawned()
         fs.writeFileSync(aMkv, 'partial')
         const calls: string[] = []
@@ -372,7 +370,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
           finish: async () => {
             commands[0].emit('error', new Error('ffmpeg was killed with signal SIGKILL'))
             await cycle
-            await flush()
+            await settleDisk()
             expect(persisted(1)).toBe('merging')
           }
         }
@@ -455,7 +453,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
     it("kills a merge caught before its PID exists the moment 'start' fires", async () => {
       seedTwo()
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       dm.destroy()
       // fluent-ffmpeg's kill() without ffmpegProc is a silent no-op.
       expect(commands[0].signals).toEqual([])
@@ -475,14 +473,14 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       // sources must stay and nothing may record 'completed'.
       const { aMp4, aMkv } = seedTwo()
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       commands[0].spawned()
       fs.writeFileSync(aMkv, 'finished')
 
       dm.destroy()
       commands[0].emit('end')
       await cycle
-      await flush()
+      await settleDisk()
 
       expect(fs.existsSync(aMp4)).toBe(true)
       expect(fs.existsSync(aMkv)).toBe(false)
@@ -496,13 +494,13 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       let finishProbe!: (d: number) => void
       probe = () => new Promise<number>((resolve) => (finishProbe = resolve))
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       dm.destroy()
       finishProbe(60)
-      await flush()
+      await settleDisk()
       expect(commands).toHaveLength(0)
       await cycle
-      await flush()
+      await settleDisk()
       expect(persisted(1)).toBe('merging')
       expect(fs.existsSync(aMp4)).toBe(true)
     })
@@ -517,7 +515,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       it("does not record the killed file as failed, and starts no next file ('error')", async () => {
         const { a, aMkv } = seedScan()
         const scan = dm.scanAndMerge(FFMPEG, FFPROBE)
-        await flush()
+        await settleDisk()
         commands[0].spawned()
         fs.writeFileSync(aMkv, 'partial')
 
@@ -535,7 +533,7 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
       it("keeps the source when 'end' lands after destroy()", async () => {
         const { a, aMkv } = seedScan()
         const scan = dm.scanAndMerge(FFMPEG, FFPROBE)
-        await flush()
+        await settleDisk()
         commands[0].spawned()
         fs.writeFileSync(aMkv, 'finished')
 

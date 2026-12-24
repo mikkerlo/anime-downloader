@@ -76,7 +76,8 @@ function captureKey(e: KeyboardEvent): void {
   if (e.shiftKey) parts.push('Shift');
   if (e.altKey) parts.push('Alt');
 
-  // Layout-independent, so a shortcut recorded on one layout works on another.
+  // By its US name where the layout types no Latin letter, so a letter recorded on
+  // a Russian layout works on a US one.
   parts.push(keyName(e));
 
   shortcutBindings.value[recordingAction.value] = parts.join('+');

@@ -79,6 +79,29 @@ describe('subtitle cache', () => {
     expect(runs()).toBe(2)
   })
 
+  it('a track cut short by a read error is not cached, though ffmpeg exits 0', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const dropped = create(
+      'for last; do :; done\nprintf "[Script Info] half" > "$last"\n' +
+        'echo "[in#0/matroska,webm @ 0x1] Error during demuxing: Input/output error" >&2'
+    )
+    expect(await dropped.ensure(mkv)).toBeUndefined()
+    expect(await dropped.peek(mkv)).toBeUndefined()
+    expect(fs.readdirSync(path.join(root, 'cache'))).toEqual([])
+    // The drive is back.
+    expect(await create(WRITE).ensure(mkv)).toBe('[Script Info]')
+  })
+
+  it('removes the temp file of a killed run, but not a recent one', async () => {
+    const dir = path.join(root, 'cache')
+    fs.mkdirSync(dir)
+    fs.writeFileSync(path.join(dir, 'a.ass.1.tmp'), 'x')
+    fs.utimesSync(path.join(dir, 'a.ass.1.tmp'), 1, 1)
+    fs.writeFileSync(path.join(dir, 'b.ass.2.tmp'), 'x')
+    await cache.ensure(mkv)
+    expect(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp'))).toEqual(['b.ass.2.tmp'])
+  })
+
   it('a missing file resolves undefined', async () => {
     expect(await cache.ensure(path.join(root, 'gone.mkv'))).toBeUndefined()
   })

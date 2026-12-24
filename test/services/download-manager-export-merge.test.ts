@@ -122,6 +122,8 @@ describe('DownloadManager ffmpeg mutex and mergeForExport (#576)', () => {
       ...over
     }
   }
+  const isBusy = (): boolean =>
+    (dm as unknown as { ffmpegMutex: { isLocked(): boolean } }).ffmpegMutex.isLocked()
   const isExport = (i: number): boolean => ff.commands[i]?.inputs[0].startsWith(exportSrc) ?? false
   const inputName = (i: number): string => path.basename(ff.commands[i].inputs[0])
 
@@ -245,6 +247,34 @@ describe('DownloadManager ffmpeg mutex and mergeForExport (#576)', () => {
       expect(await scan).toEqual({ merged: 1, failed: [] })
     })
   })
+
+  it.each(['queue', 'scan'])(
+    'a %s merge hands over the .mkv and its .ass before deleting the sources',
+    async (kind) => {
+      const base = path.join(downloadDir, 'Show', 's1')
+      fs.mkdirSync(path.dirname(base))
+      fs.writeFileSync(`${base}.mp4`, 'video')
+      fs.writeFileSync(`${base}.ass`, '[Script Info]')
+      if (kind === 'queue') {
+        internals().queue = [
+          makeItem({ filename: 'Show/s1.mp4' }),
+          makeItem({ id: 'subtitle-1', kind: 'subtitle', filename: 'Show/s1.ass' })
+        ]
+        internals().mergeStatuses.set(1, { status: 'pending' })
+      }
+      const seen: string[][] = []
+      dm.setSubtitlesMergedHook(async (mkv, ass) => {
+        seen.push([mkv, ass, fs.readFileSync(mkv, 'utf8'), fs.readFileSync(ass, 'utf8')])
+      })
+      const run =
+        kind === 'queue' ? dm.mergeCompleted(FFMPEG, FFPROBE) : dm.scanAndMerge(FFMPEG, FFPROBE)
+      await until(() => ff.commands.length === 1, 'the merge command')
+      ff.commands[0].finish()
+      await run
+      expect(seen).toEqual([[ff.commands[0].output_, `${base}.ass`, 'merged', '[Script Info]']])
+      expect(fs.existsSync(`${base}.ass`)).toBe(false)
+    }
+  )
 
   describe('cycle semantics, with a queue group waiting behind an export', () => {
     async function exportRunningGroupWaiting(): Promise<{
@@ -373,6 +403,31 @@ describe('DownloadManager ffmpeg mutex and mergeForExport (#576)', () => {
       await until(() => ff.commands.length === 3, 'a later export merge')
       ff.commands[2].finish()
       expect(await again).toBe('done')
+    })
+
+    it('cancelExportMerge during the source check stops the export before ffprobe and ffmpeg', async () => {
+      let probed = false
+      dm.setFfmpegDriver({
+        ...ff.driver,
+        probeDuration: async () => {
+          probed = true
+          return 100
+        }
+      })
+      // The hold check is the last step before the source check's await.
+      dm.setMergeHoldCheck(() => {
+        queueMicrotask(() => dm.cancelExportMerge('job-1'))
+        return false
+      })
+      const outcome = dm.mergeForExport(exportOpts())
+      const settled = outcome.then(
+        () => 'resolved',
+        (err: Error) => err.name
+      )
+      await until(() => ff.commands.length > 0 || probed || !isBusy(), 'the export to settle')
+      expect(probed).toBe(false)
+      expect(ff.commands).toHaveLength(0)
+      expect(await settled).toBe('AbortError')
     })
 
     it('cancelExportMerge kills only its own job, and stops one still waiting before it spawns', async () => {

@@ -146,6 +146,32 @@ describe('useKeyboardShortcuts', () => {
     expect(actions).toEqual(['goDownloads'])
   })
 
+  it.each([
+    ['Cyrillic, on the D key', { ...ev('в'), code: 'KeyD' }],
+    ['Latin', { ...ev('d'), code: 'KeyD' }],
+    ['taken by an IME', { ...ev('Process'), code: 'KeyD' }]
+  ])('a bare-letter binding does not fire while typing in a field: %s', (_name, press) => {
+    const { actions } = setup({ bindings: { goDownloads: 'D' } })
+    const preventDefault = vi.fn()
+    const send = (tagName: string): void =>
+      added?.({ ...press, target: { tagName }, preventDefault } as unknown as KeyboardEvent)
+    send('INPUT')
+    expect(actions).toEqual([])
+    expect(preventDefault).not.toHaveBeenCalled()
+    send('DIV')
+    expect(actions).toEqual(['goDownloads'])
+  })
+
+  it('a function key still fires inside an input', () => {
+    const { actions } = setup({ bindings: { goDownloads: 'F2' } })
+    added?.({
+      ...ev('F2'),
+      target: { tagName: 'INPUT' },
+      preventDefault: vi.fn()
+    } as unknown as KeyboardEvent)
+    expect(actions).toEqual(['goDownloads'])
+  })
+
   it('is suppressed entirely when suppressWhen is truthy', () => {
     const { actions } = setup({ bindings: { back: 'Escape' }, suppressed: true })
     added?.({

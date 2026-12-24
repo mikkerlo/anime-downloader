@@ -124,6 +124,7 @@ describe('createStorageService — in-memory snapshot over electron-store', () =
       expect.objectContaining({ message: expect.stringContaining('EPERM') })
     )
     expect(readDisk().alpha).toBe(1) // the failed write left the disk untouched
+    expect(fs.readdirSync(tmp.dir).filter((f) => f.endsWith('.tmp'))).toEqual([])
     const syncWrite = persistSpy()
     await advance(svc)
     expect(syncWrite).toHaveBeenCalledTimes(1)

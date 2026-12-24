@@ -167,9 +167,12 @@ describe('usePlayerKeyboard — shader bindings', () => {
     expect(dispatcher.calls).toEqual(['shader-mode-a'])
   })
 
-  it('dispatches shader-off on Ctrl+Backquote', () => {
+  it.each([
+    ['`', 'US'],
+    ['ё', 'Russian']
+  ])('Ctrl+%s (%s) turns the shaders off by default', (key) => {
     const { handleKeyDown, dispatcher } = makeKeyboard({ webgpuAvailable: true })
-    handleKeyDown(fakeEvent({ key: 'Backquote', ctrl: true }))
+    handleKeyDown(fakeEvent({ key, code: 'Backquote', ctrl: true }))
     expect(dispatcher.calls).toEqual(['shader-off'])
   })
 

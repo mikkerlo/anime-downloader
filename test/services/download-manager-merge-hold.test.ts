@@ -17,6 +17,7 @@ import {
   type DownloadItem,
   type MergeStatus
 } from '../../src/main/download-manager'
+import { settleDisk } from '../helpers/settle-disk'
 import { createPlayerLockService } from '../../src/main/services/player-lock'
 import { createPlayerPresenceService } from '../../src/main/services/player-presence'
 import {
@@ -111,9 +112,6 @@ function countPasses(dm: DownloadManager): { passes: number } {
   }
   return counter
 }
-
-// Long enough for the merge pass's disk calls, which are asynchronous.
-const flush = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 40))
 
 /**
  * A hold check that throws once it has been asked more often than any finite
@@ -218,7 +216,7 @@ describe('DownloadManager merge hold (#516)', () => {
     })
 
     const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-    await flush()
+    await settleDisk()
     expect(calls.map((c) => c.videoPath)).toEqual([aPath])
 
     // The player opens mid-merge, and another episode's completion arrives.
@@ -246,9 +244,9 @@ describe('DownloadManager merge hold (#516)', () => {
     dm.setMergeHoldCheck(hold.isHeld)
 
     const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-    await flush()
+    await settleDisk()
     calls[0].resolve()
-    await flush()
+    await settleDisk()
     calls[1].resolve()
     await cycle
     expect(calls.map((c) => c.videoPath)).toEqual([aPath, bPath])
@@ -280,7 +278,7 @@ describe('DownloadManager merge hold (#516)', () => {
       dm.setMergeHoldCheck(spinGuard(() => held))
 
       const scan = dm.scanAndMerge(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       expect(calls).toHaveLength(1)
       held = true
       calls[0].resolve()
@@ -304,11 +302,11 @@ describe('DownloadManager merge hold (#516)', () => {
       const calls = stubFfmpeg(dm)
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       ;(dm as unknown as Internals).activeFfmpegCmd = null
       dm.destroy()
       calls[0].resolve()
-      await flush()
+      await settleDisk()
       // Before awaiting the cycle: a second merge would leave it pending.
       expect(calls).toHaveLength(1)
       await cycle
@@ -321,7 +319,7 @@ describe('DownloadManager merge hold (#516)', () => {
       const passes = countPasses(dm)
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       await dm.mergeCompleted(FFMPEG, FFPROBE)
       ;(dm as unknown as Internals).activeFfmpegCmd = null
       dm.destroy()
@@ -347,11 +345,11 @@ describe('DownloadManager merge hold (#516)', () => {
       const calls = stubFfmpeg(dm)
 
       const scan = dm.scanAndMerge(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       ;(dm as unknown as Internals).activeFfmpegCmd = null
       dm.destroy()
       calls[0].resolve()
-      await flush()
+      await settleDisk()
       expect(calls).toHaveLength(1)
       await scan
     })
@@ -417,7 +415,7 @@ describe('DownloadManager merge hold (#516)', () => {
     async function drain(calls: MergeCall[]): Promise<void> {
       let settled = 0
       for (let i = 0; i < 10; i++) {
-        await flush()
+        await settleDisk()
         while (settled < calls.length) calls[settled++].resolve()
       }
     }
@@ -432,7 +430,7 @@ describe('DownloadManager merge hold (#516)', () => {
       expect(calls).toHaveLength(0)
 
       releaseLock()
-      await flush()
+      await settleDisk()
       // The finalize pass ran under the view hold: A renamed, nothing merged.
       expect(fs.existsSync(aFile)).toBe(true)
       expect(dm.getMergeStatus(1)).toBe('pending')
@@ -451,7 +449,7 @@ describe('DownloadManager merge hold (#516)', () => {
       expect(calls).toHaveLength(0)
 
       releaseView()
-      await flush()
+      await settleDisk()
       // The resumed pass merges B and skips A, which is still deferred.
       expect(merged(calls)).toEqual(['ep2.mp4'])
       expect(dm.getMergeStatus(1)).toBe('deferred')

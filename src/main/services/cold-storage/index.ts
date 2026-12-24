@@ -777,14 +777,22 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
     return false
   }
 
+  async function exists(file: string): Promise<boolean> {
+    return fsPromises.access(file).then(
+      () => true,
+      () => false
+    )
+  }
+
   async function moveFileToCold(src: string, dest: string): Promise<void> {
-    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    // Never the sync calls: the cold drive can take seconds to spin up.
+    await fsPromises.mkdir(path.dirname(dest), { recursive: true })
     try {
-      fs.renameSync(src, dest)
+      await fsPromises.rename(src, dest)
     } catch {
       // Cross-filesystem: copy + delete
       await fsPromises.copyFile(src, dest)
-      fs.unlinkSync(src)
+      await fsPromises.unlink(src)
     }
   }
 
@@ -801,7 +809,7 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
     const hotAnimeDir = path.join(hotDir, animeDirName)
     const coldAnimeDir = path.join(coldDir, animeDirName)
 
-    if (!fs.existsSync(hotAnimeDir)) return
+    if (!(await exists(hotAnimeDir))) return
 
     // The exact names `enqueue` writes (`download-manager.ts`: `padStart(2,'0')`
     // then `sanitizeFilename(anime - NN)` + ` [sanitizeFilename(author)]`), plus
@@ -834,11 +842,13 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
     // would read as an error. Filtering also keeps the `.part` shadow guard
     // below reading the directory it already listed.
     try {
-      const files = fs.readdirSync(hotAnimeDir)
+      const files = await fsPromises.readdir(hotAnimeDir)
       for (const file of files) {
         if (!wanted.has(file)) continue
         // Never move .part files or files with in-progress downloads
-        if (file.endsWith('.mp4') && fs.existsSync(path.join(hotAnimeDir, file + '.part'))) continue
+        if (file.endsWith('.mp4') && (await exists(path.join(hotAnimeDir, file + '.part')))) {
+          continue
+        }
         const src = path.join(hotAnimeDir, file)
         // Per file, not per episode (#414). The bare outer catch used to
         // swallow the first failure and abandon every file behind it, so one
@@ -863,7 +873,7 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
     // does (getDownloadDir() re-reads storageMode / hotStorageDir / downloadDir
     // from the store), rather than trusting a path absolutised by the caller.
     const src = path.join(getDownloadDir(), relPath)
-    if (!fs.existsSync(src)) return
+    if (!(await exists(src))) return
     // Log and swallow, exactly as the per-file loop above does, so both movers
     // share one failure policy (#414). handleMergeComplete does not guard this
     // call, and DownloadManager's merge tail drops the promise it returns, so a
@@ -883,15 +893,17 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
     const hotDir = getDownloadDir()
     const result = { moved: 0, failed: [] as string[] }
 
-    if (!coldDir || !fs.existsSync(hotDir)) return result
+    if (!coldDir || !(await exists(hotDir))) return result
 
     // Collect all finished files
     const filesToMove: { src: string; dest: string; label: string }[] = []
-    const animeDirs = fs.readdirSync(hotDir, { withFileTypes: true }).filter((d) => d.isDirectory())
+    const animeDirs = (await fsPromises.readdir(hotDir, { withFileTypes: true })).filter((d) =>
+      d.isDirectory()
+    )
 
     for (const dir of animeDirs) {
       const dirPath = path.join(hotDir, dir.name)
-      const files = fs.readdirSync(dirPath)
+      const files = await fsPromises.readdir(dirPath)
 
       for (const file of files) {
         // Skip .part files (in-progress downloads)

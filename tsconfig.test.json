@@ -21,6 +21,7 @@
     "e2e-shared-library/**/*",
     "src/shared/types/**/*.d.ts",
     "src/preload/types.d.ts",
+    "src/main/env.d.ts",
     "src/renderer/src/env.d.ts",
     "vitest.config.ts",
     "vitest.conformance.config.ts",

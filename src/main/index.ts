@@ -81,6 +81,9 @@ import { registerSyncplayBroadcasts } from './ipc/syncplay-broadcasts'
 
 import { createAnimeCacheService } from './services/anime-cache'
 import { createSkipAnalysisService } from './services/skip-analysis'
+import { createFingerprintCache } from './services/skip-analysis/fingerprint-cache'
+import { createWorkerSkipMatcher } from './lib/skip-matcher'
+import skipMatchWorkerPath from './workers/skip-match.worker?modulePath'
 import { createColdStorageService } from './services/cold-storage'
 import { createShikimoriSyncService } from './services/shikimori-sync'
 import { createTrackerFanOut } from './services/trackers/fan-out'
@@ -829,7 +832,12 @@ const sharedLibraryImport = createSharedLibraryImportService({
 
 const skipAnalysisService = createSkipAnalysisService({
   store,
-  scanEpisodeFiles,
+  scanEpisodeFiles: fileScanner.scanEpisodeFilesAsync,
+  fingerprints: createFingerprintCache({
+    dir: path.join(app.getPath('userData'), 'skip-fingerprints'),
+    store
+  }),
+  matcher: createWorkerSkipMatcher(skipMatchWorkerPath),
   sanitizeFilename,
   broadcast: broadcastToAll,
   signatureUpdatedChannel: EVENT_CHANNELS.SKIP_DETECTOR_SIGNATURE_UPDATED,
@@ -1296,9 +1304,9 @@ async function bootstrap(): Promise<void> {
   // startup as the backstop for anything the file:delete-episode and
   // downloaded-anime-delete hooks miss (external rm, in-place rename,
   // file replaced outside the app, leftover .mp4 cache after merge, etc.).
-  setTimeout(() => {
+  setTimeout(async () => {
     try {
-      const r = skipAnalysisService.sweepFingerprintCache()
+      const r = await skipAnalysisService.sweepFingerprintCache()
       if (r.dropped > 0) {
         console.log(
           `[skip-detector] cache sweep: kept ${r.kept}, dropped ${r.dropped} stale entries`

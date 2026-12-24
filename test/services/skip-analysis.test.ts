@@ -5,6 +5,12 @@ import {
   type SkipAnalysisServiceDeps,
   type SkipAnalysisFileCheckResult
 } from '../../src/main/services/skip-analysis'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { createFingerprintCache } from '../../src/main/services/skip-analysis/fingerprint-cache'
+import { fingerprintCacheKey } from '../../src/main/skip-detector'
+import { inProcessSkipMatcher } from '../helpers/in-process-skip-matcher'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 import type { ShowSkipDetections, EpisodeSkipDetection } from '../../src/main/skip-detector'
 
@@ -20,6 +26,14 @@ describe('SkipAnalysisService', () => {
   let broadcasts: { channel: string; args: unknown[] }[]
   let scanResult: SkipAnalysisFileCheckResult
   let svc: SkipAnalysisService
+  let dir: string
+  let fingerprints: ReturnType<typeof createFingerprintCache>
+
+  const row = { hashes: [1, 2], durationSec: 1, hashesPerSec: 2, cachedAt: 0 }
+  const putRows = async (rows: Record<string, { fileSize: number; fileMtimeMs: number }>) => {
+    for (const [key, r] of Object.entries(rows)) await fingerprints.set(key, { ...row, ...r })
+  }
+  const has = async (key: string) => (await fingerprints.get(key)) !== undefined
 
   beforeEach(() => {
     store = new InMemoryStorage({
@@ -29,9 +43,13 @@ describe('SkipAnalysisService', () => {
     })
     broadcasts = []
     scanResult = {}
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skip-analysis-'))
+    fingerprints = createFingerprintCache({ dir: path.join(dir, 'fp'), store })
     svc = createSkipAnalysisService({
       store,
-      scanEpisodeFiles: () => scanResult,
+      scanEpisodeFiles: async () => scanResult,
+      fingerprints,
+      matcher: inProcessSkipMatcher,
       sanitizeFilename: (s) => s,
       broadcast: (channel, ...args) => broadcasts.push({ channel, args }),
       signatureUpdatedChannel: 'sig-updated',
@@ -40,6 +58,11 @@ describe('SkipAnalysisService', () => {
       getFfmpegPath: () => '',
       getFfprobePath: () => ''
     })
+  })
+
+  afterEach(async () => {
+    await fingerprints.count()
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 
   describe('normalizeDetections', () => {
@@ -65,37 +88,52 @@ describe('SkipAnalysisService', () => {
   })
 
   describe('pruneCacheForEpisode', () => {
-    it('drops only matching prefix and writes when something changed', () => {
-      store.set('skipFingerprintCache', {
+    it('drops only the episode’s rows', async () => {
+      await putRows({
         '1:5:1000:1700000000000': { fileSize: 1, fileMtimeMs: 1 },
         '1:5:2000:1700000000000': { fileSize: 1, fileMtimeMs: 1 },
         '1:6:3000:1700000000000': { fileSize: 1, fileMtimeMs: 1 },
         '2:5:4000:1700000000000': { fileSize: 1, fileMtimeMs: 1 }
       })
-      expect(svc.pruneCacheForEpisode(1, '5')).toBe(2)
-      const after = store.get<Record<string, unknown>>('skipFingerprintCache')!
-      expect(Object.keys(after).sort()).toEqual([
-        '1:6:3000:1700000000000',
-        '2:5:4000:1700000000000'
-      ])
+      expect(await svc.pruneCacheForEpisode(1, '5')).toBe(2)
+      expect(await has('1:5:1000:1700000000000')).toBe(false)
+      expect(await has('1:6:3000:1700000000000')).toBe(true)
+      expect(await has('2:5:4000:1700000000000')).toBe(true)
     })
-    it('returns 0 and is a no-op for invalid input', () => {
-      expect(svc.pruneCacheForEpisode(0, '5')).toBe(0)
-      expect(svc.pruneCacheForEpisode(1, '')).toBe(0)
+    it('returns 0 and is a no-op for invalid input', async () => {
+      expect(await svc.pruneCacheForEpisode(0, '5')).toBe(0)
+      expect(await svc.pruneCacheForEpisode(1, '')).toBe(0)
     })
   })
 
   describe('pruneCacheForAnime', () => {
-    it('drops everything keyed under the anime prefix', () => {
-      store.set('skipFingerprintCache', {
-        '1:5:x:y': { fileSize: 1, fileMtimeMs: 1 },
-        '1:6:x:y': { fileSize: 1, fileMtimeMs: 1 },
-        '2:5:x:y': { fileSize: 1, fileMtimeMs: 1 }
+    it('drops everything keyed under the anime', async () => {
+      await putRows({
+        '1:5:1:1': { fileSize: 1, fileMtimeMs: 1 },
+        '1:6:1:1': { fileSize: 1, fileMtimeMs: 1 },
+        '2:5:1:1': { fileSize: 1, fileMtimeMs: 1 }
       })
-      expect(svc.pruneCacheForAnime(1)).toBe(2)
-      expect(Object.keys(store.get<Record<string, unknown>>('skipFingerprintCache')!)).toEqual([
-        '2:5:x:y'
-      ])
+      expect(await svc.pruneCacheForAnime(1)).toBe(2)
+      expect(await svc.countFingerprints()).toBe(1)
+      expect(await has('2:5:1:1')).toBe(true)
+    })
+  })
+
+  describe('sweepFingerprintCache', () => {
+    it('keeps rows whose file is on disk, and drops stale ones and forgotten shows', async () => {
+      const file = path.join(dir, 'show - 01.mkv')
+      fs.writeFileSync(file, 'video')
+      const st = fs.statSync(file)
+      store.set('downloadedAnime', { '1': { title: 'show' } })
+      scanResult = { 'show - 01': [{ type: 'mkv', filePath: file }] }
+      const live = fingerprintCacheKey(1, '1', st.size, st.mtimeMs)
+      await putRows({
+        [live]: { fileSize: st.size, fileMtimeMs: st.mtimeMs },
+        '1:1:999:1': { fileSize: 999, fileMtimeMs: 1 },
+        '2:1:5:1': { fileSize: 5, fileMtimeMs: 1 }
+      })
+      expect(await svc.sweepFingerprintCache()).toEqual({ kept: 1, dropped: 2 })
+      expect(await has(live)).toBe(true)
     })
   })
 
@@ -136,7 +174,7 @@ describe('SkipAnalysisService', () => {
   })
 
   describe('buildAutoSkipEpisodes', () => {
-    it('prefers mkv over mp4, deduplicates by episodeInt, sorts numerically', () => {
+    it('prefers mkv over mp4, deduplicates by episodeInt, sorts numerically', async () => {
       scanResult = {
         'show - 10': [{ type: 'mp4', filePath: '/x/show - 10.mp4' }],
         'show - 02': [
@@ -145,13 +183,13 @@ describe('SkipAnalysisService', () => {
         ],
         'show - 1': [{ type: 'mp4', filePath: '/x/show - 1.mp4' }]
       }
-      const ep = svc.buildAutoSkipEpisodes('show')
+      const ep = await svc.buildAutoSkipEpisodes('show')
       expect(ep.map((e) => e.episodeInt)).toEqual(['1', '2', '10'])
       expect(ep[1].filePath).toBe('/x/show - 02.mkv') // mkv preferred
     })
-    it('skips entries whose folder name does not match', () => {
+    it('skips entries whose folder name does not match', async () => {
       scanResult = { 'other - 01': [{ type: 'mp4', filePath: '/x/other - 01.mp4' }] }
-      expect(svc.buildAutoSkipEpisodes('show')).toEqual([])
+      expect(await svc.buildAutoSkipEpisodes('show')).toEqual([])
     })
   })
 
@@ -173,7 +211,9 @@ describe('SkipAnalysisService', () => {
     ): SkipAnalysisService {
       return createSkipAnalysisService({
         store,
-        scanEpisodeFiles: () => scanResult,
+        scanEpisodeFiles: async () => scanResult,
+        fingerprints,
+        matcher: inProcessSkipMatcher,
         sanitizeFilename: (s) => s,
         broadcast: (channel, ...args) => broadcasts.push({ channel, args }),
         signatureUpdatedChannel: 'sig-updated',

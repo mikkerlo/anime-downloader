@@ -101,7 +101,8 @@ class FakeCommand extends EventEmitter {
   }
 }
 
-const flush = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 0))
+// Long enough for the merge pass's disk calls, which are asynchronous.
+const flush = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 40))
 
 describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
   let userDataDir: string

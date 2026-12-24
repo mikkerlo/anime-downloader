@@ -1,12 +1,14 @@
-import * as fs from 'fs'
+import * as fsPromises from 'fs/promises'
 import { filenameAliases } from '@shared/filename'
 import type { StorageService } from '../../store/types'
+import type { SkipMatcher } from '../../lib/skip-matcher'
+import type { FingerprintCache } from './fingerprint-cache'
 import {
   analyzeShow,
   detectStream,
+  fingerprintCacheKey,
   type EpisodeInput,
   type ShowSkipDetections,
-  type CachedFingerprint,
   type AnalyzeProgress,
   type EpisodeSkipDetection
 } from '../../skip-detector'
@@ -26,7 +28,7 @@ const STREAM_DETECT_DEADLINE_MS = 120_000
 // lives in one place rather than being inlined twice — two copies had already
 // been edited as a pair once and would drift on the next pass. Deliberately
 // generic: an empty path means *any* of "the bootstrap download is still in
-// flight" (`src/main/index.ts:1239` is fire-and-forget), "the download failed",
+// flight" (`src/main/index.ts:1247` is fire-and-forget), "the download failed",
 // or "this platform has no fpcalc asset at all" (32-bit Windows). The old text
 // advised a restart, which is wrong for the first and third of those.
 const FPCALC_UNAVAILABLE_MESSAGE =
@@ -34,7 +36,11 @@ const FPCALC_UNAVAILABLE_MESSAGE =
 
 export interface SkipAnalysisServiceDeps {
   store: StorageService
-  scanEpisodeFiles: (animeName: string) => SkipAnalysisFileCheckResult
+  /** The async scanner: the folders can be on a drive that has to spin up. */
+  scanEpisodeFiles: (animeName: string) => Promise<SkipAnalysisFileCheckResult>
+  fingerprints: FingerprintCache
+  /** Runs the comparison off the main thread. */
+  matcher: SkipMatcher
   sanitizeFilename: (s: string) => string
   /** Broadcast helper (`broadcastToAll`); used by `dropDetections*` + progress events. */
   broadcast: (channel: string, ...args: unknown[]) => void
@@ -59,17 +65,21 @@ export interface SkipAnalysisService {
   /** Normalize legacy detection rows so callers always see a `local` algorithm block with defaults filled. */
   normalizeDetections(detections: ShowSkipDetections | null): ShowSkipDetections | null
   /** Drop fingerprint cache rows for a specific episode. Returns how many keys were dropped. */
-  pruneCacheForEpisode(animeId: number, episodeInt: string): number
+  pruneCacheForEpisode(animeId: number, episodeInt: string): Promise<number>
   /** Drop fingerprint cache rows for an entire anime. Returns how many keys were dropped. */
-  pruneCacheForAnime(animeId: number): number
+  pruneCacheForAnime(animeId: number): Promise<number>
   /** Reconcile the fingerprint cache against disk; drops entries with no live file backing. */
-  sweepFingerprintCache(): { kept: number; dropped: number }
+  sweepFingerprintCache(): Promise<{ kept: number; dropped: number }>
+  /** How many episodes have a cached fingerprint. */
+  countFingerprints(): Promise<number>
+  /** Keeps an episode's fingerprint across a rewrite of its file. */
+  rekeyFingerprint: FingerprintCache['rekey']
   /** Delete cached detections for an anime; broadcasts a clearing event. Returns true if anything was removed. */
   dropDetectionsForAnime(animeId: number): boolean
   /** Delete one episode's detections; broadcasts the new per-episode map. Returns true if anything was removed. */
   dropDetectionsForEpisode(animeId: number, episodeInt: string): boolean
   /** Build `EpisodeInput[]` from disk (one entry per episodeInt, mkv preferred over mp4). */
-  buildAutoSkipEpisodes(animeName: string): EpisodeInput[]
+  buildAutoSkipEpisodes(animeName: string): Promise<EpisodeInput[]>
   /** Run (or join the in-flight) full-show fingerprint analysis. */
   runSkipAnalysis(animeId: number, episodes: EpisodeInput[]): Promise<ShowSkipDetections>
   /** Status of the single in-flight full-show analysis, or null when idle. */
@@ -118,6 +128,8 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
   const {
     store,
     scanEpisodeFiles,
+    fingerprints,
+    matcher,
     sanitizeFilename,
     broadcast,
     signatureUpdatedChannel,
@@ -153,74 +165,39 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
     }
   }
 
-  function pruneCacheForEpisode(animeId: number, episodeInt: string): number {
-    if (animeId <= 0 || !episodeInt) return 0
-    const cache = store.get('skipFingerprintCache') as Record<string, CachedFingerprint>
-    const prefix = `${animeId}:${episodeInt}:`
-    let dropped = 0
-    for (const key of Object.keys(cache)) {
-      if (key.startsWith(prefix)) {
-        delete cache[key]
-        dropped++
-      }
-    }
-    if (dropped > 0) store.set('skipFingerprintCache', cache)
-    return dropped
+  // The callers don't wait: a row left behind goes with the startup sweep.
+  function pruneFailed(err: unknown): number {
+    console.warn('[skip-detector] cache prune failed:', err)
+    return 0
   }
 
-  function pruneCacheForAnime(animeId: number): number {
+  async function pruneCacheForEpisode(animeId: number, episodeInt: string): Promise<number> {
+    if (animeId <= 0 || !episodeInt) return 0
+    return fingerprints.pruneEpisode(animeId, episodeInt).catch(pruneFailed)
+  }
+
+  async function pruneCacheForAnime(animeId: number): Promise<number> {
     if (animeId <= 0) return 0
-    const cache = store.get('skipFingerprintCache') as Record<string, CachedFingerprint>
-    const prefix = `${animeId}:`
-    let dropped = 0
-    for (const key of Object.keys(cache)) {
-      if (key.startsWith(prefix)) {
-        delete cache[key]
-        dropped++
-      }
-    }
-    if (dropped > 0) store.set('skipFingerprintCache', cache)
-    return dropped
+    return fingerprints.pruneAnime(animeId).catch(pruneFailed)
   }
 
   // Reconcile the cache against disk. Per anime: scan the folder, stat each
   // file, compute the (size, mtime) tuple the cache would key under, and
   // drop any cache entry for that animeId that doesn't match a live file.
   // Anime missing from `downloadedAnime` → all entries for that animeId go.
-  function sweepFingerprintCache(): { kept: number; dropped: number } {
-    const cache = store.get('skipFingerprintCache') as Record<string, CachedFingerprint>
-    const downloaded = store.get('downloadedAnime') as Record<string, { title: string }>
-
-    const byAnimeId = new Map<
-      string,
-      { key: string; episodeInt: string; fileSize: number; fileMtimeMs: number }[]
-    >()
-    for (const [key, val] of Object.entries(cache)) {
-      const parts = key.split(':')
-      if (parts.length < 4) continue
-      const [animeIdStr, episodeInt] = parts
-      const list = byAnimeId.get(animeIdStr) ?? []
-      list.push({ key, episodeInt, fileSize: val.fileSize, fileMtimeMs: val.fileMtimeMs })
-      byAnimeId.set(animeIdStr, list)
-    }
-
-    const next: Record<string, CachedFingerprint> = {}
-    let kept = 0
-    let dropped = 0
-
-    for (const [animeIdStr, entries] of byAnimeId) {
-      const meta = downloaded[animeIdStr]
-      if (!meta) {
-        dropped += entries.length
-        continue
-      }
-      const scan = scanEpisodeFiles(meta.title)
+  function sweepFingerprintCache(): Promise<{ kept: number; dropped: number }> {
+    return fingerprints.sweep(async (animeId, rows) => {
+      const downloaded = store.get('downloadedAnime') as Record<string, { title: string }>
+      const live = new Set<string>()
+      const meta = downloaded[String(animeId)]
+      if (!meta) return live
+      const scan = await scanEpisodeFiles(meta.title)
       // Up to the number, as the file name has it: a cut title ending in ` - <digits>`
       // hashes differently for the folder than for its files.
       const prefixes = filenameAliases(`${meta.title} - 0`, sanitizeFilename).map((n) =>
         n.slice(0, -1)
       )
-      const expectedByEpisode = new Map<string, { fileSize: number; fileMtimeMs: number }[]>()
+      const onDisk = new Set<string>()
       for (const [base, files] of Object.entries(scan)) {
         const sanitized = prefixes.find((p) => base.startsWith(p))
         if (sanitized === undefined) continue
@@ -231,33 +208,21 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
         for (const f of files) {
           if (!f.filePath) continue
           try {
-            const stat = fs.statSync(f.filePath)
-            const list = expectedByEpisode.get(episodeInt) ?? []
-            list.push({ fileSize: stat.size, fileMtimeMs: stat.mtimeMs })
-            expectedByEpisode.set(episodeInt, list)
+            const stat = await fsPromises.stat(f.filePath)
+            onDisk.add(fingerprintCacheKey(animeId, episodeInt, stat.size, stat.mtimeMs))
           } catch {
             /* file vanished between scan and stat — skip */
           }
         }
       }
-
-      for (const e of entries) {
-        const candidates = expectedByEpisode.get(e.episodeInt) ?? []
-        const match = candidates.some(
-          (c) =>
-            c.fileSize === e.fileSize && Math.floor(c.fileMtimeMs) === Math.floor(e.fileMtimeMs)
-        )
-        if (match) {
-          next[e.key] = cache[e.key]
-          kept++
-        } else {
-          dropped++
+      for (const [key, row] of rows) {
+        const episodeInt = key.split(':')[1]
+        if (onDisk.has(fingerprintCacheKey(animeId, episodeInt, row.fileSize, row.fileMtimeMs))) {
+          live.add(key)
         }
       }
-    }
-
-    if (dropped > 0) store.set('skipFingerprintCache', next)
-    return { kept, dropped }
+      return live
+    })
   }
 
   function dropDetectionsForAnime(animeId: number): boolean {
@@ -290,8 +255,8 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
   // Build EpisodeInput[] from disk for an anime folder. Mirrors the renderer's
   // skipEpisodeInputs computed: prefer .mkv (merged) over .mp4 (raw), one entry
   // per episodeInt, sorted by numeric episode.
-  function buildAutoSkipEpisodes(animeName: string): EpisodeInput[] {
-    const scan = scanEpisodeFiles(animeName)
+  async function buildAutoSkipEpisodes(animeName: string): Promise<EpisodeInput[]> {
+    const scan = await scanEpisodeFiles(animeName)
     // Up to the number, as the file name has it: a cut title ending in ` - <digits>`
     // hashes differently for the folder than for its files.
     const prefixes = filenameAliases(`${animeName} - 0`, sanitizeFilename).map((n) =>
@@ -344,15 +309,9 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
         ffmpegPath: getFfmpegPath() || undefined,
         signal: controller.signal,
         onProgress: (p) => broadcastSkipProgress(animeId, p),
-        loadCachedFingerprint: (key) => {
-          const cache = store.get('skipFingerprintCache') as Record<string, CachedFingerprint>
-          return cache[key]
-        },
-        saveCachedFingerprint: (key, value) => {
-          const cache = store.get('skipFingerprintCache') as Record<string, CachedFingerprint>
-          cache[key] = value
-          store.set('skipFingerprintCache', cache)
-        }
+        loadCachedFingerprint: fingerprints.get,
+        saveCachedFingerprint: fingerprints.set,
+        matcher
       })
       const all = store.get('skipDetections') as Record<string, ShowSkipDetections>
       all[String(animeId)] = result
@@ -400,10 +359,6 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
 
     cancelStreamSkipDetection(senderId)
     const controller = new AbortController()
-    const fingerprintCacheSnapshot = store.get('skipFingerprintCache') as Record<
-      string,
-      CachedFingerprint
-    >
     // Nothing in the chain below resolves on anything but child `exit`, so a
     // half-open CDN socket leaves ffmpeg/fpcalc (and this promise) alive
     // indefinitely. The abort reaches every child and every temp dir already —
@@ -423,13 +378,9 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
       ffprobePath: getFfprobePath() || undefined,
       userAgent: 'smotret-anime-dl',
       signal: controller.signal,
-      loadCachedFingerprint: (key) => fingerprintCacheSnapshot[key],
-      saveCachedFingerprint: (key, value) => {
-        fingerprintCacheSnapshot[key] = value
-        const fresh = store.get('skipFingerprintCache') as Record<string, CachedFingerprint>
-        fresh[key] = value
-        store.set('skipFingerprintCache', fresh)
-      }
+      loadCachedFingerprint: fingerprints.get,
+      saveCachedFingerprint: fingerprints.set,
+      matcher
     })
 
     currentStreamSkipDetections.set(senderId, { senderId, controller, promise: runPromise })
@@ -478,8 +429,14 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
       while (autoSkipQueue.length > 0 && !currentSkipAnalysis) {
         const next = autoSkipQueue.shift()!
         try {
-          const episodes = buildAutoSkipEpisodes(next.animeName)
+          const episodes = await buildAutoSkipEpisodes(next.animeName)
           if (episodes.length < 2) continue
+          // A manual analysis started during the scan: it drains the queue when it ends.
+          const manual = getCurrentAnalysis()
+          if (manual) {
+            if (manual.animeId !== next.animeId) autoSkipQueue.unshift(next)
+            break
+          }
           await runSkipAnalysis(next.animeId, episodes)
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e)
@@ -503,6 +460,8 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
     pruneCacheForEpisode,
     pruneCacheForAnime,
     sweepFingerprintCache,
+    countFingerprints: fingerprints.count,
+    rekeyFingerprint: fingerprints.rekey,
     dropDetectionsForAnime,
     dropDetectionsForEpisode,
     buildAutoSkipEpisodes,

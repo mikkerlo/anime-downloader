@@ -3,6 +3,7 @@ import type { StorageService } from './types'
 import { migrateWatchProgressV2 } from './migrate'
 import { ensureInstallId } from './sync-meta'
 import { timeSlowSync, SLOW_STORE_OP_MS } from '../lib/perf'
+import { createAsyncConfigWriter } from './async-writer'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -19,9 +20,10 @@ export { PERSISTED_STORE_KEYS, type PersistedStoreKey } from './keys'
 
 /**
  * Coalescing window for disk persistence: the first buffered write arms a
- * timer, later writes ride along, and the timer fires one full-file write.
+ * timer, later writes ride along, and the timer starts one asynchronous write.
  * This is also the crash-durability window — a hard crash loses at most this
- * many milliseconds of non-write-through writes (see `docs/storage.md`).
+ * many milliseconds, plus the write itself, of non-write-through writes (see
+ * `docs/storage.md`).
  */
 export const PERSIST_DEBOUNCE_MS = 500
 
@@ -34,8 +36,10 @@ export interface MainStorageService<S extends Record<string, unknown>> extends S
   migrateWatchProgressV2(): void
   /** Generates and persists `installId` when it is missing; returns it. */
   ensureInstallId(): string
-  /** Persists any writes still waiting on the coalescing timer. Wire into `before-quit`. */
+  /** Persists any unwritten changes synchronously. Wire into `before-quit`. */
   flush(): void
+  /** Resolves when no asynchronous write is running. */
+  settled(): Promise<void>
   /** Set when `config.json` didn't parse and was restored from the backup or reset (#648). */
   readonly startupNotice: StartupNotice | null
 }
@@ -57,9 +61,9 @@ export interface MainStorageService<S extends Record<string, unknown>> extends S
  *   the snapshot and clone only the addressed leaf, so hot readers of a
  *   single sub-entry (e.g. `animeCache.<id>`) don't pay for the whole map.
  * - `set`/`delete` update the snapshot immediately (reads stay consistent)
- *   and schedule one coalesced disk write `PERSIST_DEBOUNCE_MS` later, so a
- *   write burst costs a single full-file stringify+write instead of one per
- *   `set`. Dot-notation writes apply to the snapshot directly — delegating
+ *   and schedule one coalesced disk write `PERSIST_DEBOUNCE_MS` later, off the
+ *   main thread (`async-writer.ts`), so a write burst costs one write instead
+ *   of one per `set`. Dot-notation writes apply to the snapshot directly — delegating
  *   them to `electron-store` would re-read the (stale, mid-window) file and
  *   clobber pending writes on re-sync.
  * - Keys in `writeThroughKeys` skip the window and persist synchronously:
@@ -100,41 +104,76 @@ export function createStorageService<S extends Record<string, unknown>>(
   // file, so the snapshot is complete.
   const snapshot: Record<string, unknown> = { ...(store.store as Record<string, unknown>) }
 
+  const asyncWriter = createAsyncConfigWriter(store.path, snapshot)
+
   let persistTimer: ReturnType<typeof setTimeout> | null = null
+  let running: Promise<void> | null = null
   let dirty = false
+  // Set after a failed asynchronous write: the next one goes through conf's
+  // synchronous path, which retries a locked file and handles EXDEV.
+  let fallBackToSync = false
 
   function persistNow(): void {
     if (persistTimer) {
       clearTimeout(persistTimer)
       persistTimer = null
     }
+    // An asynchronous write that is still running holds older content. Its
+    // changes count as unwritten again until this write lands.
+    asyncWriter.supersede()
+    dirty = true
     timeSlowSync('store.persist', SLOW_STORE_OP_MS, () => {
       ;(store as { store: unknown }).store = snapshot
     })
     // Cleared only after the write lands: a failed write (ENOSPC, EPERM/AV
     // lock) stays dirty so the next write or `flush()` retries it.
     dirty = false
+    fallBackToSync = false
+  }
+
+  function persistFromTimer(): void {
+    if (fallBackToSync) {
+      try {
+        persistNow()
+      } catch (err) {
+        // Unlike the synchronous persist (which throws inside the `set()`
+        // caller), a timer callback has no caller to reject — an uncaught
+        // throw here would take down the main process.
+        console.error('[store] debounced persist failed:', err)
+      }
+      return
+    }
+    dirty = false
+    running = asyncWriter
+      .write()
+      .then(() => undefined)
+      .catch((err) => {
+        console.error('[store] debounced persist failed:', err)
+        dirty = true
+        fallBackToSync = true
+      })
+      .finally(() => {
+        running = null
+        if (dirty) armTimer()
+      })
+  }
+
+  function armTimer(): void {
+    // A running write arms the next one when it ends.
+    if (persistTimer || running) return
+    persistTimer = setTimeout(() => {
+      persistTimer = null
+      persistFromTimer()
+    }, PERSIST_DEBOUNCE_MS)
+    persistTimer.unref?.()
   }
 
   function schedulePersist(key: string): void {
-    if (writeThrough.has(key.split('.', 1)[0])) {
-      persistNow()
-      return
-    }
+    const topLevelKey = key.split('.', 1)[0]
+    asyncWriter.markDirty(topLevelKey)
     dirty = true
-    if (!persistTimer) {
-      persistTimer = setTimeout(() => {
-        try {
-          persistNow()
-        } catch (err) {
-          // Unlike the synchronous persist (which threw inside the `set()`
-          // caller), a timer callback has no caller to reject — an uncaught
-          // throw here would take down the main process.
-          console.error('[store] debounced persist failed:', err)
-        }
-      }, PERSIST_DEBOUNCE_MS)
-      persistTimer.unref?.()
-    }
+    if (writeThrough.has(topLevelKey)) persistNow()
+    else armTimer()
   }
 
   function readPath(key: string): unknown {
@@ -201,7 +240,10 @@ export function createStorageService<S extends Record<string, unknown>>(
       schedulePersist(key)
     },
     flush: () => {
-      if (dirty) persistNow()
+      if (dirty || running) persistNow()
+    },
+    settled: async () => {
+      while (running) await running
     },
     migrateWatchProgressV2: () => migrateWatchProgressV2(svc),
     ensureInstallId: () => ensureInstallId(svc),

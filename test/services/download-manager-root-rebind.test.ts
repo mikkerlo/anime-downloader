@@ -33,11 +33,11 @@
 //     chance to reconcile it (#455 review). A `.part` *longer* than the counter
 //     still refuses.
 //   - `completed` still owed a merge → the finished artifact exists. `_mergeAll`
-//     reads the video at `src/main/download-manager.ts:1417` and the subtitle at
-//     `src/main/download-manager.ts:1439`, and skips a missing video with a
+//     reads the video at `src/main/download-manager.ts:1434` and the subtitle at
+//     `src/main/download-manager.ts:1459`, and skips a missing video with a
 //     silent `continue`.
 //   - a `deferred` merge → either the `.part` or the final file, because
-//     `finalizeDeferred` handles both (`src/main/download-manager.ts:1321-1325`).
+//     `finalizeDeferred` handles both (`src/main/download-manager.ts:1338-1342`).
 //   - `queued` with `bytesReceived === 0` → nothing on disk to check, excluded.
 //   - `downloading` items and `merging` merges → `busy`, which the caller
 //     refuses on: those hold paths in locals under the old root, and

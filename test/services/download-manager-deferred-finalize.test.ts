@@ -284,7 +284,7 @@ describe('DownloadManager — watch while downloading (#63)', () => {
         merged.push(opts.videoPath)
         release.push(resolve)
       })
-    const flush = (): Promise<void> => new Promise<void>((r) => setTimeout(r, 0))
+    const flush = (): Promise<void> => new Promise<void>((r) => setTimeout(r, 40))
 
     const cycle = dm.mergeCompleted('/fake/ffmpeg', '/fake/ffprobe')
     await flush()

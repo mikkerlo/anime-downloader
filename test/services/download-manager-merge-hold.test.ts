@@ -112,7 +112,8 @@ function countPasses(dm: DownloadManager): { passes: number } {
   return counter
 }
 
-const flush = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 0))
+// Long enough for the merge pass's disk calls, which are asynchronous.
+const flush = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 40))
 
 /**
  * A hold check that throws once it has been asked more often than any finite

@@ -45,7 +45,7 @@ export function register({
     (_event, animeName: string, episodeInt: string, animeId?: number, translationId?: number) => {
       coldStorageService.deleteEpisodeFiles(animeName, episodeInt, animeId, translationId)
       if (animeId && animeId > 0) {
-        skipAnalysisService.pruneCacheForEpisode(animeId, episodeInt)
+        void skipAnalysisService.pruneCacheForEpisode(animeId, episodeInt)
         skipAnalysisService.dropDetectionsForEpisode(animeId, episodeInt)
       }
     }

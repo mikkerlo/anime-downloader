@@ -74,4 +74,18 @@ describe('fingerprint cache files', () => {
     await cache.set('3:1:1:1', row([9]))
     expect(await cache.count()).toBe(1)
   })
+
+  it('a failed write keeps the row for this run and does not reject', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fs.writeFileSync(dir, 'a file where the folder should be')
+    const cache = createFingerprintCache({ dir, store: new InMemoryStorage({}) })
+    await cache.set('7:1:100:5', row([1, 2]))
+    expect(await cache.get('7:1:100:5')).toMatchObject({ fileSize: 100 })
+    await cache.rekey('7:1:100:5', '7:1:200:9', { size: 200, mtimeMs: 9 })
+    expect(await cache.get('7:1:200:9')).toMatchObject({ fileSize: 200 })
+    const saves = warn.mock.calls.filter(([msg]) =>
+      /saving the fingerprint cache/.test(String(msg))
+    )
+    expect(saves).toHaveLength(2)
+  })
 })

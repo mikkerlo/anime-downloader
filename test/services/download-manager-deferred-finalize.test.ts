@@ -11,6 +11,7 @@ import {
   type DownloadItem,
   type MergeStatus
 } from '../../src/main/download-manager'
+import { settleDisk } from '../helpers/settle-disk'
 
 function makeItem(overrides: Partial<DownloadItem>): DownloadItem {
   return {
@@ -284,10 +285,9 @@ describe('DownloadManager — watch while downloading (#63)', () => {
         merged.push(opts.videoPath)
         release.push(resolve)
       })
-    const flush = (): Promise<void> => new Promise<void>((r) => setTimeout(r, 40))
 
     const cycle = dm.mergeCompleted('/fake/ffmpeg', '/fake/ffprobe')
-    await flush()
+    await settleDisk()
     expect(merged).toEqual([otherVideo])
 
     // Player closes the file mid-merge: the deferred episode is finalized and
@@ -296,7 +296,7 @@ describe('DownloadManager — watch while downloading (#63)', () => {
     expect(dm.finalizeDeferred()).toEqual([1])
     await dm.mergeCompleted('/fake/ffmpeg', '/fake/ffprobe')
     release[0]()
-    await flush()
+    await settleDisk()
     expect(merged).toEqual([otherVideo, videoPath()])
     release[1]()
     await cycle

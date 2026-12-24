@@ -65,6 +65,15 @@ describe('fingerprint cache files', () => {
     expect(set).not.toHaveBeenCalled()
   })
 
+  it('a failed save leaves no temp file', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    // A folder in the file's place: the temp file is written, the rename fails.
+    fs.mkdirSync(path.join(dir, '7.json'), { recursive: true })
+    const cache = createFingerprintCache({ dir, store: new InMemoryStorage({}) })
+    await cache.set('7:1:100:5', row([1]))
+    expect(fs.readdirSync(dir)).toEqual(['7.json'])
+  })
+
   it('treats a damaged file as empty', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     fs.mkdirSync(dir)

@@ -12,7 +12,7 @@ import { assertNoDownloads, assertUserData, launchApp, makeProfile } from './hel
  * key, so this also covers moving them out of the config, and the worker as
  * electron-vite builds it.
  */
-const EPISODES = 4
+const EPISODES = 6 // 15 pairs, about 2 s of comparison
 const HASHES = 11_400 // a 24-minute episode
 const HASHES_PER_SEC = 8
 

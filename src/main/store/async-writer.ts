@@ -59,24 +59,30 @@ export function createAsyncConfigWriter(
 
     // The config can hold tokens: keep the permissions it already has.
     const mode = (await fs.promises.stat(configPath).catch(() => null))?.mode ?? 0o666
-    const file = await fs.promises.open(tmpPath, 'w', mode & 0o777)
     try {
-      await file.writeFile('{\n')
-      for (const [i, part] of parts.entries()) {
-        if (i > 0) await file.writeFile(',\n')
-        await file.writeFile(part)
+      const file = await fs.promises.open(tmpPath, 'w', mode & 0o777)
+      try {
+        await file.writeFile('{\n')
+        for (const [i, part] of parts.entries()) {
+          if (i > 0) await file.writeFile(',\n')
+          await file.writeFile(part)
+        }
+        await file.writeFile('\n}')
+        await file.sync()
+      } finally {
+        await file.close()
       }
-      await file.writeFile('\n}')
-      await file.sync()
-    } finally {
-      await file.close()
+      if (mine !== generation) {
+        await fs.promises.rm(tmpPath, { force: true })
+        return false
+      }
+      fs.renameSync(tmpPath, configPath)
+      return true
+    } catch (err) {
+      // A partial temp file holds the space the synchronous retry needs.
+      await fs.promises.rm(tmpPath, { force: true }).catch(() => undefined)
+      throw err
     }
-    if (mine !== generation) {
-      await fs.promises.rm(tmpPath, { force: true })
-      return false
-    }
-    fs.renameSync(tmpPath, configPath)
-    return true
   }
 
   return {

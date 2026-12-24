@@ -83,6 +83,15 @@ describe('fingerprint cache files', () => {
     expect(await cache.get('7:1:100:5')).toMatchObject({ fileSize: 100 })
     await cache.rekey('7:1:100:5', '7:1:200:9', { size: 200, mtimeMs: 9 })
     expect(await cache.get('7:1:200:9')).toMatchObject({ fileSize: 200 })
+    // The count and the sweep see it too, though it has no file.
+    expect(await cache.count()).toBe(1)
+    const swept: number[] = []
+    const keepAll = async (id: number, rows: ReadonlyMap<string, unknown>) => {
+      swept.push(id)
+      return new Set(rows.keys())
+    }
+    expect(await cache.sweep(keepAll)).toEqual({ kept: 1, dropped: 0 })
+    expect(swept).toEqual([7])
     const saves = warn.mock.calls.filter(([msg]) =>
       /saving the fingerprint cache/.test(String(msg))
     )

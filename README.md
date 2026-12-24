@@ -131,7 +131,7 @@ Builds are produced automatically by CI for every release.
 
 ## Development
 
-Requires **Node.js 22.12+** and npm (CI uses Node 24).
+Requires **Node.js 22.13+** and npm (CI uses Node 24).
 
 ```bash
 npm install

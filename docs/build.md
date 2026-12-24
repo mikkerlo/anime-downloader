@@ -86,7 +86,7 @@ The comparison is numeric per component, because `4.6.9` vs `4.6.10` is exactly 
 
 ## The lockfile across npm 10 and npm 11 (#649)
 
-**`package-lock.json` must pass `npm ci` under both npm 10 and npm ≥ 11.6.2.** CI pins Node 24, which ships npm 11. Node 22 (22.12 is the minimum, see `engines` in `package.json`) ships npm 10, which is what a contributor on it runs.
+**`package-lock.json` must pass `npm ci` under both npm 10 and npm ≥ 11.6.2.** CI pins Node 24, which ships npm 11. Node 22 (22.13 is the minimum, see `engines` in `package.json`) ships npm 10, which is what a contributor on it runs.
 
 **11.6.2 is the boundary because of how a missing optional edge is treated.** npm 10 and npm ≤ 11.6.1 count an optional dependency with no entry in the lockfile as valid, and re-resolve only invalid edges, so `npm ci` accepts the file. npm 11.6.2 (arborist 9.1.6) also re-resolves every node with a *missing* edge, optional ones included. Its ideal tree then contains packages the lockfile lacks, and `npm ci` fails with "Missing: … from lock file". The #337 regeneration dropped `@electron/windows-sign` and its subtree, an optional dependency of `electron-winstaller` that only the unused Squirrel.Windows target needs. That was invisible on npm 10 and broke `npm ci` on npm 11 until #649 restored it.
 

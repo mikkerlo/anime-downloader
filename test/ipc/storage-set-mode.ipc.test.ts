@@ -474,6 +474,28 @@ describe('storage IPC — set-mode (#443)', () => {
     })
   })
 
+  // Electron 43+ opens a dialog without a `defaultPath` in Downloads. Each picker
+  // must both read and store the last folder, so every step hands on to the next.
+  it('every root picker opens where the previous one ended', async () => {
+    wire({ storageMode: 'advanced', downloadDir: dlDir, hotStorageDir: hotDir })
+    const openedAt = (): unknown =>
+      ((dialog.showOpenDialog as Mock).mock.lastCall?.[1] as { defaultPath?: string }).defaultPath
+    const steps = [
+      CHANNELS.DOWNLOAD_PICK_DIR,
+      CHANNELS.STORAGE_PICK_HOT_DIR,
+      CHANNELS.STORAGE_PICK_COLD_DIR,
+      CHANNELS.DOWNLOAD_PICK_DIR
+    ]
+    let previous: string | undefined
+    for (const [i, channel] of steps.entries()) {
+      const picked = join(tmpRoot, `picked-${i}`)
+      pickerReturns(picked)
+      await invoke(channel)
+      expect(openedAt()).toBe(previous)
+      previous = picked
+    }
+  })
+
   // #447. The pickers move the effective root exactly the way `set-mode` does,
   // and until this landed neither consulted the predicate that guards it: pause
   // a download, press Browse, pick another folder, and the manager re-pointed.

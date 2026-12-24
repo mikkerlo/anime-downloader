@@ -77,8 +77,8 @@ export function createSafeStorageHolder(
       const get = await attached
       if (!instance) {
         instance = get()
-        // Tells `basic_text` (Chromium's hardcoded key, which reports
-        // encryption unavailable) apart from a locked gnome-keyring.
+        // Tells `basic_text` (Chromium's hardcoded key, which `canEncrypt`
+        // refuses) apart from a locked gnome-keyring.
         if (platform === 'linux' && typeof instance.getSelectedStorageBackend === 'function') {
           log(`[vault] safeStorage backend: ${instance.getSelectedStorageBackend()}`)
         }
@@ -127,6 +127,16 @@ export interface CredentialVaultDeps {
   warn?: (message: string) => void
 }
 
+/**
+ * With no keyring, Linux's async API still reports true and encrypts with
+ * Chromium's public key, which the synchronous check used to refuse. That is no
+ * better than plain text and would hide the warning, so it counts as unavailable.
+ */
+async function canEncrypt(safe: SafeStorageLike): Promise<boolean> {
+  if (safe.getSelectedStorageBackend?.() === 'basic_text') return false
+  return safe.isAsyncEncryptionAvailable()
+}
+
 const VAULT_KEY_SET: ReadonlySet<string> = new Set(VAULT_KEYS)
 
 function assertVaultKey(key: string): void {
@@ -165,7 +175,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     if (value === undefined) throw new TypeError('credential vault: cannot encrypt undefined')
     const json = JSON.stringify(value)
     const safe = await deps.safeStorage.get()
-    if (!(await safe.isAsyncEncryptionAvailable())) {
+    if (!(await canEncrypt(safe))) {
       warn(
         `[vault] encryption unavailable; storing a sign-in in plain text. ${VAULT_PLAIN_WARNING}`
       )
@@ -251,7 +261,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
         return locked(key, readBytes, String(err))
       }
       lockedBytes.delete(key)
-      if (!(await safe.isAsyncEncryptionAvailable())) return { state: 'ok', value, mode: 'plain' }
+      if (!(await canEncrypt(safe))) return { state: 'ok', value, mode: 'plain' }
       const upgraded = await writeBack(key, readBytes, value)
       return { state: 'ok', value, mode: upgraded ? 'safeStorage' : 'plain' }
     }

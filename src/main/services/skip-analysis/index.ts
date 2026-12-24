@@ -187,9 +187,8 @@ export function createSkipAnalysisService(deps: SkipAnalysisServiceDeps): SkipAn
   // Anime missing from `downloadedAnime` → all entries for that animeId go.
   function sweepFingerprintCache(): Promise<{ kept: number; dropped: number }> {
     return fingerprints.sweep(async (animeId, rows) => {
-      const downloaded = store.get('downloadedAnime') as Record<string, { title: string }>
       const live = new Set<string>()
-      const meta = downloaded[String(animeId)]
+      const meta = store.get(`downloadedAnime.${animeId}`) as { title: string } | undefined
       if (!meta) return live
       const scan = await scanEpisodeFiles(meta.title)
       // Up to the number, as the file name has it: a cut title ending in ` - <digits>`

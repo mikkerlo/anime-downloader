@@ -52,8 +52,8 @@ const METHOD_DEFLATE = 8
 const EXTRA_EXTENDED_TIMESTAMP = 0x5455
 const EXTRA_FIXED_SIZE = 4
 
-// Node >= 20.15 only; `engines.node` is ">=20", so feature-detect rather than
-// raising the floor. The byte-count check below is the unconditional guarantee.
+// Every Node that `engines.node` allows has it (it landed in 20.15 and 22.2); the
+// fallback is for older ones. The byte-count check below is the unconditional guarantee.
 const crc32 = typeof zlib.crc32 === 'function' ? zlib.crc32 : null
 
 interface ZipEntry {

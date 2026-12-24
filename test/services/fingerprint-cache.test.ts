@@ -65,6 +65,15 @@ describe('fingerprint cache files', () => {
     expect(set).not.toHaveBeenCalled()
   })
 
+  it('a failed save leaves no temp file', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    // A folder in the file's place: the temp file is written, the rename fails.
+    fs.mkdirSync(path.join(dir, '7.json'), { recursive: true })
+    const cache = createFingerprintCache({ dir, store: new InMemoryStorage({}) })
+    await cache.set('7:1:100:5', row([1]))
+    expect(fs.readdirSync(dir)).toEqual(['7.json'])
+  })
+
   it('treats a damaged file as empty', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     fs.mkdirSync(dir)
@@ -83,6 +92,15 @@ describe('fingerprint cache files', () => {
     expect(await cache.get('7:1:100:5')).toMatchObject({ fileSize: 100 })
     await cache.rekey('7:1:100:5', '7:1:200:9', { size: 200, mtimeMs: 9 })
     expect(await cache.get('7:1:200:9')).toMatchObject({ fileSize: 200 })
+    // The count and the sweep see it too, though it has no file.
+    expect(await cache.count()).toBe(1)
+    const swept: number[] = []
+    const keepAll = async (id: number, rows: ReadonlyMap<string, unknown>) => {
+      swept.push(id)
+      return new Set(rows.keys())
+    }
+    expect(await cache.sweep(keepAll)).toEqual({ kept: 1, dropped: 0 })
+    expect(swept).toEqual([7])
     const saves = warn.mock.calls.filter(([msg]) =>
       /saving the fingerprint cache/.test(String(msg))
     )

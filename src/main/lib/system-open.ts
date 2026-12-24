@@ -1,14 +1,14 @@
 // Play in the system's default app (#788): what `shell.openPath` can and can't
-// say about a file no app opens, per OS (Electron 41.10.7).
+// say about a file no app opens, per OS (Electron 45.8.2).
 //
 // - macOS resolves `"Failed to open path"` with no detail, which on a file that
 //   exists means no app takes the type.
 // - Windows runs the default verb, so an unassociated type gets Windows' own
 //   picker and `openPath` blocks while it is up. `"Failed to open path"` comes
 //   back only when the picker is cancelled or the shell call fails.
-// - Linux: `openPath` runs `xdg-open` without waiting for it, and the promise
-//   never settles. So `xdg-mime query default` is asked first, and the open is
-//   never awaited.
+// - Linux: `openPath` runs `xdg-open` and resolves `''` even when that fails (on
+//   Electron 41 it never settled). So `xdg-mime query default` is asked first,
+//   and the open is never awaited.
 
 import { execFile } from 'child_process'
 import * as fs from 'fs'
@@ -65,7 +65,7 @@ export async function openInSystemApp(
         return { ok: false, kind: 'no-app', message: noAppMessage('linux', ext) }
       }
     }
-    // Never awaited: on Linux this promise never settles.
+    // Never awaited: on Linux the answer is `''` whether or not it opened.
     void deps.openPath(filePath).catch(() => {})
     return { ok: true }
   }

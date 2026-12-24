@@ -1,6 +1,7 @@
 // Fixtures for the lockfile-completeness gate (#649). npm 10 accepts a lockfile
 // whose optional edge resolves to nothing, and npm >= 11.6.2 rejects it in
-// `npm ci`; CI runs npm 10, so this check is what keeps the two in step. The
+// `npm ci`. CI runs npm 11, where this check fails earlier and names the edge; for
+// a contributor on Node 22 (npm 10) it is the only check that fails. The
 // fixtures pin the parts of the walk most likely to be written wrong: optional
 // edges, the `node_modules` ancestry (including through scoped names and not
 // into cousins), and which peers count.

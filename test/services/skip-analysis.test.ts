@@ -193,6 +193,58 @@ describe('SkipAnalysisService', () => {
     })
   })
 
+  it('a manual analysis that starts during the auto scan leaves the queued show queued', async () => {
+    const files = ['1', '2'].map((n) => path.join(dir, `show - 0${n}.mkv`))
+    for (const f of files) fs.writeFileSync(f, 'video')
+    let scanned = (): void => {}
+    const scan = new Promise<void>((r) => (scanned = r))
+    let release = (): void => {}
+    const gate = new Promise<void>((r) => (release = r))
+    svc = createSkipAnalysisService({
+      store,
+      scanEpisodeFiles: async () => {
+        await scan
+        return Object.fromEntries(
+          files.map((f) => [path.basename(f, '.mkv'), [{ type: 'mkv' as const, filePath: f }]])
+        )
+      },
+      fingerprints: {
+        ...fingerprints,
+        get: async () => {
+          await gate
+          return { ...row, fileSize: 1, fileMtimeMs: 1 }
+        }
+      },
+      matcher: inProcessSkipMatcher,
+      sanitizeFilename: (s) => s,
+      broadcast: () => {},
+      signatureUpdatedChannel: 'sig-updated',
+      analyzeProgressChannel: 'analyze-progress',
+      getFpcalcPath: () => '/fake/fpcalc',
+      getFfmpegPath: () => '',
+      getFfprobePath: () => ''
+    })
+    svc.enqueueAutoSkipAnalysis(1, 'show')
+    const manual = svc.runSkipAnalysis(
+      2,
+      files.map((filePath, i) => ({
+        episodeInt: String(i + 1),
+        episodeLabel: `${i + 1}`,
+        filePath
+      }))
+    )
+    scanned()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(svc.getAutoSkipQueueStatus()).toEqual({ currentAnimeId: 2, queueLength: 1 })
+
+    // And it runs once the manual one is done.
+    release()
+    await manual
+    await vi.waitFor(() =>
+      expect(Object.keys(store.get('skipDetections') as object)).toEqual(['1', '2'])
+    )
+  })
+
   // #222 leak backstop. The shared `beforeEach` builds the service with empty
   // binary paths, which makes `runStreamSkipDetection` reject before any
   // deadline can arm — so this nests its own service with non-empty paths and

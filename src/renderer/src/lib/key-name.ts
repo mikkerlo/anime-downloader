@@ -5,9 +5,10 @@
 // when the user switches language. `code` names the physical key instead, but on
 // Dvorak or AZERTY it is not the letter printed on it. So a key the layout maps
 // to a Latin letter keeps that letter, and any other falls back to its US name.
-// The same goes for ASCII punctuation: AZERTY types `,` where the US has M and
-// `;` where it has the comma, and those are two keys. Only the shifted half of a
-// US pair is folded, so Shift+[ is `[` and not `{`.
+// The same goes for ASCII punctuation off the digit row: AZERTY types `,` where
+// the US has M and `;` where it has the comma, and those are two keys. Only the
+// shifted half of a US pair is folded, so Shift+[ is `[` and not `{`. A digit-row
+// key is always its digit, which is what makes Ctrl+1 work on AZERTY.
 
 /** Each US punctuation key: unshifted, then shifted. */
 const US_PUNCTUATION: Record<string, string> = {
@@ -38,6 +39,11 @@ export function keyName({ key, code = '' }: KeyPress): string {
   const pair = US_PUNCTUATION[code]
   if (/^[!-~]$/.test(key) && !pair?.includes(key)) return key
   return pair?.[0] ?? /^Key([A-Z])$/.exec(code)?.[1] ?? key.toUpperCase()
+}
+
+/** Whether the press can put text in a field, by itself or through an IME. */
+export function typesText({ key }: KeyPress): boolean {
+  return key.length === 1 || NO_CHARACTER.has(key)
 }
 
 /** Whether the press is the key a binding names, as typed or by its US name. */

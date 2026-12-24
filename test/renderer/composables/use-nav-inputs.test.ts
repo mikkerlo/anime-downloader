@@ -109,6 +109,26 @@ describe('useNavInputs — keyboard (#805)', () => {
     expect(onNav.mock.calls).toEqual([['back'], ['forward'], ['back'], ['forward']])
   })
 
+  it('macOS: Cmd+[ / Cmd+] on a Russian layout, where those keys type х / ъ', () => {
+    host({ isMac: true })
+    for (const [k, code] of [
+      ['х', 'BracketLeft'],
+      ['ъ', 'BracketRight']
+    ]) {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: k,
+          code,
+          metaKey: true,
+          bubbles: true,
+          cancelable: true
+        })
+      )
+      clock += 1000
+    }
+    expect(onNav.mock.calls).toEqual([['back'], ['forward']])
+  })
+
   it('no hijack in text fields', () => {
     host()
     const targets: HTMLElement[] = []

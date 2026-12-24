@@ -286,6 +286,7 @@ describe('credential vault', () => {
       expect(await r.vault.read(KEY)).toEqual({ state: 'ok', value: TOKEN, mode: 'plain' })
       expect(bytes(r)).toBe(before)
       expect(r.set).not.toHaveBeenCalled()
+      expect(r.warn).not.toHaveBeenCalled()
       r.fake.backend = 'gnome_libsecret'
       expect(await r.vault.read(KEY)).toEqual({ state: 'ok', value: TOKEN, mode: 'safeStorage' })
       expect((r.store.get(KEY) as VaultBlob).enc).toBe('safeStorage')

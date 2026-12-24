@@ -49,7 +49,7 @@ export function register({
     invalidateFileCache(animeName)
     // Starred or recently watched titles keep their cache (#570).
     if (!animeCacheService.isCachable(animeId)) animeCacheService.deleteEntry(animeId)
-    skipAnalysisService.pruneCacheForAnime(animeId)
+    void skipAnalysisService.pruneCacheForAnime(animeId)
     skipAnalysisService.dropDetectionsForAnime(animeId)
   })
 

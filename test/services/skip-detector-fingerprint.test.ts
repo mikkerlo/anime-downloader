@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { inProcessSkipMatcher } from '../helpers/in-process-skip-matcher'
 import { EventEmitter } from 'events'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -46,8 +47,9 @@ function makeEpisode(name: string): EpisodeInput {
 
 const baseOpts = {
   fpcalcPath: '/fake/fpcalc',
-  loadCachedFingerprint: () => undefined,
-  saveCachedFingerprint: () => {}
+  loadCachedFingerprint: async () => undefined,
+  saveCachedFingerprint: async () => {},
+  matcher: inProcessSkipMatcher
 }
 
 describe('analyzeShow fingerprinting resilience', () => {
@@ -238,8 +240,9 @@ describe('analyzeShow OP/ED search windows (#477)', () => {
 
     const result = await analyzeShow(1, episodes, {
       fpcalcPath: '/fake/fpcalc',
-      loadCachedFingerprint: () => undefined,
-      saveCachedFingerprint: () => {}
+      loadCachedFingerprint: async () => undefined,
+      saveCachedFingerprint: async () => {},
+      matcher: inProcessSkipMatcher
     })
 
     // Fixture self-check: the un-planted filler of the two episodes must be far

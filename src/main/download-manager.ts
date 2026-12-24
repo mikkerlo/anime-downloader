@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron'
 import { sanitizeFilename } from '@shared/filename'
 import { EVENT_CHANNELS } from '@shared/ipc/channels'
 import * as fs from 'fs'
+import * as fsPromises from 'fs/promises'
 import * as os from 'os'
 import * as path from 'path'
 import { Readable } from 'stream'
@@ -355,6 +356,22 @@ class NonRetryableDownloadError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'NonRetryableDownloadError'
+  }
+}
+
+function exists(file: string): Promise<boolean> {
+  return fsPromises.access(file).then(
+    () => true,
+    () => false
+  )
+}
+
+/** Best-effort unlink off the main thread: a multi-GB file can take a while. */
+async function removeFile(file: string): Promise<void> {
+  try {
+    await fsPromises.unlink(file)
+  } catch {
+    /* ignore */
   }
 }
 
@@ -1185,7 +1202,7 @@ export class DownloadManager {
    *   **and** its size is `bytesReceived`, or short of it by at most
    *   `PART_IN_FLIGHT_SLACK`. The size half is the one that matters.
    *   `startDownload` stats the `.part` and resumes with
-   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:1904-1909`), so a same-named `.part` left
+   *   `Range: bytes=<size>-` (`src/main/download-manager.ts:1909-1914`), so a same-named `.part` left
    *   by some *other* download is appended to from its own length and nothing
    *   anywhere reports an error — the "adopts someone else's files" hazard.
    *   Equality would be the wrong test, though, because the counter legitimately
@@ -1214,7 +1231,7 @@ export class DownloadManager {
    * `busy` is separate because a `downloading` item or a `merging` merge cannot
    * be settled by looking at files at all: both hold their paths in locals taken
    * under the old root, and `mkdirSync(…, { recursive: true })`
-   * (`src/main/download-manager.ts:1900`)
+   * (`src/main/download-manager.ts:1905`)
    * recreates a dead mount path rather than failing, so a live write may be
    * landing somewhere that is neither the old drive nor the new one. The caller
    * refuses on it.
@@ -1415,7 +1432,10 @@ export class DownloadManager {
         if (this.cancelledMerges.has(group.translationId)) continue
 
         const videoPath = path.join(this.downloadDir, group.video.filename)
-        if (!fs.existsSync(videoPath)) continue
+        if (!(await exists(videoPath))) continue
+        // What that check's await may have changed, as after the mutex above.
+        if (this.mergeCancelled || this.destroyed) break
+        if (this.cancelledMerges.has(group.translationId)) continue
 
         // A player that grabbed the file between finalize and this merge pass
         // holds it open (merging would unlink it out from under the <video>).
@@ -1479,28 +1499,14 @@ export class DownloadManager {
           this.schedulePersist()
           console.log(`[merge] Completed: ${mkvFilename}`)
           // Delete source files after successful merge
-          try {
-            fs.unlinkSync(videoPath)
-          } catch {
-            /* ignore */
-          }
-          if (subtitlePath) {
-            try {
-              fs.unlinkSync(subtitlePath)
-            } catch {
-              /* ignore */
-            }
-          }
+          await removeFile(videoPath)
+          if (subtitlePath) await removeFile(subtitlePath)
           // The last statement of the success path, so the dispatch below the try
           // still lands after the unlinks (#414/#431).
           merged = true
         } catch (err) {
           // Clean up partial output file
-          try {
-            fs.unlinkSync(mkvPath)
-          } catch {
-            /* ignore */
-          }
+          await removeFile(mkvPath)
           // Quit (#516): `destroy()` already wrote queue.json with this group
           // 'merging' and killed ffmpeg. Recording 'failed' and persisting would
           // overwrite that write — the episode would boot as failed instead of
@@ -1582,8 +1588,10 @@ export class DownloadManager {
     const driver = this.ffmpegDriver
     const totalDuration = await driver.probeDuration(ffmpegPath, ffprobePath, videoPath)
     console.log(`[merge] Probed duration: ${totalDuration}s for ${videoPath}`)
+    const withSubtitles = subtitlePath !== null && (await exists(subtitlePath))
     // Re-checked after the probe (#516): the caller's gate ran before it, and
-    // the player can open or the app quit while ffprobe runs.
+    // the player can open or the app quit while ffprobe runs. Nothing awaits
+    // between here and the spawn.
     if (this.destroyed) throw new Error('destroyed')
     if (this.isMergeHeld()) return 'held'
     if (opts.stopped?.()) throw mergeAbortError()
@@ -1597,7 +1605,7 @@ export class DownloadManager {
         .videoCodec(videoCodec)
         .audioCodec('copy')
 
-      if (subtitlePath && fs.existsSync(subtitlePath)) {
+      if (subtitlePath && withSubtitles) {
         cmd = cmd
           .input(subtitlePath)
           .outputOptions(['-map', '0:v', '-map', '0:a', '-map', '1:s'])
@@ -1691,7 +1699,10 @@ export class DownloadManager {
     const result = { merged: 0, failed: [] as string[] }
 
     try {
-      const scanDirs = [this.downloadDir, ...(extraDirs || [])].filter((d) => fs.existsSync(d))
+      const scanDirs: string[] = []
+      for (const dir of [this.downloadDir, ...(extraDirs || [])]) {
+        if (await exists(dir)) scanDirs.push(dir)
+      }
 
       // Collect all mp4 files that have no matching mkv
       const toMerge: {
@@ -1702,20 +1713,19 @@ export class DownloadManager {
       }[] = []
 
       for (const scanDir of scanDirs) {
-        const animeDirs = fs
-          .readdirSync(scanDir, { withFileTypes: true })
+        const animeDirs = (await fsPromises.readdir(scanDir, { withFileTypes: true }))
           .filter((d) => d.isDirectory())
           .map((d) => d.name)
 
         for (const dir of animeDirs) {
           const dirPath = path.join(scanDir, dir)
-          const files = fs.readdirSync(dirPath)
+          const files = await fsPromises.readdir(dirPath)
 
           const mp4Files = files.filter((f) => f.endsWith('.mp4'))
           for (const mp4 of mp4Files) {
             const base = mp4.replace(/\.mp4$/, '')
             const mkvPath = path.join(dirPath, `${base}.mkv`)
-            if (fs.existsSync(mkvPath)) continue // already merged
+            if (files.includes(`${base}.mkv`)) continue // already merged
 
             const videoPath = path.join(dirPath, mp4)
             const assFile = `${base}.ass`
@@ -1764,18 +1774,8 @@ export class DownloadManager {
             }
 
             // Delete source files
-            try {
-              fs.unlinkSync(item.videoPath)
-            } catch {
-              /* ignore */
-            }
-            if (item.subtitlePath) {
-              try {
-                fs.unlinkSync(item.subtitlePath)
-              } catch {
-                /* ignore */
-              }
-            }
+            await removeFile(item.videoPath)
+            if (item.subtitlePath) await removeFile(item.subtitlePath)
 
             result.merged++
             console.log(`[scan-merge] Merged: ${item.label}`)
@@ -1844,9 +1844,14 @@ export class DownloadManager {
       if (this.exportMergesCancelled.delete(jobId)) throw mergeAbortError()
       if (this.destroyed) throw new MergeQuitError()
       if (this.isMergeHeld()) return 'held'
-      if (!fs.existsSync(opts.videoPath)) return 'gone'
+      // Registered before the await, or `cancelExportMerge` finds the job nowhere.
       this.activeMergeOwner = 'export'
       this.activeExportJobId = jobId
+      const found = await exists(opts.videoPath)
+      if (this.exportMergesCancelled.has(jobId)) throw mergeAbortError()
+      if (this.destroyed) throw new MergeQuitError()
+      if (this.isMergeHeld()) return 'held'
+      if (!found) return 'gone'
       opts.onAcquired?.()
       try {
         return await this.runFfmpeg({

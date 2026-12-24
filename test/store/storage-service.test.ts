@@ -8,6 +8,7 @@
 // electron-store never consults `electron.app`).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
+import fsDefault from 'node:fs'
 import Store from 'electron-store'
 import { createStorageService, PERSIST_DEBOUNCE_MS } from '../../src/main/store'
 import { useTempStoreDir } from '../helpers/temp-store-dir'
@@ -34,7 +35,8 @@ describe('createStorageService — in-memory snapshot over electron-store', () =
   const tmp = useTempStoreDir()
 
   beforeEach(() => {
-    vi.useFakeTimers()
+    // `setImmediate` stays real: the asynchronous write yields through it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   })
 
   afterEach(() => {
@@ -48,6 +50,12 @@ describe('createStorageService — in-memory snapshot over electron-store', () =
     return createStorageService(DEFAULTS, { cwd: tmp.dir, ...options })
   }
 
+  /** Passes `ms` of the coalescing window, then lets a started write finish. */
+  async function advance(svc: ReturnType<typeof create>, ms = PERSIST_DEBOUNCE_MS): Promise<void> {
+    vi.advanceTimersByTime(ms)
+    await svc.settled()
+  }
+
   function readDisk(): Record<string, unknown> {
     return JSON.parse(fs.readFileSync(tmp.cfg, 'utf8'))
   }
@@ -58,68 +66,115 @@ describe('createStorageService — in-memory snapshot over electron-store', () =
     expect(svc.get('blob')).toEqual({ nested: true })
   })
 
-  it('set → get round-trips immediately; disk lands after the coalescing window', () => {
+  it('set → get round-trips immediately; disk lands after the coalescing window', async () => {
     const svc = create()
     svc.set('alpha', 42)
     expect(svc.get('alpha')).toBe(42) // read-your-writes during the window
     expect(readDisk().alpha).toBe(1) // disk still pre-write
-    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS)
+    await advance(svc)
     expect(readDisk().alpha).toBe(42)
   })
 
-  it('a write burst coalesces into one disk write with the final values', () => {
+  it('a write burst coalesces into one disk write with the final values', async () => {
     // watchProgressSave-shaped regression: N sets in one window must not
     // produce N full-file writes.
     const svc = create()
-    const writeSpy = persistSpy()
+    const writeSpy = vi.spyOn(fsDefault, 'renameSync')
     for (let i = 0; i < 10; i++) {
       svc.set('alpha', i)
       svc.set('blob', { tick: i })
     }
     expect(writeSpy).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS)
+    await advance(svc)
     expect(writeSpy).toHaveBeenCalledTimes(1)
     expect(readDisk()).toMatchObject({ alpha: 9, blob: { tick: 9 } })
   })
 
-  it('the window does not extend under a continuous writer (bounded staleness)', () => {
+  it('the window does not extend under a continuous writer (bounded staleness)', async () => {
     const svc = create()
     svc.set('alpha', 1)
-    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS - 100)
+    await advance(svc, PERSIST_DEBOUNCE_MS - 100)
     svc.set('alpha', 2) // second write inside the window must not re-arm it
-    vi.advanceTimersByTime(100)
+    await advance(svc, 100)
     expect(readDisk().alpha).toBe(2)
   })
 
-  it('flush() persists pending writes immediately and disarms the timer', () => {
+  it('flush() persists pending writes immediately and disarms the timer', async () => {
     const svc = create()
     const writeSpy = persistSpy()
     svc.set('alpha', 7)
     svc.flush()
     expect(readDisk().alpha).toBe(7)
-    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS * 2)
+    await advance(svc, PERSIST_DEBOUNCE_MS * 2)
     expect(writeSpy).toHaveBeenCalledTimes(1) // no second write from a stale timer
   })
 
-  it('a failing timer-fired persist is logged, not thrown, and flush() retries it', () => {
-    // A synchronous persist threw inside the `set()` caller; the timer-fired
-    // path has no caller, so a disk failure (ENOSPC, EPERM/AV lock) must not
-    // become an uncaught exception — and must stay dirty so a retry can land.
+  it('a failing asynchronous write is logged, and the next one goes through the synchronous path', async () => {
+    // The timer has no caller to throw to, so a disk failure must not become an
+    // uncaught exception, and the change must stay unwritten so a retry lands.
     const svc = create()
-    const writeSpy = persistSpy()
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    writeSpy.mockImplementationOnce(() => {
-      throw new Error('ENOSPC: no space left on device')
+    vi.spyOn(fsDefault, 'renameSync').mockImplementationOnce(() => {
+      throw new Error('EPERM: operation not permitted')
     })
     svc.set('alpha', 42)
-    expect(() => vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS)).not.toThrow()
+    await advance(svc)
     expect(errorSpy).toHaveBeenCalledWith(
       '[store] debounced persist failed:',
-      expect.objectContaining({ message: expect.stringContaining('ENOSPC') })
+      expect.objectContaining({ message: expect.stringContaining('EPERM') })
     )
     expect(readDisk().alpha).toBe(1) // the failed write left the disk untouched
-    svc.flush() // the write survived as dirty — flush retries and lands it
+    expect(fs.readdirSync(tmp.dir).filter((f) => f.endsWith('.tmp'))).toEqual([])
+    const syncWrite = persistSpy()
+    await advance(svc)
+    expect(syncWrite).toHaveBeenCalledTimes(1)
     expect(readDisk().alpha).toBe(42)
+  })
+
+  it('a debounced write does not run on the main thread: no synchronous full-file save', async () => {
+    const svc = create()
+    const syncWrite = persistSpy()
+    svc.set('alpha', 2)
+    await advance(svc)
+    expect(readDisk().alpha).toBe(2)
+    expect(syncWrite).not.toHaveBeenCalled()
+  })
+
+  it('writes the same bytes as electron-store, across changed, added and removed keys', async () => {
+    const svc = create()
+    svc.set('blob', { list: [1, { a: 'ключ' }], empty: {}, none: null })
+    svc.set('extra', 'x')
+    await advance(svc)
+    svc.delete('extra')
+    svc.set('blob.list', ['only this key changed'])
+    svc.set('late', [])
+    await advance(svc)
+    const asynchronous = fs.readFileSync(tmp.cfg, 'utf8')
+    svc.set('alpha', 1)
+    svc.flush()
+    expect(asynchronous).toBe(fs.readFileSync(tmp.cfg, 'utf8'))
+  })
+
+  it('a flush during an asynchronous write wins: the older content never lands after it', async () => {
+    const svc = create()
+    svc.set('alpha', 10)
+    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS) // started, not finished
+    svc.set('alpha', 11)
+    svc.flush()
+    expect(readDisk().alpha).toBe(11)
+    await svc.settled()
+    expect(readDisk().alpha).toBe(11)
+    expect(fs.readdirSync(tmp.dir).filter((n) => n.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('a set during an asynchronous write is persisted by the next one', async () => {
+    const svc = create()
+    svc.set('alpha', 1)
+    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS)
+    svc.set('blob', { late: true })
+    await svc.settled()
+    await advance(svc)
+    expect(readDisk().blob).toEqual({ late: true })
   })
 
   it('flush() with nothing pending writes nothing', () => {
@@ -168,34 +223,34 @@ describe('createStorageService — in-memory snapshot over electron-store', () =
     expect(svc.get('alpha')).toBe(5)
   })
 
-  it('has/delete operate on the snapshot and persist the removal', () => {
+  it('has/delete operate on the snapshot and persist the removal', async () => {
     const svc = create()
     svc.set('extra', 'x')
     expect(svc.has('extra')).toBe(true)
     svc.delete('extra')
     expect(svc.has('extra')).toBe(false)
-    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS)
+    await advance(svc)
     expect('extra' in readDisk()).toBe(false)
   })
 
-  it('dot-notation writes apply to the snapshot and persist debounced', () => {
+  it('dot-notation writes apply to the snapshot and persist debounced', async () => {
     const svc = create()
     svc.set('blob.nested', false)
     expect(svc.get('blob.nested')).toBe(false)
     expect((svc.get('blob') as { nested: boolean }).nested).toBe(false)
     expect(svc.has('blob.nested')).toBe(true)
     expect(svc.has('blob.missing')).toBe(false)
-    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS)
+    await advance(svc)
     expect((readDisk().blob as { nested: boolean }).nested).toBe(false)
   })
 
-  it('dot-notation writes create missing intermediates (dot-prop semantics)', () => {
+  it('dot-notation writes create missing intermediates (dot-prop semantics)', async () => {
     const svc = create()
     svc.set('blob.deep.leaf', 1)
     expect(svc.get('blob.deep.leaf')).toBe(1)
     svc.set('alpha.forced', 2) // non-object intermediate is replaced
     expect(svc.get('alpha')).toEqual({ forced: 2 })
-    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS)
+    await advance(svc)
     expect(readDisk()).toMatchObject({ blob: { deep: { leaf: 1 } }, alpha: { forced: 2 } })
   })
 
@@ -207,13 +262,13 @@ describe('createStorageService — in-memory snapshot over electron-store', () =
     expect((svc.get('blob.entry') as { height: number }).height).toBe(720)
   })
 
-  it('dot-notation delete removes the leaf and persists debounced', () => {
+  it('dot-notation delete removes the leaf and persists debounced', async () => {
     const svc = create()
     svc.set('blob.nested', false)
     svc.delete('blob.nested')
     expect(svc.has('blob.nested')).toBe(false)
     svc.delete('blob.missing.path') // no-op, must not throw
-    vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS)
+    await advance(svc)
     expect(readDisk().blob).toEqual({})
   })
 

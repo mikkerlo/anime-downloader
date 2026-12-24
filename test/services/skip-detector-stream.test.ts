@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { inProcessSkipMatcher } from '../helpers/in-process-skip-matcher'
 import { EventEmitter } from 'events'
 
 // `fingerprintStreamClip` and `probeDurationSec` are module-private; the only
@@ -75,8 +76,9 @@ const baseOpts = {
   fpcalcPath: '/fake/fpcalc',
   ffmpegPath: '/fake/ffmpeg',
   ffprobePath: '/fake/ffprobe',
-  loadCachedFingerprint: () => undefined,
-  saveCachedFingerprint: (): void => {}
+  loadCachedFingerprint: async () => undefined,
+  saveCachedFingerprint: async () => {},
+  matcher: inProcessSkipMatcher
 }
 
 describe('detectStream remote read timeout (#222)', () => {

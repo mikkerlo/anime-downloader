@@ -2,7 +2,20 @@ import * as fs from 'fs/promises'
 import * as os from 'os'
 import * as path from 'path'
 import { spawn, type ChildProcess } from 'child_process'
-import { fingerprintFile, popcount32, type Fingerprint } from './fingerprint'
+import { fingerprintFile, type Fingerprint } from './fingerprint'
+import {
+  MATCH_BIT_THRESHOLD,
+  MIN_RUN_SECONDS,
+  REFINE_BIT_THRESHOLD,
+  REFINE_SUSTAIN_HASHES,
+  SEARCH_REGION_SECONDS,
+  WINDOW_SECONDS,
+  median,
+  type FingerprintRegion
+} from './lib/skip-match'
+import type { SkipMatcher } from './lib/skip-matcher'
+
+export { computeSearchWindows, type SearchWindows } from './lib/skip-match'
 
 export interface EpisodeInput {
   episodeInt: string
@@ -43,7 +56,7 @@ export interface ShowSkipDetections {
 }
 
 export interface CachedFingerprint {
-  hashes: number[]
+  hashes: ArrayLike<number>
   durationSec: number
   hashesPerSec: number
   fileSize: number
@@ -67,8 +80,10 @@ export interface AnalyzeOptions {
   ffmpegPath?: string
   signal?: AbortSignal
   onProgress?: (p: AnalyzeProgress) => void
-  loadCachedFingerprint: (key: string) => CachedFingerprint | undefined
-  saveCachedFingerprint: (key: string, value: CachedFingerprint) => void
+  loadCachedFingerprint: (key: string) => Promise<CachedFingerprint | undefined>
+  saveCachedFingerprint: (key: string, value: CachedFingerprint) => Promise<void>
+  /** Where the comparison runs: a worker thread in the app. */
+  matcher: SkipMatcher
 }
 
 export interface DetectStreamOptions {
@@ -77,14 +92,12 @@ export interface DetectStreamOptions {
   ffprobePath?: string
   userAgent?: string
   signal?: AbortSignal
-  loadCachedFingerprint: (key: string) => CachedFingerprint | undefined
-  saveCachedFingerprint: (key: string, value: CachedFingerprint) => void
+  loadCachedFingerprint: (key: string) => Promise<CachedFingerprint | undefined>
+  saveCachedFingerprint: (key: string, value: CachedFingerprint) => Promise<void>
+  /** Where the comparison runs: a worker thread in the app. */
+  matcher: SkipMatcher
 }
 
-const MATCH_BIT_THRESHOLD = 6
-const MIN_RUN_SECONDS = 18
-const WINDOW_SECONDS = 6
-const SEARCH_REGION_SECONDS = 8 * 60
 // Streamed playback should only surface ranges when multiple locally-derived
 // episodes agree on the match; a single episode is too noisy to trust.
 const MIN_STREAM_MATCHES = 2
@@ -100,14 +113,6 @@ const STREAM_RW_TIMEOUT_US = 20_000_000
 function isRemoteSource(source: string): boolean {
   return /^https?:\/\//i.test(source)
 }
-// Strict per-hash threshold used to tighten edges INWARD after the coarse
-// window match. Chromaprint distances for the same audio are typically 0–3;
-// 4 catches true matches while rejecting coincidental window-average matches.
-const REFINE_BIT_THRESHOLD = 4
-// Number of consecutive strict-match hashes required to anchor a refined edge.
-// Prevents single noisy hashes from defining the boundary.
-const REFINE_SUSTAIN_HASHES = 5
-
 export function fingerprintCacheKey(
   animeId: number,
   episodeInt: string,
@@ -280,7 +285,7 @@ async function getFingerprint(
 ): Promise<Fingerprint> {
   const stat = await fs.stat(ep.filePath)
   const cacheKey = fingerprintCacheKey(animeId, ep.episodeInt, stat.size, stat.mtimeMs)
-  const cached = opts.loadCachedFingerprint(cacheKey)
+  const cached = await opts.loadCachedFingerprint(cacheKey)
   if (cached) {
     return {
       hashes: Uint32Array.from(cached.hashes),
@@ -289,8 +294,8 @@ async function getFingerprint(
     }
   }
   const fp = await fingerprintLocalFile(ep.filePath, opts)
-  opts.saveCachedFingerprint(cacheKey, {
-    hashes: Array.from(fp.hashes),
+  await opts.saveCachedFingerprint(cacheKey, {
+    hashes: fp.hashes,
     durationSec: fp.durationSec,
     hashesPerSec: fp.hashesPerSec,
     fileSize: stat.size,
@@ -298,226 +303,6 @@ async function getFingerprint(
     cachedAt: Date.now()
   })
   return fp
-}
-
-interface MatchRun {
-  startA: number // hash index into A's slice
-  startB: number // hash index into B's slice
-  length: number // hash count
-}
-
-interface FingerprintRegion {
-  fingerprint: Fingerprint
-  offsetHashes: number
-  lengthHashes: number
-  sourceOffsetSec: number
-}
-
-interface RegionMatch {
-  startSecA: number
-  startSecB: number
-  lengthSecA: number
-  lengthSecB: number
-}
-
-// Slide a single fixed-length window over diagonal `d = a - b` to find the
-// longest contiguous run where the average per-hash Hamming distance is below
-// `threshold`. Returns the longest qualifying run (or null) within slices
-// `a[aOffset .. aOffset+aLen)` and `b[bOffset .. bOffset+bLen)`.
-function findBestMatch(
-  a: Uint32Array,
-  aOffset: number,
-  aLen: number,
-  b: Uint32Array,
-  bOffset: number,
-  bLen: number,
-  windowHashes: number,
-  minRunHashes: number,
-  threshold: number
-): MatchRun | null {
-  if (aLen < windowHashes || bLen < windowHashes) return null
-
-  let best: MatchRun | null = null
-  const minD = -(bLen - windowHashes)
-  const maxD = aLen - windowHashes
-
-  for (let d = minD; d <= maxD; d++) {
-    const startI = Math.max(0, d)
-    const endI = Math.min(aLen, bLen + d)
-    if (endI - startI < windowHashes) continue
-
-    // Build initial window sum
-    let sum = 0
-    for (let k = 0; k < windowHashes; k++) {
-      sum += popcount32(a[aOffset + startI + k] ^ b[bOffset + (startI + k - d)])
-    }
-    const allowedTotal = threshold * windowHashes
-
-    let runStart = -1
-    const tryExtend = (i: number, isMatch: boolean): void => {
-      if (isMatch) {
-        if (runStart < 0) runStart = i
-      } else if (runStart >= 0) {
-        const length = i - runStart + windowHashes - 1
-        if (length >= minRunHashes && (!best || length > best.length)) {
-          best = { startA: aOffset + runStart, startB: bOffset + runStart - d, length }
-        }
-        runStart = -1
-      }
-    }
-
-    tryExtend(startI, sum <= allowedTotal)
-
-    for (let i = startI + 1; i + windowHashes <= endI; i++) {
-      // Slide window by 1
-      sum -= popcount32(a[aOffset + i - 1] ^ b[bOffset + (i - 1 - d)])
-      sum += popcount32(a[aOffset + i + windowHashes - 1] ^ b[bOffset + (i + windowHashes - 1 - d)])
-      tryExtend(i, sum <= allowedTotal)
-    }
-
-    // Close trailing run
-    if (runStart >= 0) {
-      const length = endI - windowHashes - runStart + windowHashes
-      if (length >= minRunHashes && (!best || length > best.length)) {
-        best = { startA: aOffset + runStart, startB: bOffset + runStart - d, length }
-      }
-    }
-  }
-
-  return best
-}
-
-// Tighten boundaries of a coarse match INWARD only. The coarse window-average
-// search may report edges up to one window earlier/later than the real OP/ED
-// onset. We scan within the coarse range for the first/last position where
-// `sustain` consecutive per-hash distances are all ≤ `threshold`, anchoring
-// the refined start/end to genuine same-audio runs. Never extends outward.
-function refineMatch(
-  a: Uint32Array,
-  b: Uint32Array,
-  match: MatchRun,
-  threshold: number,
-  sustain: number
-): MatchRun {
-  const d = match.startA - match.startB
-  const coarseEnd = match.startA + match.length
-
-  const isSustainedGood = (i: number): boolean => {
-    if (i + sustain > coarseEnd) return false
-    if (i + sustain > a.length) return false
-    if (i - d < 0 || i + sustain - d > b.length) return false
-    for (let k = 0; k < sustain; k++) {
-      if (popcount32(a[i + k] ^ b[i + k - d]) > threshold) return false
-    }
-    return true
-  }
-
-  let newStart = match.startA
-  for (let i = match.startA; i + sustain <= coarseEnd; i++) {
-    if (isSustainedGood(i)) {
-      newStart = i
-      break
-    }
-  }
-
-  let newEnd = coarseEnd
-  for (let i = coarseEnd - sustain; i >= newStart; i--) {
-    if (isSustainedGood(i)) {
-      newEnd = i + sustain
-      break
-    }
-  }
-
-  return {
-    startA: newStart,
-    startB: newStart - d,
-    length: Math.max(0, newEnd - newStart)
-  }
-}
-
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b)
-  const mid = Math.floor(sorted.length / 2)
-  if (sorted.length % 2) return sorted[mid]
-  return (sorted[mid - 1] + sorted[mid]) / 2
-}
-
-export interface SearchWindows {
-  opOffsetHashes: number
-  opLengthHashes: number
-  edOffsetHashes: number
-  edLengthHashes: number
-}
-
-// Where the OP and the ED pass are allowed to look inside one episode's
-// fingerprint, in hash indices. #477: the two windows must be DISJOINT at
-// every duration, because `findBestMatch` keeps a single longest run and
-// nothing downstream distinguishes "the OP" from "the ED" — if both passes get
-// the same slice they get the same run, and the longer of the two shared
-// segments (usually the ED) is reported for both slots. That is strictly worse
-// than reporting no OP: a null marker costs one manual skip, an OP marker
-// aimed at the credits sends the viewer into the ending.
-//
-// `SEARCH_REGION_SECONDS` stays the upper bound, so from `2 ×
-// SEARCH_REGION_SECONDS` (16 min) upwards the windows are exactly what they
-// have always been — `[0, 480)` and `[duration - 480, duration)`. Below that
-// the boundary is the episode midpoint instead, so a 300 s short searches
-// `[0, 150)` / `[150, 300)` rather than `[0, 300)` / `[0, 300)`.
-//
-// No degenerate-length special case: a slice too short to hold
-// `MIN_RUN_SECONDS` simply cannot produce a qualifying run, and one shorter
-// than `windowHashes` is rejected by `findBestMatch` outright, so both slots
-// fall out as `null` on their own.
-export function computeSearchWindows(hashCount: number, hashesPerSec: number): SearchWindows {
-  const capHashes = Math.round(hashesPerSec * SEARCH_REGION_SECONDS)
-  const midpointHashes = Math.floor(hashCount / 2)
-  const opLengthHashes = Math.max(0, Math.min(capHashes, midpointHashes))
-  const edOffsetHashes = Math.min(hashCount, Math.max(midpointHashes, hashCount - capHashes))
-  return {
-    opOffsetHashes: 0,
-    opLengthHashes,
-    edOffsetHashes,
-    edLengthHashes: Math.max(0, hashCount - edOffsetHashes)
-  }
-}
-
-function matchFingerprintRegions(a: FingerprintRegion, b: FingerprintRegion): RegionMatch | null {
-  if (a.lengthHashes <= 0 || b.lengthHashes <= 0) return null
-  const minHashesPerSec = Math.min(a.fingerprint.hashesPerSec, b.fingerprint.hashesPerSec)
-  const windowHashes = Math.max(8, Math.round(WINDOW_SECONDS * minHashesPerSec))
-  const minRunHashes = Math.max(windowHashes + 1, Math.round(MIN_RUN_SECONDS * minHashesPerSec))
-  const coarse = findBestMatch(
-    a.fingerprint.hashes,
-    a.offsetHashes,
-    a.lengthHashes,
-    b.fingerprint.hashes,
-    b.offsetHashes,
-    b.lengthHashes,
-    windowHashes,
-    minRunHashes,
-    MATCH_BIT_THRESHOLD
-  )
-  if (!coarse) return null
-  const refined = refineMatch(
-    a.fingerprint.hashes,
-    b.fingerprint.hashes,
-    coarse,
-    REFINE_BIT_THRESHOLD,
-    REFINE_SUSTAIN_HASHES
-  )
-  return {
-    startSecA: a.sourceOffsetSec + (refined.startA - a.offsetHashes) / a.fingerprint.hashesPerSec,
-    startSecB: b.sourceOffsetSec + (refined.startB - b.offsetHashes) / b.fingerprint.hashesPerSec,
-    lengthSecA: refined.length / a.fingerprint.hashesPerSec,
-    lengthSecB: refined.length / b.fingerprint.hashesPerSec
-  }
-}
-
-interface PerEpisodeSamples {
-  opStart: number[]
-  opLength: number[]
-  edStart: number[] // counted from start (not end) for consistency
-  edLength: number[]
 }
 
 export async function analyzeShow(
@@ -570,95 +355,21 @@ export async function analyzeShow(
     )
   }
 
-  // Phase 2: pairwise comparison
-  const samplesByEpisode = new Map<string, PerEpisodeSamples>()
-  for (const ep of loaded) {
-    samplesByEpisode.set(ep.episodeInt, { opStart: [], opLength: [], edStart: [], edLength: [] })
-  }
-
-  const pairs: { i: number; j: number }[] = []
-  for (let i = 0; i < loaded.length; i++) {
-    for (let j = i + 1; j < loaded.length; j++) {
-      pairs.push({ i, j })
+  // Phase 2: pairwise comparison, on a worker thread (`SkipMatcher`): a show of
+  // 18 episodes takes about 22 s of pure CPU, which used to freeze the app.
+  const samplesByEpisode = await opts.matcher.compareShow(
+    loaded.map(({ episodeInt, fingerprint }) => ({ episodeInt, fingerprint })),
+    {
+      signal: opts.signal,
+      onProgress: (current, total) => opts.onProgress?.({ phase: 'comparing', current, total })
     }
-  }
-
-  for (let p = 0; p < pairs.length; p++) {
-    if (opts.signal?.aborted) throw new Error('analysis cancelled')
-    opts.onProgress?.({ phase: 'comparing', current: p, total: pairs.length })
-
-    const a = loaded[pairs[p].i]
-    const b = loaded[pairs[p].j]
-    // Window geometry is per episode, so one side of a pair can be in the
-    // midpoint-clamped regime while the other is not (different encodes,
-    // different outro lengths).
-    const windowsA = computeSearchWindows(a.fingerprint.hashes.length, a.fingerprint.hashesPerSec)
-    const windowsB = computeSearchWindows(b.fingerprint.hashes.length, b.fingerprint.hashesPerSec)
-
-    // OP region: the first 8 minutes of each episode, or its first half when
-    // the episode is shorter than 16 minutes.
-    const opMatch = matchFingerprintRegions(
-      {
-        fingerprint: a.fingerprint,
-        offsetHashes: windowsA.opOffsetHashes,
-        lengthHashes: windowsA.opLengthHashes,
-        sourceOffsetSec: windowsA.opOffsetHashes / a.fingerprint.hashesPerSec
-      },
-      {
-        fingerprint: b.fingerprint,
-        offsetHashes: windowsB.opOffsetHashes,
-        lengthHashes: windowsB.opLengthHashes,
-        sourceOffsetSec: windowsB.opOffsetHashes / b.fingerprint.hashesPerSec
-      }
-    )
-    if (opMatch) {
-      const sA = samplesByEpisode.get(a.episodeInt)!
-      const sB = samplesByEpisode.get(b.episodeInt)!
-      sA.opStart.push(opMatch.startSecA)
-      sA.opLength.push(opMatch.lengthSecA)
-      sB.opStart.push(opMatch.startSecB)
-      sB.opLength.push(opMatch.lengthSecB)
-    }
-
-    // ED region: the last 8 minutes of each episode, or its second half when
-    // the episode is shorter than 16 minutes.
-    const edMatch = matchFingerprintRegions(
-      {
-        fingerprint: a.fingerprint,
-        offsetHashes: windowsA.edOffsetHashes,
-        lengthHashes: windowsA.edLengthHashes,
-        sourceOffsetSec: windowsA.edOffsetHashes / a.fingerprint.hashesPerSec
-      },
-      {
-        fingerprint: b.fingerprint,
-        offsetHashes: windowsB.edOffsetHashes,
-        lengthHashes: windowsB.edLengthHashes,
-        sourceOffsetSec: windowsB.edOffsetHashes / b.fingerprint.hashesPerSec
-      }
-    )
-    // No overlap check is needed here, and one would be dead code: the two
-    // windows above are disjoint by construction (`computeSearchWindows`),
-    // `findBestMatch` only searches inside the slice it is handed, and
-    // `refineMatch` only moves edges inward. So an `opMatch` is always inside
-    // the OP window and an `edMatch` always inside the ED window, and the OP
-    // can no longer show through into the ED slot the way it did before #477.
-    // The invariant is held by the window arithmetic and asserted in
-    // `test/services/skip-detector-fingerprint.test.ts`.
-    if (edMatch) {
-      const sA = samplesByEpisode.get(a.episodeInt)!
-      const sB = samplesByEpisode.get(b.episodeInt)!
-      sA.edStart.push(edMatch.startSecA)
-      sA.edLength.push(edMatch.lengthSecA)
-      sB.edStart.push(edMatch.startSecB)
-      sB.edLength.push(edMatch.lengthSecB)
-    }
-  }
-  opts.onProgress?.({ phase: 'comparing', current: pairs.length, total: pairs.length })
+  )
+  if (opts.signal?.aborted) throw new Error('analysis cancelled')
 
   // Aggregate per-episode boundaries via median
   const perEpisode: Record<string, EpisodeSkipDetection> = {}
   for (const ep of loaded) {
-    const samples = samplesByEpisode.get(ep.episodeInt)!
+    const samples = samplesByEpisode[ep.episodeInt]
     const op: SkipRange | null =
       samples.opStart.length === 0
         ? null
@@ -686,7 +397,8 @@ export async function analyzeShow(
     }
   }
 
-  opts.onProgress?.({ phase: 'done', current: pairs.length, total: pairs.length })
+  const pairCount = (loaded.length * (loaded.length - 1)) / 2
+  opts.onProgress?.({ phase: 'done', current: pairCount, total: pairCount })
   return {
     animeId,
     perEpisode,
@@ -883,8 +595,13 @@ async function detectStreamRange(
   detections: ShowSkipDetections,
   opts: DetectStreamOptions
 ): Promise<SkipRange | null> {
-  const starts: number[] = []
-  const lengths: number[] = []
+  const clipRegion: FingerprintRegion = {
+    fingerprint: clip.fingerprint,
+    offsetHashes: 0,
+    lengthHashes: clip.fingerprint.hashes.length,
+    sourceOffsetSec: clip.offsetSec
+  }
+  const localRegions: FingerprintRegion[] = []
   for (const ep of Object.values(detections.perEpisode)) {
     const range = kind === 'op' ? ep.op : ep.ed
     if (!range) continue
@@ -895,20 +612,17 @@ async function detectStreamRange(
       localFingerprint.hashes.length,
       Math.round(range.endSec * localFingerprint.hashesPerSec)
     )
-    const match = matchFingerprintRegions(
-      {
-        fingerprint: clip.fingerprint,
-        offsetHashes: 0,
-        lengthHashes: clip.fingerprint.hashes.length,
-        sourceOffsetSec: clip.offsetSec
-      },
-      {
-        fingerprint: localFingerprint,
-        offsetHashes: startHash,
-        lengthHashes: Math.max(0, endHash - startHash),
-        sourceOffsetSec: range.startSec
-      }
-    )
+    localRegions.push({
+      fingerprint: localFingerprint,
+      offsetHashes: startHash,
+      lengthHashes: Math.max(0, endHash - startHash),
+      sourceOffsetSec: range.startSec
+    })
+  }
+  const starts: number[] = []
+  const lengths: number[] = []
+  const matches = await opts.matcher.matchRegions(clipRegion, localRegions, { signal: opts.signal })
+  for (const match of matches) {
     if (!match) continue
     starts.push(match.startSecA)
     lengths.push(match.lengthSecA)

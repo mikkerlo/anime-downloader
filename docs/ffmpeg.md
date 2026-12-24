@@ -24,6 +24,8 @@ Merge progress is calculated from `timemark / probed_duration` (works for all co
 
 ## Merge scheduling (#410)
 
+Everything a merge does outside ffmpeg stays off the main thread: its file checks, directory listings and deletes use `fs/promises`, and so does the move to cold storage after it, because the target can be a drive that has to spin up. The OP/ED comparison that follows a merge runs on a worker thread ([skip-detection.md](./skip-detection.md)).
+
 One merge cycle runs at a time, and a trigger that arrives while a cycle is running is **coalesced into a follow-up pass** rather than dropped. `mergeCompleted` sets `mergeRequested` and returns when `merging` is true; the running cycle then loops `mergeRequested = false` → `_mergeAll()` → repeat while the flag came back up. The flag is cleared *before* each pass, so a request that lands mid-pass survives into the next one, and every pass calls `getEpisodeGroups()` again — the group list is a snapshot of copies, so an episode that became `completed` mid-pass is only visible to a pass that re-reads it. Before this, a completion arriving during a pass was returned away and its episode stayed an unmerged `.mp4` + `.ass` pair until some later completion or a manual Merge. Both other callers go through the same door: the deferred-finalize hook (`finalizeDeferred()` on player close / boot, #63) and the Merge button.
 
 A `failed` group is eligible again on the next pass (only `completed`, `merging` and `deferred` are skipped), so the retry bound is the number of requested reruns — one extra attempt per request, not a loop that runs until nothing is eligible.

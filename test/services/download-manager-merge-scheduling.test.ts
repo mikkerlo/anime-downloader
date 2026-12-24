@@ -8,7 +8,7 @@
 // `kill()`-able command, so the cancel paths reject the same way a SIGKILL'd
 // ffmpeg does.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -17,6 +17,18 @@ import {
   type DownloadItem,
   type MergeStatus
 } from '../../src/main/download-manager'
+import { settleDisk } from '../helpers/settle-disk'
+
+// Runs inside the merge pass's check that the video file exists.
+const onAccess = vi.hoisted(() => ({ fn: null as null | (() => void) }))
+vi.mock('fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('fs/promises')>()
+  const access: typeof real.access = (...args) => {
+    onAccess.fn?.()
+    return real.access(...args)
+  }
+  return { ...real, default: { ...real, access }, access }
+})
 
 const FFMPEG = '/fake/ffmpeg'
 const FFPROBE = '/fake/ffprobe'
@@ -100,8 +112,6 @@ function stubFfmpeg(dm: DownloadManager): MergeCall[] {
   return calls
 }
 
-const flush = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 0))
-
 describe('DownloadManager merge scheduling (#410)', () => {
   let userDataDir: string
   let downloadDir: string
@@ -151,7 +161,7 @@ describe('DownloadManager merge scheduling (#410)', () => {
     const calls = stubFfmpeg(dm)
 
     const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-    await flush()
+    await settleDisk()
     expect(calls.map((c) => c.videoPath)).toEqual([aPath])
 
     // B's download finishes mid-pass: the queue item flips to completed and the
@@ -159,7 +169,7 @@ describe('DownloadManager merge scheduling (#410)', () => {
     b.status = 'completed'
     await dm.mergeCompleted(FFMPEG, FFPROBE)
     calls[0].resolve()
-    await flush()
+    await settleDisk()
     // The follow-up pass re-reads the groups, so B is eligible now.
     expect(calls).toHaveLength(2)
     calls[1].resolve()
@@ -177,11 +187,11 @@ describe('DownloadManager merge scheduling (#410)', () => {
     const calls = stubFfmpeg(dm)
 
     const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-    await flush()
+    await settleDisk()
     // One rerun requested while the pass runs (e.g. another episode finished).
     await dm.mergeCompleted(FFMPEG, FFPROBE)
     calls[0].reject(new Error('nvenc unavailable'))
-    await flush()
+    await settleDisk()
     expect(calls).toHaveLength(2)
     calls[1].reject(new Error('nvenc unavailable'))
     await cycle
@@ -190,6 +200,24 @@ describe('DownloadManager merge scheduling (#410)', () => {
     // requested-rerun count and nothing else.
     expect(calls).toHaveLength(2)
     expect(dm.getMergeStatus(1)).toBe('failed')
+  })
+
+  it('a global Cancel pressed while the video file is checked starts no ffmpeg', async () => {
+    putVideo('ep1.mp4')
+    seed(dm, [episodeA()])
+    const calls = stubFfmpeg(dm)
+    let checked = false
+    onAccess.fn = () => {
+      onAccess.fn = null
+      checked = true
+      dm.cancelMerge()
+    }
+    const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
+    await settleDisk()
+    for (const c of calls) c.resolve()
+    await cycle
+    expect(checked).toBe(true)
+    expect(calls).toHaveLength(0)
   })
 
   it('ends the cycle on a global Cancel instead of resuming with the requested rerun', async () => {
@@ -201,10 +229,10 @@ describe('DownloadManager merge scheduling (#410)', () => {
     const calls = stubFfmpeg(dm)
 
     const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-    await flush()
+    await settleDisk()
     await dm.mergeCompleted(FFMPEG, FFPROBE)
     dm.cancelMerge()
-    await flush()
+    await settleDisk()
     // Asserted before awaiting the cycle: a follow-up pass that ignored the
     // cancel would leave B's merge in flight, and this pins that as a failed
     // expectation rather than a hang.
@@ -225,12 +253,12 @@ describe('DownloadManager merge scheduling (#410)', () => {
     const calls = stubFfmpeg(dm)
 
     const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-    await flush()
+    await settleDisk()
     // A's merge has settled, so no command is active; the loop has not yet
     // resumed into B. Cancel here used to be swallowed entirely.
     calls[0].resolve()
     dm.cancelMerge()
-    await flush()
+    await settleDisk()
     // Asserted before awaiting the cycle: a Cancel that goes missing leaves B's
     // merge in flight, and this pins the miss rather than hanging on it.
     expect(calls.map((c) => c.videoPath)).toEqual([aPath])
@@ -258,11 +286,11 @@ describe('DownloadManager merge scheduling (#410)', () => {
     const calls = stubFfmpeg(dm)
 
     const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-    await flush()
+    await settleDisk()
     // The UI path: cancelling episode A while its merge runs. The still
     // downloading subtitle is what carries cancelByEpisode into cancelMerge.
     dm.cancelByEpisode('Anime', 'ep1')
-    await flush()
+    await settleDisk()
     expect(calls).toHaveLength(2)
     calls[1].resolve()
     await cycle
@@ -286,12 +314,12 @@ describe('DownloadManager merge scheduling (#410)', () => {
     const calls = stubFfmpeg(dm)
 
     const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-    await flush()
+    await settleDisk()
     dm.cancelMerge(2)
     // A rerun request as well, so "neither pass merged B" is a real claim.
     await dm.mergeCompleted(FFMPEG, FFPROBE)
     calls[0].resolve()
-    await flush()
+    await settleDisk()
     // Same reason as above: if B is merged anyway its stub call never settles.
     expect(calls.map((c) => c.videoPath)).toEqual([aPath])
     await cycle
@@ -316,7 +344,7 @@ describe('DownloadManager merge scheduling (#410)', () => {
       const calls = stubFfmpeg(dm)
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       const result = await dm.scanAndMerge(FFMPEG, FFPROBE)
       calls[0].resolve()
       await cycle
@@ -334,13 +362,13 @@ describe('DownloadManager merge scheduling (#410)', () => {
       const calls = stubFfmpeg(dm)
 
       const scan = dm.scanAndMerge(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       expect(calls.map((c) => c.videoPath)).toEqual([scanned])
 
       b.status = 'completed'
       await dm.mergeCompleted(FFMPEG, FFPROBE)
       calls[0].resolve()
-      await flush()
+      await settleDisk()
       expect(calls).toHaveLength(2)
       calls[1].resolve()
       const result = await scan
@@ -358,11 +386,11 @@ describe('DownloadManager merge scheduling (#410)', () => {
       const calls = stubFfmpeg(dm)
 
       const scan = dm.scanAndMerge(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       b.status = 'completed'
       await dm.mergeCompleted(FFMPEG, FFPROBE)
       dm.cancelMerge()
-      await flush()
+      await settleDisk()
       // Asserted before awaiting the scan: an unguarded drain starts B's merge
       // here, and its stub never settles, so this pins the resume as a failed
       // expectation rather than a hang.
@@ -387,7 +415,7 @@ describe('DownloadManager merge scheduling (#410)', () => {
       const calls = stubFfmpeg(dm)
 
       const cancelled = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       expect(calls.map((c) => c.videoPath)).toEqual([aPath])
       dm.cancelMerge()
       await cancelled
@@ -396,7 +424,7 @@ describe('DownloadManager merge scheduling (#410)', () => {
       dm.cancel(a.id)
 
       const scan = dm.scanAndMerge(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       expect(calls.map((c) => c.videoPath)).toEqual([aPath, scanned])
 
       // B finishes mid-scan: mergeCompleted can only record the request,
@@ -404,7 +432,7 @@ describe('DownloadManager merge scheduling (#410)', () => {
       b.status = 'completed'
       await dm.mergeCompleted(FFMPEG, FFPROBE)
       calls[1].resolve()
-      await flush()
+      await settleDisk()
       // Asserted before settling: on the stale flag there is no third call and
       // this pins the skipped drain rather than hanging on an unsettled stub.
       expect(calls).toHaveLength(3)
@@ -427,13 +455,13 @@ describe('DownloadManager merge scheduling (#410)', () => {
       const calls = stubFfmpeg(dm)
 
       const scan = dm.scanAndMerge(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       dm.cancelMerge(2)
 
       b.status = 'completed'
       await dm.mergeCompleted(FFMPEG, FFPROBE)
       calls[0].resolve()
-      await flush()
+      await settleDisk()
       // An entry that survived the scan would skip B's group for this drain.
       expect(calls).toHaveLength(2)
       calls[1].resolve()
@@ -476,7 +504,7 @@ describe('DownloadManager merge scheduling (#410)', () => {
       const calls = stubFfmpeg(dm)
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       calls[0].resolve()
       await cycle
 
@@ -495,7 +523,7 @@ describe('DownloadManager merge scheduling (#410)', () => {
       const calls = stubFfmpeg(dm)
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       calls[0].reject(new Error('nvenc unavailable'))
       await cycle
 
@@ -524,9 +552,9 @@ describe('DownloadManager merge scheduling (#410)', () => {
       const calls = stubFfmpeg(dm)
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       dm.cancelByEpisode('Anime', 'ep1')
-      await flush()
+      await settleDisk()
       expect(calls).toHaveLength(2)
       calls[1].resolve()
       await cycle
@@ -546,7 +574,7 @@ describe('DownloadManager merge scheduling (#410)', () => {
       stubFfmpeg(dm)
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       dm.cancelMerge()
       await cycle
 
@@ -581,14 +609,14 @@ describe('DownloadManager merge scheduling (#410)', () => {
       dm.onMergeComplete(consumer)
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       // What ffmpeg would have left behind. The point of these two cases is
       // that this file is still here afterwards.
       fs.writeFileSync(calls[0].outputPath, 'merged-bytes')
       calls[0].resolve()
       await cycle
       // Let a rejected consumer promise settle into dispatchHook's `.catch`.
-      await flush()
+      await settleDisk()
       return { outputPath: calls[0].outputPath }
     }
 
@@ -640,9 +668,9 @@ describe('DownloadManager merge scheduling (#410)', () => {
       })
 
       const cycle = dm.mergeCompleted(FFMPEG, FFPROBE)
-      await flush()
+      await settleDisk()
       calls[0].resolve()
-      await flush()
+      await settleDisk()
       expect(calls).toHaveLength(2)
       calls[1].resolve()
       await cycle

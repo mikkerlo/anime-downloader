@@ -5,12 +5,7 @@ import { ipcMain } from 'electron'
 import Ffmpeg from 'fluent-ffmpeg'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/ipc/channels'
 import { fingerprintCacheKey, formatChaptersMetadata } from '../skip-detector'
-import type {
-  EpisodeInput,
-  ShowSkipDetections,
-  CachedFingerprint,
-  EpisodeSkipDetection
-} from '../skip-detector'
+import type { EpisodeInput, ShowSkipDetections, EpisodeSkipDetection } from '../skip-detector'
 import type { AppDeps } from './index'
 import type { AnimeSearchResult } from '../smotret-api'
 
@@ -35,9 +30,8 @@ export function register({
     skip.cancelCurrentAnalysis()
   })
 
-  ipcMain.handle(CHANNELS.SKIP_DETECTOR_CACHE_STATS, () => {
-    const cache = store.get('skipFingerprintCache') as Record<string, CachedFingerprint>
-    return { fingerprintCount: Object.keys(cache).length }
+  ipcMain.handle(CHANNELS.SKIP_DETECTOR_CACHE_STATS, async () => {
+    return { fingerprintCount: await skip.countFingerprints() }
   })
 
   ipcMain.handle(
@@ -76,7 +70,7 @@ export function register({
   // One-shot backfill for shows downloaded before skip detection was wired in.
   // Honors the dedupe in `enqueueAutoSkipAnalysis` so a manual click doesn't
   // double-queue a show that's already running or pending.
-  ipcMain.handle(CHANNELS.SKIP_DETECTOR_BACKFILL_ALL, () => {
+  ipcMain.handle(CHANNELS.SKIP_DETECTOR_BACKFILL_ALL, async () => {
     const downloaded = store.get('downloadedAnime') as Record<string, AnimeSearchResult>
     const detections = store.get('skipDetections') as Record<string, ShowSkipDetections>
     let queued = 0
@@ -91,7 +85,7 @@ export function register({
         alreadyAnalyzed++
         continue
       }
-      const eps = skip.buildAutoSkipEpisodes(meta.title)
+      const eps = await skip.buildAutoSkipEpisodes(meta.title)
       if (eps.length < 2) {
         skippedFewEpisodes++
         continue
@@ -147,7 +141,6 @@ export function register({
       detections = await skip.runSkipAnalysis(animeId, allInputs)
     }
 
-    const cache = store.get('skipFingerprintCache') as Record<string, CachedFingerprint>
     let written = 0
     let skipped = 0
     let failed = 0
@@ -181,11 +174,10 @@ export function register({
         `anime-dl-chapters-${process.pid}-${Date.now()}-${i}.txt`
       )
       try {
-        const oldStat = fs.statSync(ep.filePath)
+        const oldStat = await fs.promises.stat(ep.filePath)
         const oldKey = fingerprintCacheKey(animeId, ep.episodeInt, oldStat.size, oldStat.mtimeMs)
-        const cached = cache[oldKey]
 
-        fs.writeFileSync(chaptersMetaFile, chaptersMeta, 'utf8')
+        await fs.promises.writeFile(chaptersMetaFile, chaptersMeta, 'utf8')
         await new Promise<void>((resolve, reject) => {
           Ffmpeg.setFfmpegPath(ffmpegPath)
           Ffmpeg(ep.filePath)
@@ -197,20 +189,16 @@ export function register({
             .on('error', reject)
             .run()
         })
-        fs.renameSync(tmpOut, ep.filePath)
+        await fs.promises.rename(tmpOut, ep.filePath)
 
-        if (cached) {
-          const newStat = fs.statSync(ep.filePath)
-          const newKey = fingerprintCacheKey(animeId, ep.episodeInt, newStat.size, newStat.mtimeMs)
-          delete cache[oldKey]
-          cache[newKey] = { ...cached, fileSize: newStat.size, fileMtimeMs: newStat.mtimeMs }
-          store.set('skipFingerprintCache', cache)
-        }
+        const newStat = await fs.promises.stat(ep.filePath)
+        const newKey = fingerprintCacheKey(animeId, ep.episodeInt, newStat.size, newStat.mtimeMs)
+        await skip.rekeyFingerprint(oldKey, newKey, newStat)
         written++
       } catch (err) {
         failed++
         try {
-          fs.unlinkSync(tmpOut)
+          await fs.promises.unlink(tmpOut)
         } catch {
           /* ignore */
         }
@@ -218,7 +206,7 @@ export function register({
         console.error(`[chapter-inject] failed for ${ep.episodeLabel}: ${msg}`)
       } finally {
         try {
-          fs.unlinkSync(chaptersMetaFile)
+          await fs.promises.unlink(chaptersMetaFile)
         } catch {
           /* ignore */
         }

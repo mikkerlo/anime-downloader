@@ -80,7 +80,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: ${{ github.event_name == 'pull_request' && 'npm' || '' }}
 
       - run: npm ci
@@ -176,7 +176,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       # Before `npm ci`, because it needs no dependencies and because a version
@@ -204,8 +204,9 @@ jobs:
       - name: Check the version is not lower than the base branch
         run: npm run check:version-not-lower
 
-      # npm >= 11.6.2 rejects a lockfile with an optional edge that resolves to
-      # nothing, and the npm 10 `npm ci` below accepts it (#649).
+      # `npm ci` below (npm 11 on Node 24) rejects an optional edge that resolves
+      # to nothing too; this fails first, offline, and names the edge. npm 10
+      # (Node 22) accepts it, and no CI job runs npm 10 (#649).
       - run: npm run check:lockfile-complete
 
       - run: npm ci

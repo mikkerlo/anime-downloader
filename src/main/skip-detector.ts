@@ -356,7 +356,7 @@ export async function analyzeShow(
   }
 
   // Phase 2: pairwise comparison, on a worker thread (`SkipMatcher`): a show of
-  // 18 episodes takes over a minute of pure CPU, which used to freeze the app.
+  // 18 episodes takes about 22 s of pure CPU, which used to freeze the app.
   const samplesByEpisode = await opts.matcher.compareShow(
     loaded.map(({ episodeInt, fingerprint }) => ({ episodeInt, fingerprint })),
     {

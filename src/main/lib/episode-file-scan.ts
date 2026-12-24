@@ -101,9 +101,9 @@ export interface EpisodeFileScanDeps {
 }
 
 export interface EpisodeFileScanner {
-  /** Synchronous full scan — consumed by skip-analysis + cold-storage. */
+  /** Synchronous full scan — consumed by cold-storage. */
   scanEpisodeFiles: (animeName: string) => FileCheckResult
-  /** Async full scan — backs the first-hit path + background rescan. */
+  /** Async full scan — backs the first-hit path, background rescan + skip-analysis. */
   scanEpisodeFilesAsync: (animeName: string) => Promise<FileCheckResult>
   /**
    * Cache-first episode-file check. Cache hit → serve immediately + kick a

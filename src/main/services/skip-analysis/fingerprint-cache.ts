@@ -17,12 +17,13 @@ import type { StorageService } from '../../store/types'
  */
 export interface FingerprintCache {
   get(key: string): Promise<CachedFingerprint | undefined>
+  /** Never rejects on a failed write: the row then lasts until the app quits. */
   set(key: string, value: CachedFingerprint): Promise<void>
   /** Drops rows `keep` refuses, over every anime. */
   sweep(
     keep: (animeId: number, rows: ReadonlyMap<string, CachedFingerprint>) => Promise<Set<string>>
   ): Promise<{ kept: number; dropped: number }>
-  /** Moves a row to a new key, after the file it describes was rewritten. */
+  /** Moves a row to a new key, after the file it describes was rewritten. A failed write is as in `set`. */
   rekey(oldKey: string, newKey: string, stat: { size: number; mtimeMs: number }): Promise<void>
   pruneEpisode(animeId: number, episodeInt: string): Promise<number>
   pruneAnime(animeId: number): Promise<number>
@@ -100,6 +101,15 @@ export function createFingerprintCache(deps: {
     await fsPromises.rename(tmp, fileOf(animeId))
   }
 
+  /** For callers whose own work is done: losing the cached copy must not fail it. */
+  async function saveBestEffort(animeId: number, rows: Rows): Promise<void> {
+    try {
+      await save(animeId, rows)
+    } catch (err) {
+      console.warn(`[skip-detector] saving the fingerprint cache of ${animeId} failed:`, err)
+    }
+  }
+
   async function animeIds(): Promise<number[]> {
     try {
       const names = await fsPromises.readdir(dir)
@@ -145,7 +155,7 @@ export function createFingerprintCache(deps: {
       serial(async () => {
         const rows = await load(animeIdOf(key))
         rows.set(key, value)
-        await save(animeIdOf(key), rows)
+        await saveBestEffort(animeIdOf(key), rows)
       }),
     rekey: (oldKey, newKey, stat) =>
       serial(async () => {
@@ -154,7 +164,7 @@ export function createFingerprintCache(deps: {
         if (!row) return
         rows.delete(oldKey)
         rows.set(newKey, { ...row, fileSize: stat.size, fileMtimeMs: stat.mtimeMs })
-        await save(animeIdOf(oldKey), rows)
+        await saveBestEffort(animeIdOf(oldKey), rows)
       }),
     sweep: (keep) =>
       serial(async () => {

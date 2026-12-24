@@ -349,7 +349,9 @@ mergeCompleted(ffmpegPath, videoCodec):
     3. Subtitle language derived from translationType (subRu/voiceRu → rus, subEn/voiceEn → eng, else und)
     4. Subtitle track title set to translator name (authorsSummary)
     5. Progress calculated from timemark/duration (works for all codecs including GPU)
-    6. Delete source .mp4 and .ass after successful merge
+    6. Check that the output has the whole input (#815, docs/ffmpeg.md); a cut-short
+       .mp4 fails the download item and keeps both sources. Otherwise delete the
+       source .mp4 and .ass
     7. Fire the onMergeComplete listeners (each through its own dispatchHook,
        #574), AFTER the delete and not awaited. Ordering is load-bearing (#414): the handler's cold move
        snapshots the hot directory, so firing above the delete let the move

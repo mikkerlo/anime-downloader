@@ -34,6 +34,31 @@ describe.skipIf(process.platform === 'win32')('ffmpeg-command', () => {
     })
   }
 
+  it('collects what says the input was short, though it exits 0 (#815)', async () => {
+    const partial = '[mov,mp4 @ 0x1] stream 1, offset 0x254e7: partial file'
+    const bin = script(
+      `printf '%s\\n' '${partial}' 'Stream mapping:' >&2
+printf 'frame=1 time=00:00:01.00\\r' >&2
+printf '[in#0 @ 0x2] corrupt input packet in stream 0' >&2`
+    )
+    const cmd = new FfmpegCommand('/x.mp4', bin).output('/x.mkv')
+    expect((await run(cmd)).events.at(-1)).toBe('end')
+    expect(cmd.inputWarnings).toEqual([partial, '[in#0 @ 0x2] corrupt input packet in stream 0'])
+  })
+
+  it('a flood of corrupt packets is capped, and doesn’t hide a read error after it', async () => {
+    const readError = 'Error during demuxing: Input/output error'
+    const bin = script(
+      `i=0; while [ $i -lt 150 ]; do echo "corrupt input packet in stream $i" >&2; i=$((i+1)); done
+echo '${readError}' >&2`
+    )
+    const cmd = new FfmpegCommand('/x.mp4', bin).output('/x.mkv')
+    await run(cmd)
+    expect(cmd.inputWarnings).toHaveLength(11)
+    expect(cmd.inputWarnings[0]).toBe('corrupt input packet in stream 0')
+    expect(cmd.inputWarnings.at(-1)).toBe(readError)
+  })
+
   it('passes inputs, codecs, options and the output in order, spaces and Cyrillic intact', async () => {
     const seen = path.join(dir, 'args')
     const bin = script(`printf '%s\\n' "$@" > '${seen}'`)

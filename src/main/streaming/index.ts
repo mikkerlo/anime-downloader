@@ -2,6 +2,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { execFile, spawn, type ChildProcess } from 'child_process'
+import { DEMUX_READ_ERROR } from '../lib/ffmpeg-stderr'
 import { probeMedia } from '../lib/ffmpeg-command'
 import { avcCodecString, hevcCodecString, aacCodecString } from './codec-strings'
 
@@ -124,13 +125,7 @@ export const PLAYER_DIAG = process.env.ANIME_DL_PLAYER_DIAG === '1'
 /** Filename of the diag log under `userData`; shared with the Debug-tab IPC. */
 export const PLAYER_DIAG_LOG_FILENAME = 'player-diag.log'
 
-/**
- * What ffmpeg logs when a read of its input fails mid-run (#582): it then
- * treats the error as the end of its input and exits 0. Measured with ffmpeg
- * 6.1 under an `EIO` / `ENODEV` / `ENXIO` read shim, copy and transcode alike.
- */
-export const DEMUX_READ_ERROR =
-  /Error (?:during demuxing|retrieving a packet from demuxer): (?:Input\/output error|No such device(?: or address)?|No such file or directory|Device or resource busy)/
+export { DEMUX_READ_ERROR }
 
 // A malformed file can have one mapped track start much later than the other.
 // Bound how much media either timestamp probe may copy while waiting for the
@@ -946,7 +941,7 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
 
     // A run settles once, on `close` (#631). Node doesn't order a child's
     // `exit` against its stdout `end`, which is also why `readFirstProbeLine`
-    // waits for `close` (src/main/streaming/index.ts:467), and only at `close`
+    // waits for `close` (src/main/streaming/index.ts:462), and only at `close`
     // are the exit code and all of this run's stdout and stderr in. A drive
     // gone under the open fd (#582) doesn't fail the run: ffmpeg logs "Error
     // during demuxing: Input/output error", treats it as the end of its input

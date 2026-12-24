@@ -60,6 +60,7 @@ class FakeCommand extends EventEmitter {
   ran = false
   readonly signals: string[] = []
   readonly output_: string[] = []
+  readonly inputWarnings: string[] = []
   /** Called on every kill that reached a process, before recording it. */
   onKill: (() => void) | null = null
 
@@ -132,6 +133,8 @@ describe('DownloadManager runFfmpeg through the driver seam (#516)', () => {
         return cmd as never
       },
       probeDuration: () => probe(),
+      probeVideoTrack: async () => ({ duration: 60, frames: 1440, frameRate: 24 }),
+      countVideoPackets: async () => 1440,
       setPriority: (pid, priority) => {
         priorities.push([pid, priority])
         if (priorityError) throw priorityError

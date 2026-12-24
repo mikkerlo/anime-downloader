@@ -369,10 +369,12 @@ describe('StreamingService probeCopyTimestampOffset', () => {
     // Fake ffmpeg records its args; fake ffprobe answers the NUT (absolute
     // start) probe with 198.115 and the fMP4-replica (emitted start) probe
     // with 0.083 — the values measured on the real repro file.
+    // Like the real one it reads a piped input to the end first: the probe kills
+    // ffmpeg at the first line, which must not come before ffmpeg has logged.
     fs.writeFileSync(ffmpeg, `#!/bin/sh\necho "$@" >> "${argsFile}"\n`, { mode: 0o755 })
     fs.writeFileSync(
       ffprobe,
-      '#!/bin/sh\ncase "$*" in\n  *" nut "*) echo 198.115 ;;\n  *" mp4 "*) echo 0.083 ;;\nesac\n',
+      '#!/bin/sh\ncase "$*" in *pipe:0*) cat > /dev/null ;; esac\ncase "$*" in\n  *" nut "*) echo 198.115 ;;\n  *" mp4 "*) echo 0.083 ;;\nesac\n',
       { mode: 0o755 }
     )
   })

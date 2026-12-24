@@ -11,6 +11,7 @@
 
 import { onBeforeUnmount, onMounted } from 'vue'
 import type { Ref } from 'vue'
+import { isKey } from '../lib/key-name'
 
 // Module is imported transitively by composable tests under
 // `environment: 'node'`, where `navigator` may be undefined — guard the
@@ -37,7 +38,7 @@ export function matchesBinding(e: KeyboardEvent, binding: string): boolean {
   if (e.shiftKey !== needShift) return false
   if (e.altKey !== needAlt) return false
 
-  return e.key.toLowerCase() === key.toLowerCase()
+  return isKey(e, key)
 }
 
 export type ShortcutAction = 'back' | 'focusSearch' | 'goDownloads'

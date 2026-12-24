@@ -19,6 +19,7 @@
 
 import { onBeforeUnmount, onMounted, type Ref } from 'vue'
 import { matchesBinding } from './keyboard-shortcuts'
+import { keyName } from '../lib/key-name'
 import { isTextEntry } from '../lib/text-entry'
 
 export type PlayerAction =
@@ -91,9 +92,9 @@ export function usePlayerKeyboard({ shortcuts, webgpuAvailable, onAction }: Play
       }
     }
 
-    switch (event.key) {
+    // By `keyName`, so K / F / M work on a non-Latin layout too.
+    switch (keyName(event)) {
       case ' ':
-      case 'k':
       case 'K':
         event.preventDefault()
         onAction('play-toggle', event)
@@ -114,12 +115,10 @@ export function usePlayerKeyboard({ shortcuts, webgpuAvailable, onAction }: Play
         event.preventDefault()
         onAction('volume-down', event)
         break
-      case 'f':
       case 'F':
         event.preventDefault()
         onAction('fullscreen', event)
         break
-      case 'm':
       case 'M':
         event.preventDefault()
         onAction('mute-toggle', event)

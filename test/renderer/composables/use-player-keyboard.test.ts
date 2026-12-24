@@ -33,6 +33,7 @@ function makeKeyboard(overrides: {
 
 function fakeEvent(opts: {
   key: string
+  code?: string
   ctrl?: boolean
   meta?: boolean
   shift?: boolean
@@ -44,6 +45,7 @@ function fakeEvent(opts: {
     stopPropagation: ReturnType<typeof vi.fn>
   } = {
     key: opts.key,
+    code: opts.code ?? '',
     ctrlKey: !!opts.ctrl,
     metaKey: !!opts.meta,
     shiftKey: !!opts.shift,
@@ -288,5 +290,22 @@ describe('usePlayerKeyboard — preventDefault + stopPropagation', () => {
     // stopPropagation always runs (it's the first line), but preventDefault doesn't.
     expect((ev.stopPropagation as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1)
     expect((ev.preventDefault as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0)
+  })
+})
+
+describe('usePlayerKeyboard — a Russian layout', () => {
+  it.each([
+    ['л', 'KeyK', 'play-toggle'],
+    ['а', 'KeyF', 'fullscreen'],
+    ['ь', 'KeyM', 'mute-toggle']
+  ])('%s does what the key does on a US layout', (key, code, action) => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({})
+    handleKeyDown(fakeEvent({ key, code }))
+    expect(dispatcher.calls).toEqual([action])
+  })
+  it('a rebound letter works too', () => {
+    const { handleKeyDown, dispatcher } = makeKeyboard({ shortcuts: { playerNextEpisode: 'N' } })
+    handleKeyDown(fakeEvent({ key: 'т', code: 'KeyN' }))
+    expect(dispatcher.calls).toEqual(['next-episode'])
   })
 })

@@ -929,13 +929,17 @@ const RAW_CENSUS = censusOf((s) => s.raw)
 // sweeps each drive the host's switch and the joiner's follow through one
 // awaited site apiece (four), and the slow-link row adds the host's switch
 // (one). Every new site is awaited.
+//
+// **#818 adds `seek-heartbeat-race` with one awaited site**, the episode change
+// that must drop a peer's seek still in flight.
 const BLANKED_CENSUS: Record<string, number> = {
   adoption: 1,
   'double-next': 1,
   'episode-change': 18,
   'ignore-counters': 9,
   loop: 4,
-  'next-episode': 1
+  'next-episode': 1,
+  'seek-heartbeat-race': 1
 }
 
 // The text between `await` and the call, anchored to end at the call. The member

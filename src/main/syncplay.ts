@@ -831,9 +831,9 @@ export class SyncplayClient extends EventEmitter {
         }
       }
     }
-    // A different <video> is back at position 0 — it has to converge on the
-    // room again before it may assert, or its startup play/pause/seeked events
-    // yank the room to 0 through a latch the previous player earned.
+    if (isNewPlayer) this.remoteSeekInFlight = null
+    // A different <video> is back at 0: it has to converge on the room again before it may assert,
+    // or its startup play/pause/seeked events yank the room to 0 through the previous one's latch.
     if (isNewPlayer) this.playbackAdopted = false
     // The intent belonged to the player that made the seek (#252). A different
     // <video> at 0 has no unresolved seek of its own, and re-asserting the old
@@ -934,8 +934,8 @@ export class SyncplayClient extends EventEmitter {
   }): void {
     this.snapshot = { position: payload.position, paused: payload.paused }
     this.lastSnapshotAt = Date.now()
-    // A real local press replaces whatever the room just told us (#513), so it carries its
-    // `paused`, on this frame and the heartbeats after it; but see `seekKeepsApplyInFlight()`.
+    // A real local press replaces what the room just told us (#513); see `seekKeepsApplyInFlight()`.
+    if (payload.cause === 'seek') this.remoteSeekInFlight = null
     if (!this.seekKeepsApplyInFlight(payload)) this.applyInFlight = null
     // These arrive from the <video> element's own play/pause/seeked events,
     // which a freshly opened player fires at ~0 while it loads — before any
@@ -1009,9 +1009,9 @@ export class SyncplayClient extends EventEmitter {
       // byte-identical canonicalName.
       this.seekIntent = null
     }
-    // Only a push that has caught up with the emitted flip retires the marker
-    // (#513): one sent before the renderer handled the frame still carries the
-    // pre-apply `paused`, and must not re-arm the heartbeat with it.
+    // Only a push that has caught up retires the markers (#513, #818): one sent before the renderer
+    // handled the frame carries the old values, and must not re-arm the heartbeat with them.
+    this.retireRemoteSeek(snap.position)
     if (this.applyInFlight && snap.paused === this.applyInFlight.paused) this.applyInFlight = null
     this.snapshot = snap
     this.lastSnapshotAt = Date.now()
@@ -1101,7 +1101,7 @@ export class SyncplayClient extends EventEmitter {
     log('player closed — dropping the snapshot claim', { playerSessionId })
     this.lastSnapshotAt = 0
     this.playbackAdopted = false
-    this.seekIntent = null
+    this.seekIntent = this.remoteSeekInFlight = null
     if (!playerSessionId || playerSessionId !== this.currentPlayerSessionId) return
     log('player closed — dropping the file claim', { file: this.currentFile?.canonicalName })
     this.currentFile = null
@@ -1139,10 +1139,10 @@ export class SyncplayClient extends EventEmitter {
     this.playbackAdopted = false
     this.lastAppliedRemotePosition = null
     this.applyInFlight = null
-    // Session-scoped, and here rather than in resetTransportState() (#252): the
-    // reconnect path runs that one, and it is exactly the path where the user's
-    // seek is *most* likely to be the one that never landed. A new session is a
-    // different room, where the old intent is meaningless.
+    this.remoteSeekInFlight = null
+    // Session-scoped, and here rather than in resetTransportState() (#252): the reconnect path runs
+    // that one, and it is exactly the path where the user's seek is *most* likely to be the one that
+    // never landed. A new session is a different room, where the old intent is meaningless.
     this.seekIntent = null
   }
 
@@ -2587,10 +2587,10 @@ export class SyncplayClient extends EventEmitter {
       // one `fd` ahead of us — a single forward delay of creep, accepted as far smaller than the
       // stale `paused` it replaces. Past the TTL it claims that `paused` again.
       if (this.applyInFlight && Date.now() - this.applyInFlight.at <= APPLY_IN_FLIGHT_TTL_MS) {
-        return { position: this.snapshot.position, doSeek }
+        return { position: this.positionToAssert(), doSeek }
       }
       return {
-        position: this.snapshot.position,
+        position: this.positionToAssert(),
         paused: this.snapshot.paused,
         doSeek
       }
@@ -3714,6 +3714,7 @@ export class SyncplayClient extends EventEmitter {
   // emit, so the renderer hears 0 first. Declared down here so the merge with
   // #546's `handed` shifts no line anchor.
   private emitRemoteState(handed: SyncplayRemoteState, strip: boolean): void {
+    this.trackRemoteSeek(handed)
     this.emit('remote-state', handed)
     if (strip) this.sendOldFileCorrectiveSeek(handed.paused)
   }
@@ -3790,6 +3791,60 @@ export class SyncplayClient extends EventEmitter {
   private resetPendingClientAck(): void {
     this.clearPendingClientAck()
     this.crossedPauseUnclaimed = false
+  }
+
+  // A peer's seek we have handed the renderer and not yet seen applied (#818), the position
+  // half of `applyInFlight`. Until a push shows the element there, `snapshot.position` is where
+  // we were before the seek. A heartbeat that claims it can win the server's `min(watchers)`
+  // election and take the whole room back, so `positionToAssert()` claims the target instead.
+  // The target rather than nothing, because a frame without a position restarts the server's
+  // projection for us (see `sendAck()`). Only a `doSeek` starts it; `position`, `paused` and `at`
+  // follow the frames handed over after it, which are what a loading player will be given.
+  //
+  // Retired by our own seek and by a snapshot that is at the target, not by any push: one sent
+  // before the renderer handled the frame still holds the old position. A new player or episode,
+  // and closing the player, drop it.
+  //
+  // Normally that takes one IPC hop: the renderer pushes as soon as it has written `currentTime`.
+  // A player that is still loading parks the seek and pushes nothing, for as long as the load
+  // takes, and a paused snapshot stays assertable for 5 s. So the two-heartbeat limit counts only
+  // once a push has come in after the seek: that is a renderer which is running and did not seek
+  // (a target past the end of its file), and its own position is the right claim again.
+  private remoteSeekInFlight: {
+    position: number
+    paused: boolean
+    at: number
+    since: number
+  } | null = null
+
+  private trackRemoteSeek({ doSeek, position, paused }: SyncplayRemoteState): void {
+    const now = Date.now()
+    if (doSeek) this.remoteSeekInFlight = { position, paused, at: now, since: now }
+    else if (this.remoteSeekInFlight) {
+      this.remoteSeekInFlight = { ...this.remoteSeekInFlight, position, paused, at: now }
+    }
+  }
+
+  private remoteSeekAge(): number {
+    const seek = this.remoteSeekInFlight
+    return !seek || seek.paused ? 0 : (Date.now() - seek.at) / 1000
+  }
+
+  private retireRemoteSeek(position: number): void {
+    const seek = this.remoteSeekInFlight
+    if (!seek) return
+    const past = position - seek.position
+    if (past >= -ECHO_SEEK_EPSILON_S && past <= this.remoteSeekAge() + ECHO_SEEK_EPSILON_S) {
+      this.remoteSeekInFlight = null
+    }
+  }
+
+  private positionToAssert(): number {
+    const seek = this.remoteSeekInFlight
+    if (!seek) return this.snapshot.position
+    const pushedSince = this.lastSnapshotAt > seek.since
+    if (pushedSince && Date.now() - seek.since > 2 * HEARTBEAT_MS) return this.snapshot.position
+    return seek.position + this.remoteSeekAge()
   }
 
   // Offline (#567). The members live down here, not beside `openSocket()`, so

@@ -831,7 +831,7 @@ export class SyncplayClient extends EventEmitter {
         }
       }
     }
-    if (isNewPlayer || file.episodeSwitch) this.remoteSeekInFlight = null
+    if (isNewPlayer) this.remoteSeekInFlight = null
     // A different <video> is back at 0: it has to converge on the room again before it may assert,
     // or its startup play/pause/seeked events yank the room to 0 through the previous one's latch.
     if (isNewPlayer) this.playbackAdopted = false
@@ -1101,7 +1101,7 @@ export class SyncplayClient extends EventEmitter {
     log('player closed — dropping the snapshot claim', { playerSessionId })
     this.lastSnapshotAt = 0
     this.playbackAdopted = false
-    this.seekIntent = null
+    this.seekIntent = this.remoteSeekInFlight = null
     if (!playerSessionId || playerSessionId !== this.currentPlayerSessionId) return
     log('player closed — dropping the file claim', { file: this.currentFile?.canonicalName })
     this.currentFile = null
@@ -3802,8 +3802,8 @@ export class SyncplayClient extends EventEmitter {
   // follow the frames handed over after it, which are what a loading player will be given.
   //
   // Retired by our own seek and by a snapshot that is at the target, not by any push: one sent
-  // before the renderer handled the frame still holds the old position. A new player or episode
-  // drops it.
+  // before the renderer handled the frame still holds the old position. A new player or episode,
+  // and closing the player, drop it.
   //
   // Normally that takes one IPC hop: the renderer pushes as soon as it has written `currentTime`.
   // A player that is still loading parks the seek and pushes nothing, for as long as the load

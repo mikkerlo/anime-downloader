@@ -157,6 +157,21 @@ describe("SyncplayClient — a heartbeat before a peer's seek is applied (#818)"
     for (const w of claims) expect(w.room - w.position).toBeLessThan(0.3)
   })
 
+  it('follows a second seek that comes before the first is applied', async () => {
+    const [A, B] = await seat(true)
+    const at = await seekHeldAtB(A, B, 500)
+    B.client.updateSnapshot({ position: ROOM_START, paused: true })
+    await afterBHeartbeat()
+    const from = B.frames.length
+    A.userSeek(800)
+    while (!B.frames.slice(from).some((f) => f.state.doSeek)) await room.advance(0.05)
+    for (let i = 0; i < 2; i++) {
+      B.client.updateSnapshot({ position: ROOM_START, paused: true })
+      await afterBHeartbeat()
+    }
+    expect(bWireSince(at).map((w) => w.position)).toEqual([500, 800, 800])
+  })
+
   it("gives way to the user's own seek inside the gap", async () => {
     const [A, B] = await seat(true)
     const at = await seekHeldAtB(A, B, 500)
@@ -179,7 +194,7 @@ describe("SyncplayClient — a heartbeat before a peer's seek is applied (#818)"
     near(room.server.roomState().position, 500)
   })
 
-  // Read off the field: on the wire, adoption hides a leftover target in both cases.
+  // Read off the field: on the wire, a leftover target is hidden in all three cases.
   const inFlight = (peer: Peer): unknown =>
     (peer.client as unknown as { remoteSeekInFlight: unknown }).remoteSeekInFlight
 
@@ -190,6 +205,14 @@ describe("SyncplayClient — a heartbeat before a peer's seek is applied (#818)"
     // `'follow'` sends no file-change seek, whose echo would replace the target.
     await B.goToEpisode('2', undefined, 0, 'follow')
     await room.advance(0.05)
+    expect(inFlight(B)).toBeNull()
+  })
+
+  it('is dropped when the player closes', async () => {
+    const [A, B] = await seat(true)
+    await seekHeldAtB(A, B, 500)
+    expect(inFlight(B)).not.toBeNull()
+    B.client.playerClosed()
     expect(inFlight(B)).toBeNull()
   })
 

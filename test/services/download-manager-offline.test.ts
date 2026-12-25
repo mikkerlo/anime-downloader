@@ -67,6 +67,10 @@ async function until(cond: () => boolean): Promise<void> {
   expect(cond()).toBe(true)
 }
 
+/** An aborted transfer still closes its file; wait, or it does so in the next test. */
+const transfersSettled = (dm: DownloadManager): Promise<void> =>
+  until(() => (dm as unknown as Internals).activeCount === 0)
+
 describe('DownloadManager — stalled transfer (#567)', () => {
   let userDataDir: string
   let downloadDir: string
@@ -81,8 +85,9 @@ describe('DownloadManager — stalled transfer (#567)', () => {
     realFetch = globalThis.fetch
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     dm.destroy()
+    await transfersSettled(dm)
     globalThis.fetch = realFetch
     setNetworkObserver(null)
     vi.useRealTimers()
@@ -205,8 +210,9 @@ describe('DownloadManager — offline (#567)', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     dm.destroy()
+    await transfersSettled(dm)
     globalThis.fetch = realFetch
     vi.useRealTimers()
     vi.restoreAllMocks()
@@ -275,6 +281,39 @@ describe('DownloadManager — offline (#567)', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(fetchStub).toHaveBeenCalledTimes(2)
     expect(internals().activeCount).toBe(1)
+  })
+
+  it('a destroyed manager starts no other download', async () => {
+    const fetchStub = stubFetch(async () => stalledResponse())
+    const items = Array.from({ length: 6 }, (_, i) => ({
+      ...makeItem(),
+      id: `video-${i}`,
+      filename: path.join('Anime', `Anime - 0${i} [Author].mp4`)
+    }))
+    internals().queue = items
+    internals().processQueue()
+    const started = internals().activeCount
+    expect(started).toBeGreaterThan(0)
+    expect(started).toBeLessThan(items.length)
+    await until(() => fetchStub.mock.calls.length === started)
+
+    dm.destroy()
+    await until(() => internals().activeCount === 0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(fetchStub).toHaveBeenCalledTimes(started)
+  })
+
+  it('a retry timer that fires after destroy() starts nothing', async () => {
+    const fetchStub = stubFetch(async () => {
+      throw new TypeError('fetch failed')
+    })
+    const item = makeItem()
+    internals().queue = [item]
+    void internals().startDownload(item)
+    await until(() => item.status === 'queued')
+    dm.destroy()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchStub).toHaveBeenCalledTimes(1)
   })
 
   it('a failure that arrives while offline goes back to queued without spending a retry', async () => {

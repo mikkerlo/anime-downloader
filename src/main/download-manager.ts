@@ -2044,7 +2044,7 @@ export class DownloadManager {
   }
 
   private processQueue(): void {
-    if (this.isOffline()) return
+    if (this.destroyed || this.isOffline()) return
     while (this.activeCount < this.getConcurrentLimit()) {
       // Subtitles first: they are tiny and watching-while-downloading (#63)
       // needs the .ass on disk before the video is anywhere near done.
@@ -2335,7 +2335,7 @@ export class DownloadManager {
    * no longer this timer's to start.
    */
   private startFromRetryTimer(item: DownloadItem, retryCount: number, attemptCount: number): void {
-    if (item.status !== 'queued' || this.isOffline()) return
+    if (item.status !== 'queued' || this.destroyed || this.isOffline()) return
     void this.startDownload(item, retryCount, attemptCount)
   }
 

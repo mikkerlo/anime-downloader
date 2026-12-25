@@ -375,10 +375,10 @@ mergeCompleted(ffmpegPath, videoCodec):
        fresh, without an autoMerge check. The 'merging' set is persisted
        before ffmpeg spawns, for the boot fallback in loadQueue.
     9. Merge can be cancelled (kills ffmpeg process, cleans up partial output)
-   10. Quit (destroy()) persists the queue, starts no more downloads, kills the active merge and
-       unlinks its partial .mkv; the 'merging' status survives to boot,
-       where loadQueue unlinks a leftover .mkv if the .mp4 is still there
-       and resets the group to 'pending' (docs/ffmpeg.md, #516)
+   10. Quit (destroy()) persists the queue, starts no more downloads, kills
+       the active merge and unlinks its partial .mkv; the 'merging' status
+       survives to boot, where loadQueue unlinks a leftover .mkv if the .mp4
+       is still there and resets the group to 'pending' (docs/ffmpeg.md, #516)
 
 scanAndMerge(ffmpegPath, videoCodec):
   Scans all download folders for .mp4 without matching .mkv

@@ -87,13 +87,16 @@ describe('DownloadManager — stalled transfer (#567)', () => {
 
   afterEach(async () => {
     dm.destroy()
-    await transfersSettled(dm)
-    globalThis.fetch = realFetch
-    setNetworkObserver(null)
-    vi.useRealTimers()
-    vi.restoreAllMocks()
-    fs.rmSync(userDataDir, { recursive: true, force: true })
-    fs.rmSync(downloadDir, { recursive: true, force: true })
+    try {
+      await transfersSettled(dm)
+    } finally {
+      globalThis.fetch = realFetch
+      setNetworkObserver(null)
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+      fs.rmSync(userDataDir, { recursive: true, force: true })
+      fs.rmSync(downloadDir, { recursive: true, force: true })
+    }
   })
 
   it('a body that stops sending takes the retry path, keeps the .part and reports to the observer', async () => {
@@ -212,12 +215,15 @@ describe('DownloadManager — offline (#567)', () => {
 
   afterEach(async () => {
     dm.destroy()
-    await transfersSettled(dm)
-    globalThis.fetch = realFetch
-    vi.useRealTimers()
-    vi.restoreAllMocks()
-    fs.rmSync(userDataDir, { recursive: true, force: true })
-    fs.rmSync(downloadDir, { recursive: true, force: true })
+    try {
+      await transfersSettled(dm)
+    } finally {
+      globalThis.fetch = realFetch
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+      fs.rmSync(userDataDir, { recursive: true, force: true })
+      fs.rmSync(downloadDir, { recursive: true, force: true })
+    }
   })
 
   function stubFetch(impl: () => Promise<Response>): Mock {

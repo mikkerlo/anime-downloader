@@ -482,8 +482,8 @@ export class DownloadManager {
   private heldRequest = false
   // Offline (#567): the pump starts nothing while this is true.
   private isOffline: () => boolean = () => false
-  // Set by `destroy()` (quit). Every merge path checks it so nothing starts,
-  // persists or completes once the queue has been written for the last time.
+  // Set by `destroy()` (quit). The queue, the retry timer and every merge path check it, so
+  // nothing starts, persists or completes once the queue has been written for the last time.
   private destroyed = false
   private activeMergeOutputPath: string | null = null
   // The check of a merged file, after its ffmpeg exited (#815).

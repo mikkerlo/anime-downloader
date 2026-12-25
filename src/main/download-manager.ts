@@ -482,8 +482,8 @@ export class DownloadManager {
   private heldRequest = false
   // Offline (#567): the pump starts nothing while this is true.
   private isOffline: () => boolean = () => false
-  // Set by `destroy()` (quit). Every merge path checks it so nothing starts,
-  // persists or completes once the queue has been written for the last time.
+  // Set by `destroy()` (quit). The queue, the retry timer and every merge path check it, so
+  // nothing starts, persists or completes once the queue has been written for the last time.
   private destroyed = false
   private activeMergeOutputPath: string | null = null
   // The check of a merged file, after its ffmpeg exited (#815).
@@ -2044,7 +2044,7 @@ export class DownloadManager {
   }
 
   private processQueue(): void {
-    if (this.isOffline()) return
+    if (this.destroyed || this.isOffline()) return
     while (this.activeCount < this.getConcurrentLimit()) {
       // Subtitles first: they are tiny and watching-while-downloading (#63)
       // needs the .ass on disk before the video is anywhere near done.
@@ -2335,7 +2335,7 @@ export class DownloadManager {
    * no longer this timer's to start.
    */
   private startFromRetryTimer(item: DownloadItem, retryCount: number, attemptCount: number): void {
-    if (item.status !== 'queued' || this.isOffline()) return
+    if (item.status !== 'queued' || this.destroyed || this.isOffline()) return
     void this.startDownload(item, retryCount, attemptCount)
   }
 

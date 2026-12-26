@@ -16,12 +16,11 @@
 // `test/renderer/composables/use-syncplay-client.test.ts` hand-feeds that frame
 // and is where P12's pin lives. The row-to-file map is in `docs/testing.md`.
 //
-// **P2 carries a pin of behaviour believed to be wrong.** At a crossfire gap of
-// 850–900 ms the room never settles: one peer's element flaps between playing
-// and paused on a 1.5 s period for the whole read-out window. The catalog's
-// pass condition is "both agree; no flapping after 3 s", so those cells are
-// pinned as the failing cells they are, and a fix that settles them turns this
-// red on purpose.
+// P2 used to pin a defect: at a crossfire gap of 850–900 ms one peer's element
+// flapped between playing and paused for the whole read-out window. A heartbeat
+// crossed the room's periodic, and `syncplay-two-peer-heartbeat-crossing.test.ts`
+// has that shape by itself. Every gap now meets the catalog's pass condition,
+// "both agree; no flapping after 3 s".
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createTwoPeerRoom } from '../helpers/syncplay-two-peer'
@@ -101,7 +100,7 @@ describe('SyncplayClient — two-peer interaction rows (#489 Tier 1)', () => {
       return { end, flapping: samples.some((s) => s !== samples[0]) }
     }
 
-    it('settles everywhere except an 850–900 ms band, where one element flaps for good (✗)', async () => {
+    it('settles at every gap', async () => {
       const ends: Record<number, string> = {}
       const flapping: number[] = []
       for (let gap = 0; gap <= 1500; gap += 50) {
@@ -109,11 +108,10 @@ describe('SyncplayClient — two-peer interaction rows (#489 Tier 1)', () => {
         ends[gap] = c.end
         if (c.flapping) flapping.push(gap)
       }
-      expect(flapping).toEqual([850, 900])
+      // Until the echo of a crossed heartbeat was let through, 850 and 900 ms flapped.
+      expect(flapping).toEqual([])
       for (let gap = 0; gap <= 1500; gap += 50) {
-        // A and the room paused, B's element caught playing mid-flap.
-        if (gap === 850 || gap === 900) expect(ends[gap]).toBe('PpP')
-        else if (gap < 150) expect(ends[gap]).toBe('ppp')
+        if (gap < 150) expect(ends[gap]).toBe('ppp')
         else expect(ends[gap]).toBe('PPP')
       }
     }, 60_000)

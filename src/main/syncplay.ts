@@ -1179,7 +1179,7 @@ export class SyncplayClient extends EventEmitter {
     this.clientIgnoreCounter = 0
     this.resetPendingClientAck()
     this.pendingServerAck = 0
-    this.crossedByForeign = this.fileChangeInFlight = null
+    this.crossedByForeign = this.fileChangeInFlight = this.claimedPaused = null
     this.serverRtt = 0
     this.lastServerLatencyCalculation = null
     this.lastServerLatencyArrivalMs = 0
@@ -2291,7 +2291,7 @@ export class SyncplayClient extends EventEmitter {
     }
     // `emitted`, not `compensated`: under a live intent the renderer is handed
     // our snapshot, and the gate must compare against what it actually got.
-    if (crossesOurChange) this.crossedByForeign = { position: emitted, paused, at: Date.now() }
+    this.latchCrossing(crossesOurChange, emitted, paused)
     // Recorded here, on the value we are about to emit, so `getRoomPosition()`
     // answers with exactly what the renderer would have applied — clamped like
     // the echo target above, so a projection can only walk it forward (#262).
@@ -3166,7 +3166,7 @@ export class SyncplayClient extends EventEmitter {
     const playstate = this.buildPlaystate(opts.doSeek, opts.override)
     if (playstate) msg.playstate = playstate
     // Any claim of `paused` is the re-assert a crossed pause was waiting for (#547).
-    if (playstate && 'paused' in playstate) this.crossedPauseUnclaimed = false
+    if (playstate && 'paused' in playstate) this.noteClaim(playstate.paused === true)
     const iotf: JsonObject = {}
     if (this.pendingClientAck > 0) iotf.client = this.pendingClientAck
     if (this.pendingServerAck > 0) {
@@ -3690,8 +3690,8 @@ export class SyncplayClient extends EventEmitter {
   // Ordering A's answer: one forced seek to 0 carrying the old-file frame's
   // `paused`, so the server lands where `handleState()` has just put our
   // renderer. The same `override` path and the same bump as the file-change
-  // seek (#494's latch is already null in A, so clearing it costs nothing and
-  // keeps the two send sites identical): the mirror branch would put the old
+  // seek (`latchCrossing()` can have armed on this very frame; the clear spends
+  // it, and the echo would match it anyway): the mirror branch would put the old
   // number back on the wire, and the bump makes its echo an own echo, so a
   // crossed corrective seek cannot chain. Unlike the file-change seek it leaves
   // `lastAppliedRemotePosition` alone, because a target armed by the frame it
@@ -3906,6 +3906,42 @@ export class SyncplayClient extends EventEmitter {
     if (!this.config?.autoReconnect) return
     this.reconnectAttempts = 0
     this.openSocket()
+  }
+
+  // The `paused` our last frame on this socket claimed, if one did.
+  private claimedPaused: boolean | null = null
+  // `crossedByForeign` is there for a claim of ours, and not for a press.
+  private latchedForClaim = false
+
+  private noteClaim(paused: boolean): void {
+    // Sent after the frame that armed the latch, so it can't be what crossed that frame.
+    // Kept, the latch let the echo of a hung renderer's old state through, and the peer's
+    // press was lost.
+    if (this.latchedForClaim) this.crossedByForeign = null
+    this.latchedForClaim = false
+    this.claimedPaused = paused
+    this.crossedPauseUnclaimed = false
+  }
+
+  // Remembers what we hand the renderer when it may be older news at the server than what
+  // we have told it, so that the server's verdict isn't dropped as an echo.
+  //
+  // For a frame that crosses our own unacked press that is #494. The other case is a frame
+  // that says the opposite of our last claim: our heartbeat may then be crossing it. The
+  // server takes the heartbeat for a change and forces it on everybody, and that update
+  // reaches us with our own `setBy`. Dropped, it left us on the state the server had just
+  // replaced, and the next heartbeat crossed the next periodic the other way round: the
+  // room flipped once a second. That update comes within a round trip, so the latch lasts
+  // until our next claim at most.
+  //
+  // It takes a press that the server ignored, such as a play within a round trip of a
+  // pause: only that leaves us claiming the opposite of the room. The null check and the
+  // reset with the socket are belts: a latch that no crossing follows changes nothing.
+  private latchCrossing(crossesOurChange: boolean, position: number, paused: boolean): void {
+    const contradictsUs = this.claimedPaused !== null && this.claimedPaused !== paused
+    if (!crossesOurChange && !contradictsUs) return
+    this.crossedByForeign = { position, paused, at: Date.now() }
+    this.latchedForClaim = !crossesOurChange
   }
 }
 

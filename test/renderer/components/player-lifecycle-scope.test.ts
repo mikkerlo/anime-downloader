@@ -672,8 +672,8 @@ describe('#291 — supersede identity and the targeted unwind', () => {
     // `let prepareEpoch = 0;` and the `indexOf` below still finds it, still
     // inside the bounds, still green. What closes that hole here is not this
     // scan — it is typecheck, since two code-side sites read the binding
-    // (`PlayerView.vue:757` ("myPrepare !== prepareEpoch"),
-    // `PlayerView.vue:1409` ("const myPrepare = ++prepareEpoch")) and fail
+    // (`PlayerView.vue:797` ("myPrepare !== prepareEpoch"),
+    // `PlayerView.vue:1450` ("const myPrepare = ++prepareEpoch")) and fail
     // before any test runs.
     const scripts = SOURCE.split('\n').filter((l) => l.startsWith('<script'))
     expect(scripts).toEqual(['<script setup lang="ts">'])
@@ -819,12 +819,12 @@ describe('#291 — supersede identity and the targeted unwind', () => {
     }
   })
 
-  it('never surfaces the unwind result in remuxError at any of the three callers', () => {
+  it('never surfaces the unwind result in remuxError at any of the four callers', () => {
     // For the #280 unmount half the write landed on discarded state. A
     // superseded open unwinds on a LIVE component, so `player closed` would
     // replace the winner's video with an error banner.
-    // Three call sites, all routed through the guard.
-    expect([...SRC.matchAll(/reportPrepareError\(prep\)/g)]).toHaveLength(3)
+    // Four call sites, all routed through the guard.
+    expect([...SRC.matchAll(/reportPrepareError\(prep\)/g)]).toHaveLength(4)
     // The one surviving direct write is the guard's own, after the early return.
     const writes = [...SRC.matchAll(/remuxError\.value = prep\.error/g)]
     expect(writes).toHaveLength(1)

@@ -32,6 +32,7 @@ export const PERSISTED_STORE_KEYS = [
   'playerMode',
   'playerVolume',
   'playerMuted',
+  'playerMpvPreview',
   'anime4kPreset',
   'hevcTranscodeOnPlay',
   'prefetchNextEpisode',

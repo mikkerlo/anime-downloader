@@ -41,6 +41,19 @@ export const useSettingsStore = defineStore('settings', () => {
   const fpcalcProgress = ref(0)
   const updateStatus = ref<UiUpdateStatus>({ status: 'idle' })
 
+  /** Play downloaded files through mpv (#825). False wherever the app has none. */
+  const mpvPreview = ref(false)
+
+  /** Loaded before any player opens: the engine is chosen in the player's setup. */
+  async function loadMpvPreview(): Promise<void> {
+    const [wanted, status] = await Promise.all([
+      window.api.getSetting('playerMpvPreview'),
+      window.api.mpvGetStatus(false)
+    ])
+    mpvPreview.value =
+      wanted === true && (status.state === 'not-loaded' || status.state === 'available')
+  }
+
   /** Dismiss button on the ffmpeg error overlay; session-scoped, not persisted. */
   function clearFfmpegError(): void {
     ffmpegError.value = ''
@@ -87,6 +100,8 @@ export const useSettingsStore = defineStore('settings', () => {
     fpcalcDownloading,
     fpcalcProgress,
     updateStatus,
+    mpvPreview,
+    loadMpvPreview,
     clearFfmpegError,
     loadShortcuts
   }

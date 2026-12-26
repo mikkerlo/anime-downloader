@@ -1372,6 +1372,10 @@ respawn case at 100 after `remove(30, 70)`, the playing case at ~110 after
 `remove(0, t − 30)`, the 4× case at ~75 after `remove(0, 32.4)`, all three
 with the buffer at `[150, …]`.
 
+## libmpv's native tests
+
+`native/mpv` has its own tests, run by the Windows leg of `check.yml` and not by Vitest: `cargo test` checks the shared textures against a real second process, and `node --test` checks the module as JavaScript sees it. [libmpv](mpv.md#tests) says how to run them. What needs no Windows is in Vitest: `test/mpv-host/`, `test/mpv-host-isolation.test.ts`, `test/check-packaged-mpv.test.ts` and `test/mpv-workflows.test.ts`.
+
 ## CI system setup
 
 `quality` and the three `syncplay-e2e` shards need real ffmpeg, the Electron

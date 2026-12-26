@@ -44,6 +44,8 @@ const api = {
     }>,
   debugGetMp4Stats: () =>
     ipcRenderer.invoke(CHANNELS.DEBUG_GET_MP4_STATS) as Promise<Mp4StreamingStats>,
+  mpvGetStatus: (load: boolean) =>
+    ipcRenderer.invoke(CHANNELS.MPV_GET_STATUS, load) as Promise<MpvStatus>,
   debugGetPlayerDiagLog: () =>
     ipcRenderer.invoke(CHANNELS.DEBUG_GET_PLAYER_DIAG_LOG) as Promise<{
       path: string

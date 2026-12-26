@@ -10,6 +10,7 @@ import { anyConnectedSource } from '../shared/view-sources';
 import { useLibraryStore } from '../../stores/library';
 import { useOfflineStore } from '../../stores/offline';
 import { usePlayerStore } from '../../stores/player';
+import { usePlayerEngineStore } from '../../stores/player-engine';
 import { useShikimoriStore } from '../../stores/shikimori';
 import { AIRING_UNAVAILABLE_HINT, useTrackersStore } from '../../stores/trackers';
 import { useDownloadsStore } from '../../stores/downloads';
@@ -221,7 +222,8 @@ const {
   hydrateSkipStatus
 } = skipDetection;
 
-const playerMode = ref<'system' | 'builtin'>('system');
+const playerEngine = usePlayerEngineStore();
+const { mode: playerMode } = storeToRefs(playerEngine);
 
 const downloads = useEpisodeDownloads({
   anime,
@@ -275,8 +277,7 @@ useScrollRestoration(scrollRoot, () => `${libraryStore.currentView}:${props.anim
 
 onMounted(async () => {
   // A failed settings read keeps the default rather than hanging on "Loading…" (#781).
-  const savedPlayerMode = await window.api.getSetting('playerMode').catch(() => null);
-  playerMode.value = (savedPlayerMode as string as typeof playerMode.value) || 'system';
+  await playerEngine.load();
   await prefs.loadInitialTranslationType(props.initialPrefs?.translationType);
 
   window.api

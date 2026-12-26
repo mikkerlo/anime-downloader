@@ -708,6 +708,14 @@ describe('useEpisodeDownloads — actions', () => {
       expect(r.dl.errorMessage.value).toBe('')
     })
 
+    it("opens in the app with the mode 'mpv' (#827)", async () => {
+      const r = rigOpen({ ok: true })
+      r.deps.playerMode.value = 'mpv'
+      await r.dl.openFile(r.row)
+      expect(r.openPlayer).toHaveBeenCalledTimes(1)
+      expect(r.fileOpenInSystemPlayer).not.toHaveBeenCalled()
+    })
+
     it('openFile(row, { builtin: true }) opens the player store in system mode', async () => {
       const r = rigOpen({ ok: true })
       await r.dl.openFile(r.row, { builtin: true })

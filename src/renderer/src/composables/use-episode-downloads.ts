@@ -13,6 +13,7 @@
 
 import { filterEpisodeBases } from '@shared/filename'
 import { ref, computed, nextTick, type Ref, type ComputedRef } from 'vue'
+import { isInAppPlayer } from '../lib/player-engine'
 import { sanitizeFilename, toPlayerTranslations } from '../utils'
 import type { EpisodeRow } from './use-episode-list'
 import type { useDownloadsStore } from '../stores/downloads'
@@ -67,7 +68,7 @@ export function useEpisodeDownloads(deps: {
   // Stores + settings
   downloadsStore: ReturnType<typeof useDownloadsStore>
   playerStore: ReturnType<typeof usePlayerStore>
-  playerMode: Ref<'system' | 'builtin'>
+  playerMode: Ref<PlayerMode>
   pageSize: number
   // The offline store's `isOffline` (#568); absent reads as online.
   isOffline?: Ref<boolean>
@@ -447,7 +448,7 @@ export function useEpisodeDownloads(deps: {
     systemOpenFailedText.value = ''
     systemOpenFailedRow = null
 
-    if (opts.builtin || deps.playerMode.value === 'builtin') {
+    if (opts.builtin || isInAppPlayer(deps.playerMode.value)) {
       const name = deps.anime.value ? deps.getAnimeName() : ''
       const localSubs = await window.api.playerGetLocalSubtitles(info.filePath)
       const allEps = buildAllEpisodes()
@@ -526,7 +527,7 @@ export function useEpisodeDownloads(deps: {
   // Watch-while-downloading (#63): the episode's video is on its way to disk —
   // offer local playback of the growing .part instead of a CDN stream.
   function canPlayPartial(row: EpisodeRow): boolean {
-    if (deps.playerMode.value !== 'builtin') return false
+    if (!isInAppPlayer(deps.playerMode.value)) return false
     const status = getGroup(row.episode.episodeFull)?.video?.status
     return status === 'downloading' || status === 'paused'
   }

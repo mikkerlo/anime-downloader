@@ -3,6 +3,7 @@ import { computed, ref, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { storeToRefs } from 'pinia';
 import { useLibraryStore } from './stores/library';
 import { usePlayerStore } from './stores/player';
+import { usePlayerEngineStore } from './stores/player-engine';
 import { useSettingsStore } from './stores/settings';
 import { useSyncplayStore } from './stores/syncplay';
 import { useShikimoriStore } from './stores/shikimori';
@@ -193,8 +194,8 @@ function closeCleanupModal(): void {
 let unsubCleanupPrompt: Unsubscribe | null = null;
 
 onMounted(async () => {
+  void usePlayerEngineStore().load();
   await settingsStore.loadShortcuts();
-  void settingsStore.loadMpvPreview();
   await shikimoriStore.refreshUser();
   unsubCleanupPrompt = window.api.onCleanupPrompt(handleCleanupPrompt);
   // Expose test hook for Playwright screenshot script

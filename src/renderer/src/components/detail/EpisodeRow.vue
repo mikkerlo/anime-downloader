@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isInAppPlayer } from '../../lib/player-engine';
 import { computed, inject } from 'vue';
 import { formatSpeed, formatEta } from '../../utils';
 import { TRANSLATION_TYPES, typeChip } from './translation-types';
@@ -7,7 +8,7 @@ import type { EpisodeRow } from '../../composables/use-episode-list';
 
 const props = defineProps<{
   row: EpisodeRow;
-  playerMode: 'system' | 'builtin';
+  playerMode: PlayerMode;
   translationType: string;
   posterUrl: string;
 }>();
@@ -325,7 +326,7 @@ const watchedToggleLabel = computed(() =>
         </button>
         <button
           v-else-if="
-            props.playerMode === 'builtin' && props.row.selectedTr && !selectedTrHasFile(props.row)
+            isInAppPlayer(props.playerMode) && props.row.selectedTr && !selectedTrHasFile(props.row)
           "
           class="iconbtn solid"
           @click="playStream(props.row)"

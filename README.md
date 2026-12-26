@@ -52,6 +52,7 @@ Anime DL is more than a downloader — it has a built-in player with MKV streami
 - **Instant MKV streaming** through MediaSource Extensions — no waiting for a full remux — with frame-accurate seeking.
 - **HEVC (H.265)** playback, with an automatic **H.264 transcode fallback** on platforms without a hardware HEVC decoder.
 - **Anime4K upscaling** via WebGPU compute shaders (Mode A / B / C) for real-time enhancement.
+- **mpv (beta, Windows)** — choose it in Settings › Player to play downloaded episodes through libmpv: MKV files directly, with subtitles from the first frame.
 - **Native ASS/SSA subtitles** rendered with [SubtitlesOctopus](https://github.com/libass/JavascriptSubtitlesOctopus) (libass) — full styling, positioning, fonts, and sign translations preserved.
 - **Quality & translation switching** mid-playback, seek-time preview, and previous/next episode with auto-advance.
 - **Auto-resume** — picks up where you left off and reports progress back to your tracker.

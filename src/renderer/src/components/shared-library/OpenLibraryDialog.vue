@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import IdentityWarning from './IdentityWarning.vue';
 import FfmpegMissingBanner from './FfmpegMissingBanner.vue';
+import { usePlayerEngineStore } from '../../stores/player-engine';
 import {
   OLDER_COPY_BADGE,
   olderCopyTitle,
@@ -20,6 +21,7 @@ import {
 const props = defineProps<{ found?: SharedLibraryFound | null }>();
 const emit = defineEmits<{ close: []; show: [libraryId: string] }>();
 const shared = useSharedLibrariesStore();
+const engine = usePlayerEngineStore();
 
 type Phase =
   | 'picking'
@@ -218,7 +220,7 @@ async function attach(choice?: SharedLibraryAttachChoice): Promise<void> {
           {{ pathOverflowText(result.library.pathOverflow) }}
         </p>
         <FfmpegMissingBanner
-          v-if="result.ffmpegMissing"
+          v-if="result.ffmpegMissing && !engine.usesMpv"
           :mkv-count="result.ffmpegMissing.mkvCount"
           :needs-rosetta="result.ffmpegMissing.needsRosetta"
         />

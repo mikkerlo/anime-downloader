@@ -2,7 +2,16 @@
 
 The app's own player will be able to play through libmpv (epic #821). This page covers the native module, the process it runs in, how it is built and packaged (#824), and how the player uses it (#825).
 
-**In the player it is a test switch** (#825): Settings > Debug > "Play downloaded files with mpv" (`playerMpvPreview`, off by default). It takes finished downloads, `.mp4` and `.mkv`. Streams and growing `.part` files stay with Built-in. Windows x64 only.
+**It is the third choice of Settings > Player > Default player** (#827), "mpv (beta)", on Windows x64 only. It plays finished downloads and Shared Library episodes, `.mp4` and `.mkv`. Streams and growing `.part` files stay with Built-in.
+
+## Choosing the player (#827)
+
+`playerMode` is `'system'`, `'builtin'` or `'mpv'`. `src/renderer/src/lib/player-engine.ts` has the rules, and the `player-engine` store has the mode and what is known about mpv, both read at app start.
+
+- **Inside the app or not** is `isInAppPlayer(mode)`. Nothing else may compare the mode with `'builtin'`: that sends an mpv user to the system player. A test scans for it.
+- **Which engine** is `resolveEngine`, asked at every change of source. mpv takes a finished file while the mode is `'mpv'`, nothing known speaks against mpv, and it hasn't failed in this player. So a half-downloaded series changes engine between episodes, in the same player and without a question.
+- **A stored `'mpv'` that can't run** (another platform, a build without mpv, a missing file, a failed "Load and test", or an earlier open in this app start in which mpv itself didn't start: `noStart`) plays in Built-in. The player says why once per app start. Settings shows Built-in as the choice in effect, and a failed mpv as a disabled button with its reason.
+- **An `.mkv` needs no ffmpeg** when mpv will play it, so the shared-libraries store's `canPlayMkv` and `usePlayFromDrive` don't ask for it. With System and Built-in they still refuse.
 
 ## The process
 

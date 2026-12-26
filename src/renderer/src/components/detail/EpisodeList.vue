@@ -4,7 +4,7 @@ import EpisodeRow from './EpisodeRow.vue';
 import { EpisodeListKey } from './keys';
 
 defineProps<{
-  playerMode: 'system' | 'builtin';
+  playerMode: PlayerMode;
   translationType: string;
   posterUrl: string;
 }>();

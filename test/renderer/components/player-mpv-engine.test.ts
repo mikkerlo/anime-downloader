@@ -7,7 +7,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMpvSession, type MpvSession } from '../../../src/main/mpv-host/session'
 import type { MpvIntent, MpvReport } from '../../../src/shared/mpv-protocol'
-import { useSettingsStore } from '../../../src/renderer/src/stores/settings'
+import { usePlayerEngineStore } from '../../../src/renderer/src/stores/player-engine'
 import { FakeMpv } from '../../helpers/fake-mpv'
 
 const drawn = vi.hoisted(() => ({ live: 0 }))
@@ -69,7 +69,7 @@ beforeEach(() => {
       return () => {}
     }) as Fn,
     getSetting: (async (key: string) =>
-      key === 'playerMpvPreview' ? true : key === 'prefetchNextEpisode' ? 'off' : null) as Fn,
+      key === 'playerMode' ? 'mpv' : key === 'prefetchNextEpisode' ? 'off' : null) as Fn,
     mpvGetStatus: async () => ({ state: 'not-loaded' }),
     mpvOpen: (async (r: MpvOpenRequest) => {
       calls.push(`open ${r.path}`)
@@ -162,7 +162,7 @@ async function open(
   second: number[] = [],
   props: Record<string, unknown> = {}
 ): Promise<VueWrapper> {
-  await useSettingsStore().loadMpvPreview()
+  await usePlayerEngineStore().load()
   wrapper = mount(PlayerView, {
     attachTo: document.body,
     props: {
@@ -214,17 +214,47 @@ describe('PlayerView with mpv', () => {
     expect(mpv.paused).toBe(false)
   })
 
-  it('stays with Built-in while the setting is off, and where the app has no mpv', async () => {
-    api.getSetting = async () => null
+  it('stays with Built-in while it is the chosen player, and where the app has no mpv', async () => {
+    api.getSetting = (async (key: string) => (key === 'playerMode' ? 'builtin' : null)) as Fn
     await open()
     expect(surface()).toBe(false)
     expect(mseSessions).toBe(1)
     wrapper!.unmount()
-    api.getSetting = (async (key: string) => (key === 'playerMpvPreview' ? true : null)) as Fn
+    api.getSetting = (async (key: string) => (key === 'playerMode' ? 'mpv' : null)) as Fn
     api.mpvGetStatus = async () => ({ state: 'unsupported-platform' })
     await open()
     expect(mseSessions).toBe(2)
     expect(calls.filter((c) => c.startsWith('open'))).toEqual([])
+  })
+
+  it('says once per app start that the chosen mpv can’t play here', async () => {
+    api.mpvGetStatus = async () => ({ state: 'failed', reason: 'libmpv-2.dll is missing' })
+    await open()
+    expect(surface()).toBe(false)
+    expect(mseSessions).toBe(1)
+    expect(wrapper!.text()).toContain("mpv can't play here: libmpv-2.dll is missing")
+    wrapper!.unmount()
+    await open()
+    expect(wrapper!.text()).not.toContain("mpv can't play here")
+  })
+
+  it('an mpv that doesn’t start is not tried again, one bad file changes nothing', async () => {
+    const mpvOpen = api.mpvOpen
+    api.mpvOpen = (async () => ({ ok: false, reason: 'the file is not there' })) as Fn
+    await open()
+    expect(usePlayerEngineStore().usesMpv).toBe(true)
+    wrapper!.unmount()
+
+    api.mpvOpen = (async () => ({ ok: false, reason: 'blocked', noStart: true })) as Fn
+    await open()
+    expect(wrapper!.get('[data-testid="playback-error"]').text()).toContain('blocked')
+    wrapper!.unmount()
+
+    api.mpvOpen = mpvOpen
+    await open()
+    expect(surface()).toBe(false)
+    expect(calls.filter((c) => c.startsWith('open'))).toEqual([])
+    expect(wrapper!.text()).toContain("mpv can't play here: blocked")
   })
 
   it('a growing .part stays with Built-in', async () => {
@@ -415,7 +445,7 @@ describe('PlayerView with mpv', () => {
   it('keeps Anime4K through Built-in and back: in its pipeline, and in the next mpv', async () => {
     api.playerFindLocalFile = async () => ({ filePath: '/x/Show - 01.mkv', subtitleContent: null })
     api.getSetting = (async (key: string) =>
-      ({ playerMpvPreview: true, prefetchNextEpisode: 'off', anime4kPreset: 'mode-a' })[key] ??
+      ({ playerMode: 'mpv', prefetchNextEpisode: 'off', anime4kPreset: 'mode-a' })[key] ??
       null) as Fn
     await open()
     const shaders = (): string[] => mpv.log.filter((l) => l.startsWith('change-list'))

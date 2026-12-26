@@ -12,6 +12,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { ROSETTA_INSTALL_COMMAND } from '@shared/rosetta'
 import { formatAgo } from '../utils'
+import { usePlayerEngineStore } from './player-engine'
 
 export const FFMPEG_MISSING_REASON =
   "ffmpeg isn't installed on this PC, so MKV episodes can't play. Connect to the internet once to download it, or use Prepare for offline."
@@ -189,6 +190,9 @@ export const useSharedLibrariesStore = defineStore('shared-libraries', () => {
   const ffmpegMissingReason = computed(() =>
     ffmpegNeedsRosetta.value ? FFMPEG_NEEDS_ROSETTA_REASON : FFMPEG_MISSING_REASON
   )
+  /** mpv plays an `.mkv` as it is; every other player here needs ffmpeg (#827). */
+  const engine = usePlayerEngineStore()
+  const canPlayMkv = computed(() => ffmpegAvailable.value || engine.usesMpv)
   // Set by "Show in Library" after an open; LibraryView selects the tab and clears it.
   const focusTab = ref(false)
 
@@ -316,7 +320,7 @@ export const useSharedLibrariesStore = defineStore('shared-libraries', () => {
 
   /** The target a title's Play from drive starts, or null when nothing on it can play here. */
   function playTarget(title: AttachedLibraryTitle): AttachedPlayTarget | null {
-    return ffmpegAvailable.value ? title.play.any : title.play.withoutFfmpeg
+    return canPlayMkv.value ? title.play.any : title.play.withoutFfmpeg
   }
 
   /** Whether the library is connected; null when it isn't attached (#582). */
@@ -414,6 +418,7 @@ export const useSharedLibrariesStore = defineStore('shared-libraries', () => {
     found,
     openingFound,
     ffmpegAvailable,
+    canPlayMkv,
     ffmpegNeedsRosetta,
     ffmpegMissingReason,
     focusTab,

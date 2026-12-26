@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { usePlayerEngineStore } from '../../../src/renderer/src/stores/player-engine'
 import DebugTab from '../../../src/renderer/src/components/settings/DebugTab.vue'
 
 const mpvGetStatus = vi.fn<(load: boolean) => Promise<MpvStatus>>()
@@ -69,6 +70,8 @@ describe('the mpv row', () => {
     await button(wrapper)!.trigger('click')
     await flushPromises()
     expect(status(wrapper)).toContain("Doesn't work: Error: gone")
+    // Settings > Player and the next player go by it.
+    expect(usePlayerEngineStore().mpvStatus).toEqual({ state: 'failed', reason: 'Error: gone' })
     expect(button(wrapper)!.attributes('disabled')).toBeUndefined()
   })
 })

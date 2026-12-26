@@ -11,7 +11,7 @@ import {
   PLAYBACK_GONE_TEXT
 } from '../../composables/use-playback-error';
 import { useSharedLibrariesStore } from '../../stores/shared-libraries';
-import { useSettingsStore } from '../../stores/settings';
+import { usePlayerEngineStore } from '../../stores/player-engine';
 import { useAnime4K } from '../../composables/use-anime4k';
 import { useMpvEngine } from '../../composables/use-mpv-engine';
 import { usePlayerKeyboard, type PlayerAction } from '../../composables/use-player-keyboard';
@@ -269,16 +269,14 @@ const subs = useSubtitles({
   getStreamSessionId: () => streamSessionId.value
 });
 const { activeSubtitleContent, destroySubtitles, waitingForSubtitles } = subs;
-// mpv beside Built-in (#825), behind Settings > Debug. `openInEngine` decides at
+// mpv beside Built-in (#825). `openInEngine` decides at
 // every source change which of the two plays.
 const SHADERS_OFF_MESSAGE = {
   'too-slow': 'Anime4K is off for now: the graphics card can’t keep up with it.',
   failed: 'Anime4K is off for now: its shaders don’t run on this graphics card.'
 };
 const EARLY_END_RATIO = 0.1;
-const settingsStore = useSettingsStore();
 const mpv = useMpvEngine({
-  isEnabled: () => settingsStore.mpvPreview,
   getSize: () => {
     const box = containerRef.value?.getBoundingClientRect();
     const px = (css: number): number => Math.max(1, Math.round(css * window.devicePixelRatio));
@@ -3314,6 +3312,9 @@ onMounted(async () => {
   // empty for the whole first episode. Synchronous and above the first await
   // for the same reason as everything else in this block (#280).
   seedPlayingEpisode();
+
+  const noMpv = usePlayerEngineStore().takeNotice();
+  if (noMpv) showNavToast(`mpv can't play here: ${noMpv}. This is the built-in player.`, 8000);
 
   // useSkipMarkers already wires the signature-updated subscription via its
   // own onMounted hook — we just need to kick off the initial load.

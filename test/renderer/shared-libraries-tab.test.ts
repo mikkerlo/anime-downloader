@@ -8,6 +8,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { usePlayerEngineStore } from '../../src/renderer/src/stores/player-engine'
 import LibraryView from '../../src/renderer/src/components/views/LibraryView.vue'
 import OpenLibraryDialog from '../../src/renderer/src/components/shared-library/OpenLibraryDialog.vue'
 import ImportDialog from '../../src/renderer/src/components/shared-library/ImportDialog.vue'
@@ -228,6 +229,20 @@ describe('missing ffmpeg', () => {
     expect(play('Frieren').attributes('disabled')).toBeUndefined()
   })
 
+  it('means nothing to a user whose mpv plays the .mkv (#827)', async () => {
+    const { w, play } = await shared(false)
+    const engine = usePlayerEngineStore()
+    engine.mode = 'mpv'
+    engine.mpvStatus = { state: 'not-loaded' }
+    await flushPromises()
+    expect(w.find('[data-testid="ffmpeg-missing-banner"]').exists()).toBe(false)
+    expect(play('Dungeon Meshi').attributes('disabled')).toBeUndefined()
+    engine.mpvStatus = { state: 'failed', reason: 'x' }
+    await flushPromises()
+    expect(w.find('[data-testid="ffmpeg-missing-banner"]').exists()).toBe(true)
+    expect(play('Dungeon Meshi').attributes('disabled')).toBeDefined()
+  })
+
   it('an ffmpeg that needs Rosetta 2 (#652) says so, not "isn\'t installed", and offers no download', async () => {
     const { w, play } = await shared(false, {
       available: false,
@@ -313,6 +328,12 @@ describe('OpenLibraryDialog', () => {
     expect(w.find('[data-testid="ffmpeg-missing-banner"]').text()).toBe(
       "ffmpeg needs Rosetta 2 to run on this Mac, so 1 MKV episode can't play. MP4 episodes with .ass subtitles still play. Install it by running softwareupdate --install-rosetta in Terminal."
     )
+    // mpv plays an .mkv without it (#827).
+    const engine = usePlayerEngineStore()
+    engine.mode = 'mpv'
+    engine.mpvStatus = { state: 'not-loaded' }
+    await flushPromises()
+    expect(w.find('[data-testid="ffmpeg-missing-banner"]').exists()).toBe(false)
   })
 
   it('no account: the claim needs an explicit confirmation', async () => {

@@ -3074,10 +3074,10 @@ describe('useSyncplayClient — a user pause while the room is out of our file (
   it('does not arm the refusal for a reload-shaped pause taken at readyState 0', async () => {
     // The marker carries the same two guards `armPendingUserPause()` does, and
     // `readyState > 0` is the load-bearing one: `PlayerView.vue` calls
-    // `onLocalPause()` straight off the raw `@pause` event, and the media load
-    // algorithm resets `readyState` synchronously and delivers the `pause` it
-    // queued *after* that reset. Without the guard the marker arms for a pause
-    // nobody made, and refuses the resume that follows the load.
+    // `onLocalPause()` straight off the raw `pause` event, and a `play()` and
+    // `pause()` made after a source change deliver their events while `readyState`
+    // is still 0. The load itself fires none (#823). Without the guard the
+    // marker arms for a pause nobody made, and refuses the resume after the load.
     const v = fakeVideo({
       currentTime: 0,
       duration: NaN,
@@ -4905,8 +4905,8 @@ describe('useSyncplayClient — a pending user pause outranks the room (#228)', 
   // 14. A new episode deliberately auto-resumes the binge through the gate, so a
   // hold surviving the switch would sit on that resume until it expired.
   it('clears the hold on an episode change', async () => {
-    const deps = makeDeps({ video: fakeVideo({ currentTime: 100, paused: false }) })
-    const v = deps.getVideoEl()!
+    const v = fakeVideo({ currentTime: 100, paused: false })
+    const deps = makeDeps({ video: v })
     const { client, emitRemoteState } = await mountWithRemoteState(deps, {
       state: 'ready',
       username: 'me'

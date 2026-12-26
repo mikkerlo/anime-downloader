@@ -88,10 +88,10 @@ describe('PlayerView — remote state outranks the saved position (#240)', () =>
     toasts.forEach((t) => expect(guard).toBeLessThan(t))
   })
 
-  it('fans loadedmetadata into the composable from the template', () => {
+  it('fans loadedmetadata into the composable from the listener table', () => {
     // Without this the parked state is never applied at all: the composable owns
     // no element listeners, it is driven by PlayerView's bindings.
-    expect(FLAT).toContain('@loadedmetadata="syncplay.onVideoLoadedMetadata"')
+    expect(FLAT).toContain("['loadedmetadata', syncplay.onVideoLoadedMetadata],")
   })
 })
 
@@ -318,7 +318,7 @@ describe('PlayerView — programmatic plays carry an operation kind (#306)', () 
     )
     const flat = body.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ')
     expect(flat).toContain(
-      'nextTick(() => { const v = videoRef.value; if (!v) return; seekProgrammatically(v, savedTime); ' +
+      'nextTick(() => { const v = media(); if (!v) return; seekProgrammatically(v, savedTime); ' +
         'const autostartPending = awaitingFirstAutostart && !syncplaySessionLive(); ' +
         'if (!wasPlaying && v.paused && !autostartPending) { awaitingFirstAutostart = false; v.pause(); } ' +
         "if (wasPlaying) playProgrammatically(v, 'restore'); });"
@@ -848,7 +848,7 @@ async function makeOpenRig(opts: {
     'syncplay',
     'syncplayStatus',
     'syncplayRoomUsers',
-    'videoRef',
+    'media',
     'props',
     'currentEpisodeInt',
     'streamSessionId',
@@ -866,7 +866,7 @@ async function makeOpenRig(opts: {
     client,
     client.syncplayStatus,
     client.syncplayRoomUsers,
-    ref(v),
+    () => v,
     { animeId: 1 },
     {
       get value() {

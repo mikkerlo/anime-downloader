@@ -9,6 +9,7 @@
 
 import { computed, ref, type Ref } from 'vue'
 import { useDownloadsStore } from '../stores/downloads'
+import type { PlayerMedia } from '../lib/player-media'
 
 export const GROWING_SEEK_MARGIN_SEC = 2
 export const SUBTITLE_POLL_MS = 3000
@@ -16,7 +17,7 @@ export const SUBTITLE_POLL_MS = 3000
 export interface UseGrowingFileDeps {
   activeFilePath: Ref<string>
   activeTranslationId: Ref<number>
-  getVideoEl: () => Pick<HTMLVideoElement, 'buffered' | 'currentTime'> | null
+  getVideoEl: () => Pick<PlayerMedia, 'buffered' | 'currentTime'> | null
   /** Late subtitle load (#63): fetch the sibling `.ass` of the active file. */
   fetchSubtitles?: () => Promise<string | null>
   subtitlePollMs?: number

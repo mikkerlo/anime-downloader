@@ -45,6 +45,7 @@ import {
 import { useGrowingFile } from '../../composables/use-growing-file';
 import { PAGE_SIZE } from '../../composables/use-episode-list';
 import { playerAuxMouseUp } from '../../lib/player-aux-mouse';
+import type { PlayerMedia, PlayerMediaEvent } from '../../lib/player-media';
 
 const props = defineProps<{
   filePath: string;
@@ -78,6 +79,10 @@ const emit = defineEmits<{
 
 // Refs for DOM elements
 const videoRef = ref<HTMLVideoElement | null>(null);
+// What is playing. Everything the engines share reads this, and only Built-in's
+// own parts (MSE, SubtitlesOctopus, Anime4K, `load()`) read `videoRef` (#823).
+// Its identity may change only at a source change; the rule is in `PlayerMedia`.
+const media = (): PlayerMedia | null => videoRef.value;
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const containerRef = ref<HTMLElement | null>(null);
 
@@ -150,7 +155,7 @@ const driveDisconnect = useDriveDisconnect({
   isAvailable: (id) => sharedLibraries.isAvailable(id),
   waitForUnavailable: (id, ms) => sharedLibraries.waitForUnavailable(id, ms),
   savePosition: () => void saveProgress(true),
-  pause: () => videoRef.value?.pause(),
+  pause: () => media()?.pause(),
   reopen: () => reopenAfterDisconnect()
 });
 const {
@@ -181,7 +186,7 @@ const playbackError = usePlaybackError({
   driveDisconnect,
   checkFile: (filePath) => window.api.playerCheckFile(filePath),
   savePosition: () => void saveProgress(true),
-  pause: () => videoRef.value?.pause(),
+  pause: () => media()?.pause(),
   // The translation switch's three steps. The kill is sent before the two
   // resets, all in one tick, so no successor's session can start in between.
   teardownMse: () => {
@@ -260,7 +265,7 @@ const selectedTypeGroup = ref('');
 const growingFile = useGrowingFile({
   activeFilePath,
   activeTranslationId,
-  getVideoEl: () => videoRef.value,
+  getVideoEl: () => media(),
   fetchSubtitles: () => window.api.playerGetLocalSubtitles(activeFilePath.value)
 });
 const { isPartial, downloadProgressPct, downloadDead, waitingForDownload } = growingFile;
@@ -358,7 +363,7 @@ const skipMarkers = useSkipMarkers({
   // The landing check must read the element, not the display ref: `currentTime`
   // is written only from `timeupdate` and is frozen while the scrubber-drag
   // latch is set (#238).
-  getPlayheadTime: () => videoRef.value?.currentTime ?? 0,
+  getPlayheadTime: () => media()?.currentTime ?? 0,
   isStreaming,
   activeStreamUrl,
   onSeek: (t) => seek(t),
@@ -572,7 +577,7 @@ function scheduleResumePrefetchAfterSeek(): void {
 // (goToEpisode + activeEpisodeIndex), so the composable hands those events back via
 // `onRemoteEpisodeChange`.
 const syncplay = useSyncplayClient({
-  getVideoEl: () => videoRef.value,
+  getVideoEl: () => media(),
   getDuration: () => duration.value,
   getAnimeId: () => props.animeId,
   getMalId: () => props.malId || null,
@@ -854,7 +859,7 @@ async function saveProgress(force = false): Promise<void> {
   // index is the wrong answer.
   const epInt = playingEpisodeInt.value;
   if (!props.animeId || !epInt) return;
-  const video = videoRef.value;
+  const video = media();
   if (!video || !duration.value) return;
   // Don't persist trivial progress — avoids 0% ghost entries from brief opens
   if (!watchedReported && video.currentTime < 15) return;
@@ -886,7 +891,7 @@ async function saveProgress(force = false): Promise<void> {
 async function persistSelectedTranslation(translationId: number): Promise<void> {
   const epInt = currentEpisodeInt.value;
   if (!props.animeId || !epInt) return;
-  const video = videoRef.value;
+  const video = media();
   const vidDur = video?.duration && !Number.isNaN(video.duration) ? video.duration : 0;
   let pos = watchedReported ? 0 : (video?.currentTime ?? 0);
   let dur = duration.value || vidDur;
@@ -954,7 +959,7 @@ async function markEpisodeWatched(episodeInt: string): Promise<void> {
 
 async function maybeMarkWatched(): Promise<void> {
   if (completedThisOpen) return;
-  const video = videoRef.value;
+  const video = media();
   if (!video || !duration.value) return;
   const ratio = video.currentTime / duration.value;
   if (ratio < WATCH_THRESHOLD_RATIO) return;
@@ -1255,7 +1260,7 @@ function mkvSessionSeededFromRoom(): boolean {
 }
 
 async function resumeFromSavedPosition(): Promise<void> {
-  const video = videoRef.value;
+  const video = media();
   if (!video) return;
   // #371 — `currentEpisodeInt`, deliberately, and NOT `playingEpisodeInt`. This
   // is an opener: it restores the position for the episode being *opened*, and
@@ -1804,7 +1809,8 @@ async function reopenAfterDisconnect(): Promise<boolean> {
   const video = videoRef.value;
   destroySubtitles();
   if (video && activeSubtitleContent.value) initSubtitles(video);
-  if (video) playProgrammatically(video, 'restore');
+  const active = media();
+  if (active) playProgrammatically(active, 'restore');
   return true;
 }
 
@@ -1814,12 +1820,12 @@ async function reopenAfterDisconnect(): Promise<boolean> {
 // acking, so main's stream error never arrives and this is the only signal.
 function onVideoElementError(): void {
   syncplay.endEpisodeSwitchHold();
-  if (activeFilePath.value) void playbackError.onElementError(videoRef.value?.error ?? null);
+  if (activeFilePath.value) void playbackError.onElementError(media()?.error ?? null);
 }
 
 function togglePlay(): void {
   cancelAutoAdvance();
-  const video = videoRef.value;
+  const video = media();
   if (!video) return;
   if (video.paused) {
     video.play();
@@ -1849,7 +1855,7 @@ function togglePlay(): void {
 // Chromium but `undefined` in older/DOM-shim environments, and a rejection that
 // escaped here would leave the operation registered until its TTL.
 function playProgrammatically(
-  v: HTMLVideoElement,
+  v: PlayerMedia,
   kind: SyncplayPlaybackKind,
   origin?: SyncplayEpisodeSwitch
 ): void {
@@ -1919,7 +1925,7 @@ function syncplaySessionLive(): boolean {
 // throws, the operation is retracted (exactly this one, never a neighbour's) and
 // the error is rethrown, so this helper changes what is *tracked* and not what
 // the caller sees.
-function seekProgrammatically(v: HTMLVideoElement, target: number): void {
+function seekProgrammatically(v: PlayerMedia, target: number): void {
   const op = syncplay.beginProgrammaticSeek(target);
   try {
     v.currentTime = target;
@@ -1930,7 +1936,7 @@ function seekProgrammatically(v: HTMLVideoElement, target: number): void {
 }
 
 function seek(time: number): void {
-  const video = videoRef.value;
+  const video = media();
   if (!video) return;
   const target = resolveSeekTarget(growingFile.clampSeekTarget(time), {
     elementDuration: video.duration,
@@ -1941,13 +1947,13 @@ function seek(time: number): void {
 }
 
 function seekRelative(delta: number): void {
-  const video = videoRef.value;
+  const video = media();
   if (!video) return;
   seek(video.currentTime + delta);
 }
 
 function setVolume(v: number): void {
-  const video = videoRef.value;
+  const video = media();
   if (!video) return;
   volume.value = Math.max(0, Math.min(1, v));
   video.volume = volume.value;
@@ -1958,7 +1964,7 @@ function setVolume(v: number): void {
 }
 
 function toggleMute(): void {
-  const video = videoRef.value;
+  const video = media();
   if (!video) return;
   muted.value = !muted.value;
   video.muted = muted.value;
@@ -2057,8 +2063,9 @@ function onPause(): void {
 }
 
 function onTimeUpdate(): void {
-  if (!seeking.value && videoRef.value) {
-    currentTime.value = videoRef.value.currentTime;
+  const v = media();
+  if (!seeking.value && v) {
+    currentTime.value = v.currentTime;
   }
   syncplay.onVideoTimeUpdate();
   trackProgressDelta(Date.now());
@@ -2072,8 +2079,9 @@ function onTimeUpdate(): void {
 }
 
 function onDurationChange(): void {
-  if (videoRef.value) {
-    duration.value = sanitizeDuration(videoRef.value.duration);
+  const v = media();
+  if (v) {
+    duration.value = sanitizeDuration(v.duration);
   }
   pushSyncplayFile();
   if (prefetchSetting.value === 'open') {
@@ -2082,7 +2090,7 @@ function onDurationChange(): void {
 }
 
 function onProgress(): void {
-  const video = videoRef.value;
+  const video = media();
   if (!video || video.buffered.length === 0) return;
   buffered.value = video.buffered.end(video.buffered.length - 1);
 }
@@ -2258,7 +2266,7 @@ function selectQuality(stream: { height: number; url: string }): void {
     showQualityMenu.value = false;
     return;
   }
-  const video = videoRef.value;
+  const video = media();
   const savedTime = video ? video.currentTime : 0;
   const wasPlaying = video ? !video.paused : false;
 
@@ -2272,7 +2280,7 @@ function selectQuality(stream: { height: number; url: string }): void {
   syncplay.bumpPlaybackSourceGeneration();
 
   nextTick(() => {
-    const v = videoRef.value;
+    const v = media();
     if (!v) return;
     seekProgrammatically(v, savedTime);
     // The rebind above re-armed `autoplay`, and no watcher sees this swap, so a
@@ -2386,8 +2394,9 @@ async function selectTranslation(tr: {
   }
 
   const video = videoRef.value;
-  const savedTime = video ? video.currentTime : 0;
-  const wasPlaying = video ? !video.paused : false;
+  const active = media();
+  const savedTime = active ? active.currentTime : 0;
+  const wasPlaying = active ? !active.paused : false;
 
   switchingTranslation.value = true;
   const mySwitch = ++translationEpoch;
@@ -2505,7 +2514,7 @@ async function selectTranslation(tr: {
           // `<video>` element?" here — and the same pairing holds at the other
           // three `nextTick` callbacks in these two functions.
           if (translationEpoch !== mySwitch) return;
-          const v = videoRef.value;
+          const v = media();
           if (v) {
             seekProgrammatically(v, savedTime);
             if (wasPlaying) playProgrammatically(v, 'restore');
@@ -2575,7 +2584,7 @@ async function selectTranslation(tr: {
 
     nextTick(() => {
       if (translationEpoch !== mySwitch) return;
-      const v = videoRef.value;
+      const v = media();
       if (v) {
         seekProgrammatically(v, savedTime);
         if (wasPlaying) playProgrammatically(v, 'restore');
@@ -2909,7 +2918,7 @@ async function goToEpisode(
         // now lands in the `catch` below instead of escaping unhandled.
         await nextTick(() => {
           if (navigationEpoch !== myNav) return;
-          const v = videoRef.value;
+          const v = media();
           if (v) {
             seekProgrammatically(v, 0);
             v.addEventListener('loadedmetadata', onTargetMetadata, { once: true });
@@ -2970,7 +2979,7 @@ async function goToEpisode(
     // Awaited for the same reason as the local-file arm's (#501).
     await nextTick(() => {
       if (navigationEpoch !== myNav) return;
-      const v = videoRef.value;
+      const v = media();
       if (v) {
         seekProgrammatically(v, 0);
         v.addEventListener('loadedmetadata', onTargetMetadata, { once: true });
@@ -3046,7 +3055,7 @@ function onVideoEnded(): void {
 // gate's down-arm reaches here and a room still playing at its end must not arm. Nothing moves
 // the element, and both paths take the one latch, so a second pause after a Cancel arms neither.
 function maybeArmAutoAdvanceOnPause(): void {
-  const v = videoRef.value;
+  const v = media();
   if (!v || autoAdvancePauseArmed || navigating.value) return;
   if (syncplayStatus.value.state !== 'ready') return;
   if (v.ended || !Number.isFinite(v.duration)) return;
@@ -3058,7 +3067,7 @@ function maybeArmAutoAdvanceOnPause(): void {
 
 // A seek away from the end re-opens the pause-arming path for this episode.
 function onAutoAdvanceSeeked(): void {
-  const v = videoRef.value;
+  const v = media();
   if (!v || !Number.isFinite(v.duration)) return;
   if (v.duration - v.currentTime > AUTO_ADVANCE_PAUSE_EPS_S) autoAdvancePauseArmed = false;
 }
@@ -3091,25 +3100,25 @@ function onPrefetchSettingChanged(ev: Event): void {
   }
 }
 
-// Diagnostic + pump listeners installed on the `<video>` element. Lifted out of
-// the watch callback so `onBeforeUnmount` can remove them (#280).
+// Diagnostic + pump listeners, the tail of `MEDIA_LISTENERS`. Lifted out of the
+// watch callback so `onBeforeUnmount` can remove them (#280).
 //
-// They read the element off `e.currentTarget`, NOT `videoRef.value`: the
+// They read the media off `e.currentTarget`, NOT `media()`: the
 // inline versions closed over the watch callback's `v`, and routing through the
 // ref instead would make removal ordering versus Vue's ref-nulling load-bearing
 // for no reason.
-const videoOf = (e: Event): HTMLVideoElement => e.currentTarget as HTMLVideoElement;
+const mediaOf = (e: Event): PlayerMedia => e.currentTarget as unknown as PlayerMedia;
 
 const onDiagWaiting = (e: Event): void => {
-  const v = videoOf(e);
+  const v = mediaOf(e);
   console.warn(`[player] video 'waiting' t=${v.currentTime.toFixed(2)} readyState=${v.readyState}`);
 };
 const onDiagStalled = (e: Event): void => {
-  const v = videoOf(e);
+  const v = mediaOf(e);
   console.warn(`[player] video 'stalled' t=${v.currentTime.toFixed(2)} readyState=${v.readyState}`);
 };
 const onDiagError = (e: Event): void => {
-  const v = videoOf(e);
+  const v = mediaOf(e);
   const err = v.error;
   console.error(
     `[player] video element error: code=${err?.code} message=${err?.message} networkState=${v.networkState} readyState=${v.readyState}`
@@ -3125,7 +3134,24 @@ const onDiagSeeking = (): void => {
 };
 const onDiagSeeked = (): void => scheduleResumePrefetchAfterSeek();
 
-const DIAGNOSTIC_LISTENERS: [string, EventListener][] = [
+// Every listener on the active media, in the order they run (#823): first the
+// player's own handlers, then the diagnostics, and after both whatever once-
+// listeners a source change adds. Not template `@play=…` bindings, because those
+// can't be moved to another engine or taken off an inactive one.
+const MEDIA_LISTENERS: [PlayerMediaEvent, (e: Event) => void][] = [
+  ['play', onPlay],
+  ['pause', onPause],
+  ['seeked', onVideoSeekedAll],
+  ['loadstart', onLoadStart],
+  ['loadedmetadata', syncplay.onVideoLoadedMetadata],
+  ['error', onVideoElementError],
+  ['timeupdate', onTimeUpdate],
+  ['durationchange', onDurationChange],
+  ['progress', onProgress],
+  ['canplay', onCanPlay],
+  ['waiting', onWaiting],
+  ['playing', growingFile.onPlaying],
+  ['ended', onVideoEnded],
   ['waiting', onDiagWaiting],
   ['stalled', onDiagStalled],
   ['error', onDiagError],
@@ -3179,16 +3205,19 @@ onMounted(async () => {
   // Syncplay status load, settings load, all 6 IPC subscriptions, and
   // the 1s snapshot timer are owned by useSyncplayClient's onMounted.
 
-  // Diagnostic listeners on the video element to see why MSE playback stalls.
-  // Registered from one table so `onBeforeUnmount`'s removal cannot drift out
-  // of sync with the registration (#280).
+  // The media listeners, from one table so `onBeforeUnmount`'s removal cannot
+  // drift out of sync with the registration (#280). Above the first await, in
+  // the task that mounted the element, so the first source's `loadstart` and the
+  // autoplay `play` reach their handlers. `sync`, because an engine change has to
+  // move them before the `nextTick` that adds once-listeners (#823).
   watch(
-    videoRef,
-    (v) => {
-      if (!v) return;
-      for (const [type, handler] of DIAGNOSTIC_LISTENERS) v.addEventListener(type, handler);
+    media,
+    (v, old) => {
+      if (old)
+        for (const [type, handler] of MEDIA_LISTENERS) old.removeEventListener(type, handler);
+      if (v) for (const [type, handler] of MEDIA_LISTENERS) v.addEventListener(type, handler);
     },
-    { immediate: true }
+    { immediate: true, flush: 'sync' }
   );
 
   const savedShortcuts = (await window.api.getSetting('keyboardShortcuts')) as Record<
@@ -3266,10 +3295,13 @@ onMounted(async () => {
   // Wait for video to be ready, then start pipeline if needed
   await nextTick();
   if (unmounted) return;
+  const active = media();
+  if (active) {
+    active.volume = volume.value;
+    active.muted = muted.value;
+  }
   const video = videoRef.value;
   if (video) {
-    video.volume = volume.value;
-    video.muted = muted.value;
     const onVideoReady = async (): Promise<void> => {
       if (anime4kPreset.value !== 'off' && webgpuAvailable.value) {
         await a4k.startPipeline();
@@ -3284,12 +3316,13 @@ onMounted(async () => {
     } else {
       video.addEventListener('loadedmetadata', onVideoReady, { once: true });
     }
-
+  }
+  if (active) {
     // Resume from saved position
-    if (video.readyState >= 1) {
+    if (active.readyState >= 1) {
       resumeFromSavedPosition();
     } else {
-      video.addEventListener('loadedmetadata', () => resumeFromSavedPosition(), { once: true });
+      active.addEventListener('loadedmetadata', () => resumeFromSavedPosition(), { once: true });
     }
   }
 });
@@ -3345,13 +3378,15 @@ onBeforeUnmount(() => {
   cancelAutoAdvance();
   a4k.destroy();
   destroySubtitles();
+  // BEFORE the pause below (#280): the teardown pause can otherwise fire a
+  // final `waiting`/`seeking` into `maybeRespawnForUnbufferedPosition()` after
+  // `resetMseState()` is already queued.
+  const active = media();
+  if (active)
+    for (const [type, handler] of MEDIA_LISTENERS) active.removeEventListener(type, handler);
   // Pause and release video
   const video = videoRef.value;
   if (video) {
-    // BEFORE the pause below (#280): the teardown pause can otherwise fire a
-    // final `waiting`/`seeking` into `maybeRespawnForUnbufferedPosition()`
-    // after `resetMseState()` is already queued.
-    for (const [type, handler] of DIAGNOSTIC_LISTENERS) video.removeEventListener(type, handler);
     // Register it: since #228 an *unregistered* pause moves room-mirror state
     // (and, post-adoption, sends a pause) before the composable dies, so closing
     // the player would pause the room on the way out. An `echo` — the teardown
@@ -3604,19 +3639,6 @@ const bufferedProgress = computed(() => {
         :class="{ hidden: anime4kActive }"
         class="player-video"
         crossorigin="anonymous"
-        @play="onPlay"
-        @pause="onPause"
-        @seeked="onVideoSeekedAll"
-        @loadstart="onLoadStart"
-        @loadedmetadata="syncplay.onVideoLoadedMetadata"
-        @error="onVideoElementError"
-        @timeupdate="onTimeUpdate"
-        @durationchange="onDurationChange"
-        @progress="onProgress"
-        @canplay="onCanPlay"
-        @waiting="onWaiting"
-        @playing="growingFile.onPlaying"
-        @ended="onVideoEnded"
         @click="togglePlay"
         @dblclick="toggleFullscreen"
         autoplay

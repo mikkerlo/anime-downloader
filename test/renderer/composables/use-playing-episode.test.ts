@@ -17,7 +17,7 @@
 // falls back to source scans), and building one is out of scope for this
 // issue. The keying decision was extracted into `usePlayingEpisode` precisely
 // so the behaviour difference could be tested without one. The
-// `PlayerView`-side *wiring* — the `@loadstart` attribute and the `onMounted`
+// `PlayerView`-side *wiring* — the `loadstart` entry and the `onMounted`
 // seed call — is pinned by the structural scan in
 // `player-lifecycle-scope.test.ts`, because nothing here can see it: every test
 // below stays green if either is dropped.
@@ -52,7 +52,7 @@ function makeRig(episodes: string[], startIndex = 0) {
     getSelectedEpisodeInt: () => episodes[index] ?? ''
   })
 
-  // The template binds `@loadstart="onLoadStart"`; an explicit listener is the
+  // `PlayerView` binds `onLoadStart` in `MEDIA_LISTENERS`; an explicit listener is the
   // same binding, and it means the tests below drive the composable through a
   // real event dispatch rather than by calling the handler directly.
   video.addEventListener('loadstart', playing.onLoadStart)

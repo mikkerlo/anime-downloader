@@ -98,7 +98,7 @@ function makeRig(initial: Record<string, WatchProgressEntry>): Rig {
   const video = { currentTime: 0, duration: DURATION }
   const ctx = {
     props: { animeId: 5, malId: 42 },
-    videoRef: ref(video),
+    media: () => video,
     duration: ref(DURATION),
     playing: ref(true),
     seeking: ref(false),
@@ -113,7 +113,7 @@ function makeRig(initial: Record<string, WatchProgressEntry>): Rig {
   }
   const fns = new Function(
     'ctx',
-    `const { props, videoRef, duration, playing, seeking, prefetchSetting, tryPrefetch,
+    `const { props, media, duration, playing, seeking, prefetchSetting, tryPrefetch,
             playingEpisodeInt, currentEpisodeInt, activeTranslationId, roomOwnsPlayhead,
             mkvSessionSeededFromRoom } = ctx;
      let cumulativePlayTime = 0, lastTimeUpdateAt = 0, lastSaveAt = 0, watchedReported = false;

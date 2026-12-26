@@ -436,7 +436,7 @@ export class HarnessVideo {
   /**
    * Land anything due and hand back the media events to deliver. Called once
    * per `advance()` slice; the caller routes each event into the composable the
-   * way `PlayerView` wires `@seeked` / `@play` / `@pause` / `@loadedmetadata`.
+   * way `PlayerView` wires `seeked` / `play` / `pause` / `loadedmetadata`.
    */
   tick(): QueuedMediaEvent[] {
     // Before the seek landing below. A `reload()` drops `pending`, so the two
@@ -656,7 +656,7 @@ export interface Peer {
    * pass one to pin an exact `v.src` an assertion reads back.
    *
    * **Await it.** The index write is flushed before the rebind, because that is
-   * the order the app runs them in: `PlayerView.vue:2794` writes
+   * the order the app runs them in: `PlayerView.vue:2803` writes
    * `activeEpisodeIndex` and every source write below it sits behind an `await`
    * on `window.api.playerFindLocalFile(…)` / `playerGetStreamUrl(…)`, so the
    * pre-flush episode-change watcher
@@ -1032,8 +1032,8 @@ export async function createTwoPeerRoom(opts: TwoPeerRoomOptions = {}): Promise<
           ui!.onVideoSeeked()
         } else if (event === 'play') ui!.onLocalPlay()
         else if (event === 'pause') ui!.onLocalPause()
-        // `src/renderer/src/components/views/PlayerView.vue:3611` is the
-        // `@loadedmetadata="syncplay.onVideoLoadedMetadata"` this stands in for.
+        // `src/renderer/src/components/views/PlayerView.vue:3146` is the
+        // `syncplay.onVideoLoadedMetadata` entry this stands in for.
         else ui!.onVideoLoadedMetadata()
       }
     }

@@ -67,7 +67,7 @@ export interface UsePlayingEpisode {
   playingEpisodeInt: Ref<string>
   /** Call synchronously from `onMounted`, above the first await. See (2) above. */
   seedPlayingEpisode: () => void
-  /** Bind declaratively as `@loadstart` on the `<video>`. See (1) above. */
+  /** Bind as `loadstart` in `PlayerView`'s `MEDIA_LISTENERS`. See (1) above. */
   onLoadStart: () => void
   /**
    * True when the element's clock belongs to `epInt` — i.e. it is safe to read
@@ -97,7 +97,7 @@ export function usePlayingEpisode(deps: UsePlayingEpisodeDeps): UsePlayingEpisod
   // differs is *when*, and that is the whole of the fix. Kept as two named
   // entry points rather than one, because the two call sites are pinned
   // separately by the structural scan: the composable's own tests stay green if
-  // either the `@loadstart` attribute or the `onMounted` seed is dropped from
+  // either the `loadstart` entry or the `onMounted` seed is dropped from
   // `PlayerView.vue`, since both are wiring rather than behaviour.
   const adopt = (): void => {
     playingEpisodeInt.value = deps.getSelectedEpisodeInt()

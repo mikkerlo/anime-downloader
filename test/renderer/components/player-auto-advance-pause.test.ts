@@ -80,7 +80,7 @@ function makeRig(
   const countdown = ref(0)
   const goToEpisode = vi.fn()
   const ctx = {
-    videoRef: ref(v),
+    media: () => v,
     syncplayStatus: status,
     syncplay,
     AUTO_ADVANCE_PAUSE_EPS_S,
@@ -95,7 +95,7 @@ function makeRig(
   }
   const fns = new Function(
     'ctx',
-    `const { videoRef, syncplayStatus, syncplay, AUTO_ADVANCE_PAUSE_EPS_S, navigating,
+    `const { media, syncplayStatus, syncplay, AUTO_ADVANCE_PAUSE_EPS_S, navigating,
             autoAdvanceCountdown, canNext, goToEpisode, activeEpisodeIndex, currentEpisodeInt,
             props, saveProgress } = ctx;
      let autoAdvanceTimer = null;
@@ -149,11 +149,11 @@ afterEach(() => {
 describe('PlayerView — a room pause within a frame of the end arms the countdown (#528)', () => {
   it('wires the check to the element pause and the latch clear to its seeked', () => {
     const flat = (s: string): string => s.replace(/\s+/g, ' ')
-    expect(SOURCE).toContain('@pause="onPause"')
+    expect(SOURCE).toContain("  ['pause', onPause],")
     expect(flat(slice('function onPause(', '\nfunction onTimeUpdate('))).toContain(
       'syncplay.onLocalPause(); maybeArmAutoAdvanceOnPause(); }'
     )
-    expect(SOURCE).toContain('@seeked="onVideoSeekedAll"')
+    expect(SOURCE).toContain("  ['seeked', onVideoSeekedAll],")
     expect(flat(slice('function onVideoSeekedAll(', '\nfunction '))).toContain(
       'onAutoAdvanceSeeked();'
     )

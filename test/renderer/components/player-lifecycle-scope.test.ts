@@ -273,10 +273,10 @@ describe('#280 (1) — watcher scope is bound by synchronous creation, not by th
 })
 
 describe('#280 (2) — the teardown-sensitive wiring is hoisted above the awaits', () => {
-  it('creates the videoRef watch and both stream subscriptions before the first await', () => {
+  it('creates the media watch and both stream subscriptions before the first await', () => {
     const body = mountedBody()
     const firstAwait = body.indexOf('await window.api.getSetting(')
-    const theWatch = body.indexOf('watch(\n    videoRef,')
+    const theWatch = body.indexOf('watch(\n    media,')
     const subSubtitles = body.indexOf(
       'unsubPlayerStreamSubtitles = subs.subscribeStreamSubtitles()'
     )
@@ -672,8 +672,8 @@ describe('#291 — supersede identity and the targeted unwind', () => {
     // `let prepareEpoch = 0;` and the `indexOf` below still finds it, still
     // inside the bounds, still green. What closes that hole here is not this
     // scan — it is typecheck, since two code-side sites read the binding
-    // (`PlayerView.vue:752` ("myPrepare !== prepareEpoch"),
-    // `PlayerView.vue:1404` ("const myPrepare = ++prepareEpoch")) and fail
+    // (`PlayerView.vue:757` ("myPrepare !== prepareEpoch"),
+    // `PlayerView.vue:1409` ("const myPrepare = ++prepareEpoch")) and fail
     // before any test runs.
     const scripts = SOURCE.split('\n').filter((l) => l.startsWith('<script'))
     expect(scripts).toEqual(['<script setup lang="ts">'])
@@ -2294,13 +2294,13 @@ describe('#280 (3) — the diagnostic element listeners are removed at teardown'
     // cardinality pin goes with it, deliberately — this table drives BOTH
     // directions, so a seventh listener is registered and removed by
     // construction, and a length assertion would turn a correct addition RED.
-    const table = stripComments(slice('const DIAGNOSTIC_LISTENERS', 'onMounted('))
+    const table = stripComments(slice('const MEDIA_LISTENERS', 'onMounted('))
     for (const type of TYPES) expect(table).toContain(`['${type}',`)
     expect(mountedBody()).toContain(
-      'for (const [type, handler] of DIAGNOSTIC_LISTENERS) v.addEventListener(type, handler);'
+      'for (const [type, handler] of MEDIA_LISTENERS) v.addEventListener(type, handler);'
     )
     expect(unmountedBody()).toContain(
-      'for (const [type, handler] of DIAGNOSTIC_LISTENERS) video.removeEventListener(type, handler);'
+      'for (const [type, handler] of MEDIA_LISTENERS) active.removeEventListener(type, handler);'
     )
   })
 
@@ -2308,18 +2308,19 @@ describe('#280 (3) — the diagnostic element listeners are removed at teardown'
     // The pause can otherwise fire a final `waiting`/`seeking` into
     // `maybeRespawnForUnbufferedPosition()` after `resetMseState()` is queued.
     const body = unmountedBody()
-    const remove = body.indexOf('video.removeEventListener(type, handler)')
+    const remove = body.indexOf('active.removeEventListener(type, handler)')
     const pause = body.indexOf('video.pause();')
     expect(remove).toBeGreaterThan(-1)
     expect(pause).toBeGreaterThan(remove)
   })
 
-  it('reads the element off e.currentTarget, never videoRef.value', () => {
+  it('reads the media off e.currentTarget, never through the getter', () => {
     // Going through the ref would make removal ordering versus Vue's
     // ref-nulling load-bearing for no reason.
-    const handlers = stripComments(slice('const videoOf = (e: Event)', 'onMounted('))
-    expect(handlers).toContain('e.currentTarget as HTMLVideoElement')
+    const handlers = stripComments(slice('const mediaOf = (e: Event)', 'onMounted('))
+    expect(handlers).toContain('e.currentTarget as unknown as PlayerMedia')
     expect(handlers).not.toContain('videoRef.value')
+    expect(handlers).not.toContain('media()')
   })
 
   it('empties the element with removeAttribute, not src = ""', () => {
@@ -2340,8 +2341,8 @@ describe('#280 (3) — the diagnostic element listeners are removed at teardown'
 //
 //   1. WHICH `PlayerView` readers take the new ref. The composable is correct
 //      whether two readers use it or zero do; the whole fix is the assignment.
-//   2. Whether the ref is PRODUCED at all. Drop the `@loadstart` attribute from
-//      the `<video>`, or drop the `seedPlayingEpisode()` call from `onMounted`,
+//   2. Whether the ref is PRODUCED at all. Drop the `loadstart` entry from
+//      `MEDIA_LISTENERS`, or drop the `seedPlayingEpisode()` call from `onMounted`,
 //      and every composable test still passes — both are wiring in this SFC.
 //
 // Counts are pinned as literals rather than looped over a symbol set, per
@@ -2472,29 +2473,53 @@ describe('#371 — the retargeted readers, the untouched readers, and the produc
   // The producer half. Neither of these is a `currentEpisodeInt` read, so
   // neither is covered by the two counts above, and neither is visible to the
   // composable's own tests.
-  it('binds loadstart declaratively on the <video>, exactly once', () => {
-    // Raw SOURCE: the binding is a template attribute, outside `SETUP`.
-    expect(SOURCE.split('@loadstart="onLoadStart"').length - 1).toBe(1)
+  /** `MEDIA_LISTENERS` as `[type, handler]` text pairs, in table order. */
+  function listenerTable(): [string, string][] {
+    const table = stripComments(slice('const MEDIA_LISTENERS', '\n];'))
+    return [...table.matchAll(/\['(\w+)', ([\w.]+)\]/g)].map((m) => [m[1], m[2]])
+  }
 
-    // Declarative, so teardown follows the element rather than outliving it —
-    // the unmount block's `video.load()` is the file's only synchronous
-    // `loadstart` source and it fires during teardown.
+  it('binds loadstart in the media listener table, exactly once', () => {
+    expect(listenerTable().filter(([type]) => type === 'loadstart')).toEqual([
+      ['loadstart', 'onLoadStart']
+    ])
+    // Nowhere else: a second binding would outlive an engine change, or the
+    // unbind ahead of the unmount block's `video.load()` (#280).
+    expect(SOURCE).not.toMatch(/@loadstart|v-on:loadstart/)
     expect(SRC).not.toContain("addEventListener('loadstart'")
   })
 
-  // The same fact through the compiled template rather than through its text, so
-  // dropping the attribute cannot go green on a spelling the text scan happens
-  // to miss (`v-on:loadstart`, a reordered attribute, a handler renamed on one
-  // side only). The listener total is pinned too: the element carried 13 before
-  // this change, and an accidental removal that swaps in some other listener
-  // would hold the count while breaking the binding, so both are asserted.
-  // #486 added `error` (the episode switch's snapshot-hold release), so 15.
-  it('exposes loadstart in the compiled <video> listener table, 15 handlers in all', () => {
+  // The whole table, in order (#823). The player's own handlers run before the
+  // diagnostics, as the template's bindings did, and the compiled template
+  // carries no media listener any more: one left there would stay bound to an
+  // inactive engine, and one in both places would run twice.
+  it('lists every media handler once, in the order the element ran them', () => {
+    expect(listenerTable()).toEqual([
+      ['play', 'onPlay'],
+      ['pause', 'onPause'],
+      ['seeked', 'onVideoSeekedAll'],
+      ['loadstart', 'onLoadStart'],
+      ['loadedmetadata', 'syncplay.onVideoLoadedMetadata'],
+      ['error', 'onVideoElementError'],
+      ['timeupdate', 'onTimeUpdate'],
+      ['durationchange', 'onDurationChange'],
+      ['progress', 'onProgress'],
+      ['canplay', 'onCanPlay'],
+      ['waiting', 'onWaiting'],
+      ['playing', 'growingFile.onPlaying'],
+      ['ended', 'onVideoEnded'],
+      ['waiting', 'onDiagWaiting'],
+      ['stalled', 'onDiagStalled'],
+      ['error', 'onDiagError'],
+      ['timeupdate', 'onDiagTimeUpdate'],
+      ['seeking', 'onDiagSeeking'],
+      ['seeked', 'onDiagSeeked']
+    ])
+
     const { descriptor, errors } = parse(readFileSync(PLAYER_VIEW, 'utf8'), {
       filename: PLAYER_VIEW
     })
     expect(errors).toEqual([])
-
     const videos: ElementNode[] = []
     const visit = (node: TemplateChildNode): void => {
       if (node.type !== 1) return
@@ -2504,37 +2529,31 @@ describe('#371 — the retargeted readers, the untouched readers, and the produc
     }
     for (const child of (descriptor.template!.ast as unknown as ElementNode).children) visit(child)
     expect(videos).toHaveLength(1)
-
     const handlers = videos[0].props
       .filter((p) => p.type === 7 && (p as { name: string }).name === 'on')
       .map((p) => (p as { arg?: { content?: string } }).arg?.content)
+    expect(handlers).toEqual(['click', 'dblclick'])
+  })
 
-    expect(handlers).toHaveLength(15)
-    expect(handlers).toContain('loadstart')
-    expect(handlers).toContain('error')
-
-    const loadstart = videos[0].props.find(
-      (p) =>
-        p.type === 7 &&
-        (p as { name: string }).name === 'on' &&
-        (p as { arg?: { content?: string } }).arg?.content === 'loadstart'
-    )
-    expect((loadstart as { exp?: { content?: string } }).exp?.content).toBe('onLoadStart')
-
-    const error = videos[0].props.find(
-      (p) =>
-        p.type === 7 &&
-        (p as { name: string }).name === 'on' &&
-        (p as { arg?: { content?: string } }).arg?.content === 'error'
-    )
-    // #582 wraps the hold release with the disconnect check, and #788 with the
-    // playback-error check; the release still runs first, on every error.
-    expect((error as { exp?: { content?: string } }).exp?.content).toBe('onVideoElementError')
+  // #582 wraps the hold release with the disconnect check, and #788 with the
+  // playback-error check; the release still runs first, on every error.
+  it('releases the switch hold before the error checks, on every element error', () => {
     const wrapper = slice('function onVideoElementError(', '\n}')
     expect(wrapper.indexOf('syncplay.endEpisodeSwitchHold();')).toBeGreaterThan(-1)
     expect(wrapper.indexOf('syncplay.endEpisodeSwitchHold();')).toBeLessThan(
       wrapper.indexOf('playbackError.onElementError(')
     )
+  })
+
+  // The bind has to be done by the time an engine change's `nextTick` adds its
+  // once-listeners, and the old media must lose its handlers in the same step.
+  it('moves the table synchronously, off the old media first', () => {
+    const flat = mountedBody().replace(/\s+/g, ' ')
+    const unbind = flat.indexOf('MEDIA_LISTENERS) old.removeEventListener(type, handler);')
+    const bind = flat.indexOf('MEDIA_LISTENERS) v.addEventListener(type, handler);')
+    expect(unbind).toBeGreaterThan(-1)
+    expect(bind).toBeGreaterThan(unbind)
+    expect(flat.slice(bind)).toMatch(/^[^;]*;\s*\}, \{ immediate: true, flush: 'sync' \} \);/)
   })
 
   it('calls seedPlayingEpisode exactly once, from inside onMounted', () => {

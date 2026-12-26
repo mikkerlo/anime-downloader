@@ -97,7 +97,7 @@ describe('PlayerView: the playback-error overlay (#788)', () => {
   it('a <video> error on any local file, MSE included, goes to usePlaybackError', () => {
     const error = slice('function onVideoElementError(): void {', '\n}')
     expect(error).toContain(
-      'if (activeFilePath.value) void playbackError.onElementError(videoRef.value?.error ?? null);'
+      'if (activeFilePath.value) void playbackError.onElementError(media()?.error ?? null);'
     )
     // The guard that kept an MSE element error away from every check.
     expect(error).not.toContain('isMkv')
@@ -106,7 +106,7 @@ describe('PlayerView: the playback-error overlay (#788)', () => {
   it('the save forces past the throttle, and the teardown is the guarded switch triple', () => {
     const deps = slice('const playbackError = usePlaybackError({', '\n});')
     expect(deps).toContain('savePosition: () => void saveProgress(true)')
-    expect(deps).toContain('pause: () => videoRef.value?.pause()')
+    expect(deps).toContain('pause: () => media()?.pause()')
     expect(deps).toContain('reopen: () => reopenAfterDisconnect()')
     expect(deps).toContain('driveDisconnect,')
     const teardown = deps.slice(deps.indexOf('teardownMse: () => {'))

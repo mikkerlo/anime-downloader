@@ -38,6 +38,17 @@ const latestNonFaststart = computed<Mp4StreamingStatsSample | null>(() => {
   return s.nonFaststartSamples[s.nonFaststartSamples.length - 1];
 });
 
+const mpv = ref<MpvStatus | null>(null);
+const mpvLoading = ref(false);
+const mpvLabel = computed(() => {
+  const status = mpv.value;
+  if (!status) return 'Checking...';
+  if (status.state === 'unsupported-platform') return 'Only available on Windows (x64)';
+  if (status.state === 'not-loaded') return 'Included, not loaded';
+  if (status.state === 'failed') return `Doesn't work: ${status.reason}`;
+  return status.mpv;
+});
+
 const webgpuStatus = ref<{ available: boolean; gpuName: string }>({
   available: false,
   gpuName: ''
@@ -125,6 +136,17 @@ async function resetMp4Stats(): Promise<void> {
   await refreshMp4Stats();
 }
 
+async function loadMpv(): Promise<void> {
+  mpvLoading.value = true;
+  try {
+    mpv.value = await window.api.mpvGetStatus(true);
+  } catch (err) {
+    mpv.value = { state: 'failed', reason: String(err) };
+  } finally {
+    mpvLoading.value = false;
+  }
+}
+
 async function deleteFfmpeg(): Promise<void> {
   await window.api.ffmpegDelete();
   ffmpeg.value = await window.api.ffmpegCheck();
@@ -200,6 +222,10 @@ async function runGpuBenchmark(): Promise<void> {
 }
 
 onMounted(async () => {
+  void window.api
+    .mpvGetStatus(false)
+    .then((status) => (mpv.value = status))
+    .catch(() => {});
   ffmpeg.value = await window.api.ffmpegCheck();
   backgroundQualityProbe.value =
     ((await window.api.getSetting('backgroundQualityProbe')) as boolean) || false;
@@ -268,6 +294,39 @@ watch(playerDiagLogging, (val) => {
       >
         <button class="btn btn-sm btn-danger" :disabled="!ffmpeg?.available" @click="deleteFfmpeg">
           Delete ffmpeg + ffprobe
+        </button>
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup title="mpv">
+      <SettingsRow stack>
+        <div
+          class="ffmpeg-status"
+          :class="{ ok: mpv?.state === 'available', missing: mpv?.state === 'failed' }"
+          data-testid="mpv-status"
+        >
+          <span
+            :class="{
+              'ffmpeg-ok': mpv?.state === 'available',
+              'ffmpeg-missing': mpv?.state === 'failed'
+            }"
+            >{{ mpvLabel }}</span
+          >
+          <template v-if="mpv?.state === 'available'">
+            <span class="ffmpeg-path">FFmpeg {{ mpv.ffmpeg }}</span>
+            <span class="ffmpeg-path"
+              >Draws on {{ mpv.adapter }}{{ mpv.software ? ' (software)' : '' }}</span
+            >
+          </template>
+        </div>
+      </SettingsRow>
+      <SettingsRow
+        v-if="mpv && mpv.state !== 'unsupported-platform'"
+        label="Test mpv"
+        desc="Loads the mpv library in a process of its own and draws a few test frames. The player doesn't use mpv yet."
+      >
+        <button class="btn btn-sm" :disabled="mpvLoading" @click="loadMpv">
+          {{ mpvLoading ? 'Testing...' : 'Load and test' }}
         </button>
       </SettingsRow>
     </SettingsGroup>

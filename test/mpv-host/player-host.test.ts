@@ -116,6 +116,54 @@ describe('createPlayerHost', () => {
     vi.restoreAllMocks()
   })
 
+  it('says that it is alive while it is open', async () => {
+    start()
+    await vi.advanceTimersByTimeAsync(3000)
+    const alive = (): number => posted.filter((r) => r.type === 'alive').length
+    expect(alive()).toBe(3)
+    host.handle({ type: 'close' })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(alive()).toBe(3)
+  })
+
+  it.each([{ type: 'release', ring: 1, slot: 0, failed: true }, { type: 'frame-failed' }])(
+    'counts a frame that the page could not use ($type)',
+    async (message) => {
+      start()
+      host.handle({ type: 'open', open: 1, path: 'a.mkv', subtitles: '' })
+      await vi.advanceTimersByTimeAsync(300)
+      port.emit('message', { data: { type: 'play', open: 1 } })
+      for (let i = 0; i < 24 * 9; i++) {
+        await vi.advanceTimersByTimeAsync(1000 / 24)
+        port.emit('message', { data: message })
+      }
+      expect(port.sent).toContainEqual({
+        type: 'report',
+        report: { type: 'error', open: 1, message: expect.stringContaining('picture') }
+      })
+    }
+  )
+
+  it('takes a file that lost its picture in a rebuild for an error', async () => {
+    start()
+    host.handle({ type: 'open', open: 1, path: 'a.mkv', subtitles: '' })
+    await vi.advanceTimersByTimeAsync(300)
+    const errors = (): unknown[] =>
+      port.sent.filter((m) => m.type === 'report' && m.report.type === 'error')
+    const get = Player.last.getProperty.bind(Player.last)
+    const values: Record<string, unknown> = { vid: 1, 'track-list': [{ type: 'video' }] }
+    Player.last.getProperty = (name) => (name in values ? JSON.stringify(values[name]) : get(name))
+    host.handle({ type: 'rebuild' })
+    expect(errors()).toEqual([])
+    values.vid = false
+    host.handle({ type: 'rebuild' })
+    expect(errors()).toHaveLength(1)
+    // A file of sound alone, with a cover, never had one.
+    values['track-list'] = [{ type: 'video', albumart: true }, { type: 'audio' }]
+    host.handle({ type: 'rebuild' })
+    expect(errors()).toHaveLength(1)
+  })
+
   it('reports a start that fails', () => {
     Player.refuse = 'no such library'
     start()

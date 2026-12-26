@@ -335,6 +335,7 @@ export const EVENT_CHANNELS = {
 
   // mpv (#825)
   MPV_LOST: 'mpv:lost',
+  MPV_MEDIA_KEY: 'mpv:media-key',
   MPV_PORT: 'mpv:port',
 
   // Navigation (#805): the window's Browser Back/Forward `app-command`.

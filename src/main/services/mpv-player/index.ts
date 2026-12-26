@@ -25,6 +25,11 @@ export interface MpvPlayerDeps {
   /** The adapter Chromium draws with, if it is known. */
   getAdapter: () => Promise<MpvAdapter | undefined>
   createChannel: () => { port1: MessagePortMain; port2: MessagePortMain }
+  /** Keeps the display on while something plays. */
+  keepAwake: (on: boolean) => void
+  /** Takes the media keys until the returned function is called. */
+  grabMediaKeys: (onKey: (key: MpvMediaKey) => void) => () => void
+  mediaKeyChannel: string
   /** Tells the page that its player is gone, with the reason. */
   lostChannel: string
   /** Hands the page its port. */
@@ -35,12 +40,15 @@ export interface MpvPlayerDeps {
   spawnPathFor: (abs: string) => string
   closeTimeoutMs?: number
   rebuildDelayMs?: number
+  heartbeatMs?: number
 }
 
 export interface MpvPlayerService {
   open(page: MpvPage, request: unknown): Promise<MpvOpenResult>
   /** Resolves once mpv has let go of the file. */
   close(pageId: number): Promise<void>
+  /** Chromium's graphics process has restarted, perhaps on another adapter. */
+  graphicsLost(): void
   /** Resolves when no close is still under way. */
   settled(): Promise<void>
 }
@@ -52,6 +60,8 @@ interface Session {
   /** Set by `stop`: its exit is expected then. */
   stopping: boolean
   onClosed: () => void
+  /** Lets go of what was only taken for the time of the session. */
+  dispose: () => void
   rebuilds: number
 }
 
@@ -59,6 +69,9 @@ const CLOSE_TIMEOUT_MS = 2000
 /** After a driver update or a sleep the new device can take a moment. */
 const REBUILD_DELAY_MS = 500
 const MAX_REBUILDS = 5
+/** How often the mpv process says it is alive, and how often in a row it may not. */
+const HEARTBEAT_MS = 1000
+const MAX_MISSED = 10
 /** Drawing for this long makes the next failure a new one. */
 const REBUILD_FORGET_MS = 60_000
 const MAX_SIZE = 16_384
@@ -112,18 +125,33 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
   function lost(of: Session, reason: string): void {
     if (session !== of) return
     session = null
+    of.dispose()
     console.warn(`[mpv] player lost: ${reason}`)
     if (!of.page.isDestroyed()) of.page.send(deps.lostChannel, reason)
   }
 
+  function giveUp(of: Session, reason: string): void {
+    lost(of, reason)
+    of.stopping = true
+    of.child.kill()
+  }
+
+  /**
+   * Whatever watches mpv in its own process can't when a call into mpv or the
+   * driver doesn't return. Counted in beats, so a PC that slept misses none.
+   */
+  function watchHeartbeat(of: Session): () => void {
+    let missed = 0
+    of.child.on('message', () => (missed = 0))
+    const timer = setInterval(() => {
+      if (++missed > MAX_MISSED) giveUp(of, 'mpv no longer answers')
+    }, deps.heartbeatMs ?? HEARTBEAT_MS)
+    return () => clearInterval(timer)
+  }
+
   function rebuild(of: Session, reason: string): void {
     if (of.stopping) return
-    if (++of.rebuilds > MAX_REBUILDS) {
-      lost(of, reason)
-      of.stopping = true
-      of.child.kill()
-      return
-    }
+    if (++of.rebuilds > MAX_REBUILDS) return giveUp(of, reason)
     setTimeout(() => {
       void askAdapter(deps.getAdapter).then((adapter) => {
         if (!of.stopping) of.child.postMessage({ type: 'rebuild', adapter })
@@ -147,6 +175,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
       exited: new Promise((resolve) => (onExit = resolve)),
       stopping: false,
       onClosed: () => {},
+      dispose: () => {},
       rebuilds: 0
     }
     const { port1, port2 } = deps.createChannel()
@@ -161,6 +190,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
         else if (reply.type === 'failed') reject(new Error(reply.reason))
         else if (reply.type === 'closed') started.onClosed()
         else if (reply.type === 'render-failed') rebuild(started, reply.reason)
+        else if (reply.type === 'playing' && session === started) deps.keepAwake(reply.playing)
       })
       child.postMessage(
         {
@@ -181,6 +211,15 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
       child.kill()
       throw err
     })
+    const releaseKeys = deps.grabMediaKeys((key) => {
+      if (!page.isDestroyed()) page.send(deps.mediaKeyChannel, key)
+    })
+    const stopWatching = watchHeartbeat(started)
+    started.dispose = () => {
+      stopWatching()
+      releaseKeys()
+      deps.keepAwake(false)
+    }
     return started
   }
 
@@ -189,6 +228,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
     if (!ending) return
     session = null
     ending.stopping = true
+    ending.dispose()
     const closed = new Promise<void>((resolve) => (ending.onClosed = resolve))
     ending.child.postMessage({ type: 'close' })
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -253,6 +293,9 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
       })
     },
     close,
+    graphicsLost() {
+      if (session) rebuild(session, 'the graphics process restarted')
+    },
     async settled() {
       await queue
     }

@@ -87,9 +87,7 @@ describe('PlayerView: a drive-disconnected result raises the overlay', () => {
   it('an anime-video:// stall starts the check too: a 404 after the drive went away never errors', () => {
     // MSE stalls stay with the #653 watchdog, so the stall half keeps the guard.
     const waiting = slice('function onWaiting(): void {', '\n}')
-    expect(waiting).toContain(
-      'if (activeFilePath.value && !isMkv.value) void driveDisconnect.onVideoError();'
-    )
+    expect(waiting).toContain('if (activeFilePath.value && (!isMkv.value || mpv.active.value))')
   })
 })
 

@@ -73,7 +73,21 @@ describe('the mpv port in the preload', () => {
     })
     const { sent, receive } = connect()
     receive(frame(3, 1))
-    expect(sent.at(-1)).toEqual({ type: 'release', ring: 3, slot: 1 })
+    expect(sent.at(-1)).toEqual({ type: 'release', ring: 3, slot: 1, failed: true })
+  })
+
+  it('gives an imported texture back once, when its picture then fails', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { sent, receive } = connect()
+    const off = mpvPort.onMpvFrame(() => {
+      throw new Error('no canvas')
+    })
+    receive(frame(3, 1))
+    off()
+    released[0]()
+    const release = { type: 'release', ring: 3, slot: 1 }
+    expect(sent.filter((m) => (m as { type: string }).type === 'release')).toEqual([release])
+    expect(sent).toContainEqual({ type: 'frame-failed' })
   })
 
   it('tells a later mpv process the size and that the page is hidden', () => {
@@ -110,9 +124,9 @@ describe('the mpv port in the preload', () => {
     const { receive } = connect()
     const seen = vi.fn()
     const off = mpvPort.onMpvReport(seen)
-    receive({ type: 'report', report: { type: 'ended', open: 1 } })
+    receive({ type: 'report', report: { type: 'ended', open: 1, missing: 0 } })
     off()
-    receive({ type: 'report', report: { type: 'ended', open: 1 } })
-    expect(seen).toHaveBeenCalledExactlyOnceWith({ type: 'ended', open: 1 })
+    receive({ type: 'report', report: { type: 'ended', open: 1, missing: 0 } })
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ type: 'ended', open: 1, missing: 0 })
   })
 })

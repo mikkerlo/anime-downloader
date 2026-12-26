@@ -204,14 +204,22 @@ impl Rig {
 
     /// Behaves like a page that keeps up, until a frame has this size.
     fn follow(&self, width: u32, height: u32) -> Frame {
+        let f = self.follow_and_hold(width, height);
+        self.player.release(f.ring, f.slot);
+        f
+    }
+
+    /// The same, but the last frame isn't given back yet. Only then can it be read:
+    /// mpv draws into a released texture again.
+    fn follow_and_hold(&self, width: u32, height: u32) -> Frame {
         let start = Instant::now();
         loop {
             let f = self.frame();
             self.player.ring_passed(f.ring);
-            self.player.release(f.ring, f.slot);
             if (f.width, f.height) == (width, height) {
                 return f;
             }
+            self.player.release(f.ring, f.slot);
             assert!(
                 start.elapsed() < LONG,
                 "no {width}x{height} frame, still {}x{}",
@@ -405,7 +413,7 @@ fn a_dead_page_process_is_harmless() {
     let mut next = Page::start();
     rig.player.attach(next.child.id()).unwrap();
     rig.drain();
-    let f = rig.follow(500, 300);
+    let f = rig.follow_and_hold(500, 300);
     assert!(next.import(&f).unwrap() > 8);
 }
 
@@ -418,13 +426,16 @@ fn a_new_graphics_device_continues_where_playback_is() {
     }
     let before = rig.drain().last().map_or(0, |f| f.ring);
     rig.player.rebuild(adapter()).unwrap();
-    let f = loop {
-        let f = rig.follow(320, 180);
+    let (mut read, start) = (0, Instant::now());
+    while read < 5 {
+        let f = rig.follow_and_hold(320, 180);
         if f.ring > before.max(1) {
-            break f;
+            assert!(page.import(&f).unwrap() > 8, "picture {read} is empty");
+            read += 1;
         }
-    };
-    assert!(page.import(&f).unwrap() > 8);
+        rig.player.release(f.ring, f.slot);
+        assert!(start.elapsed() < LONG, "no frame of the new device");
+    }
     assert!(rig.time() >= 1.0, "playback started again");
     std::thread::sleep(Duration::from_millis(300));
     rig.follow(320, 180);

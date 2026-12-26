@@ -29,7 +29,9 @@ function receive(from: MessagePort, frame: MpvFrameMessage): void {
     ring = frame.ring
     reply({ type: 'ring-passed', ring })
   }
-  const release = (): void => reply({ type: 'release', ring: frame.ring, slot: frame.slot })
+  const { ring: of, slot } = frame
+  const release = (): void => reply({ type: 'release', ring: of, slot })
+  let imported = false
   try {
     const ntHandle = Buffer.alloc(8)
     ntHandle.writeBigUInt64LE(frame.handle)
@@ -39,6 +41,7 @@ function receive(from: MessagePort, frame: MpvFrameMessage): void {
       timestamp: frame.seq,
       handle: { ntHandle }
     })
+    imported = true
     try {
       const picture = texture.getVideoFrame()
       if (onFrame) onFrame(picture, frame.width, frame.height)
@@ -50,7 +53,10 @@ function receive(from: MessagePort, frame: MpvFrameMessage): void {
     }
   } catch (err) {
     console.warn('[mpv] could not take a frame:', err)
-    release()
+    // An imported texture gives itself back, and a second release would free the
+    // one that is drawn into it next.
+    if (imported) reply({ type: 'frame-failed' })
+    else reply({ type: 'release', ring: of, slot, failed: true })
   }
 }
 

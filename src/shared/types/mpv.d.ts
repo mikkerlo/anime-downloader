@@ -14,3 +14,15 @@ type MpvStatus =
       adapter: string
       software: boolean
     }
+
+/** `mpv:open` (#825). */
+interface MpvOpenRequest {
+  /** The page counts its opens; see `src/shared/mpv-protocol.ts`. */
+  open: number
+  path: string
+  /** The picture's size in physical pixels. */
+  width: number
+  height: number
+}
+
+type MpvOpenResult = { ok: true } | { ok: false; reason: string }

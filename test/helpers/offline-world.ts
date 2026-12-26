@@ -717,6 +717,7 @@ export function buildWorld(spec: WorldSpec, routers: Iterable<Router> = []): Wor
     recentWatch: scope.recentWatch,
     mp4StatsService: { recordCheck: async () => {} },
     subtitleCache: noSubtitleCache,
+    mpvPlayerService: { settled: async () => {} },
     playerLockService: { open: () => {}, close: () => {} },
     playerPresenceService: { open: () => {}, close: () => {} },
     getFfmpegPath: () => '',

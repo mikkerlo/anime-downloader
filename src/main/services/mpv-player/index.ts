@@ -1,0 +1,246 @@
+// Plays a file through mpv for one page (#825). Main starts the mpv process,
+// hands it the page's port, and checks what may be opened. Frames, intents and
+// reports go straight between the page and that process.
+
+import * as fs from 'fs'
+import * as path from 'path'
+import type { MessagePortMain, WebContents } from 'electron'
+import type { MpvAdapter } from '../../../../native/mpv/index'
+import { VIDEO_EXT_RE } from '@shared/episode-files'
+import { missingMpvFile, type MpvFiles } from '../../lib/mpv-library'
+import type { MpvProcess } from '../../mpv-host'
+import { MPV_OPTIONS } from './options'
+
+export type MpvPage = Pick<
+  WebContents,
+  'id' | 'on' | 'once' | 'send' | 'postMessage' | 'getOSProcessId' | 'isDestroyed'
+>
+
+export interface MpvPlayerDeps {
+  /** Null where the app has no libmpv. */
+  files: MpvFiles | null
+  fork: () => MpvProcess
+  /** The adapter Chromium draws with, if it is known. */
+  getAdapter: () => Promise<MpvAdapter | undefined>
+  createChannel: () => { port1: MessagePortMain; port2: MessagePortMain }
+  /** Tells the page that its player is gone, with the reason. */
+  lostChannel: string
+  /** Hands the page its port. */
+  portChannel: string
+  /** The form of a path mpv is given: Windows' `\\?\` for a long one. */
+  spawnPathFor: (abs: string) => string
+  closeTimeoutMs?: number
+  rebuildDelayMs?: number
+}
+
+export interface MpvPlayerService {
+  open(page: MpvPage, request: unknown): Promise<MpvOpenResult>
+  /** Resolves once mpv has let go of the file. */
+  close(pageId: number): Promise<void>
+  /** Resolves when no close is still under way. */
+  settled(): Promise<void>
+}
+
+interface Session {
+  page: MpvPage
+  child: MpvProcess
+  exited: Promise<void>
+  /** Set by `stop`: its exit is expected then. */
+  stopping: boolean
+  onClosed: () => void
+  rebuilds: number
+}
+
+const CLOSE_TIMEOUT_MS = 2000
+/** After a driver update or a sleep the new device can take a moment. */
+const REBUILD_DELAY_MS = 500
+const MAX_REBUILDS = 5
+/** Drawing for this long makes the next failure a new one. */
+const REBUILD_FORGET_MS = 60_000
+const MAX_SIZE = 16_384
+
+const isSize = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= MAX_SIZE
+
+/**
+ * The request, or why it is refused. Only an existing video file by its absolute
+ * path gets through, so mpv never sees a URL, a playlist or an option.
+ */
+function check(request: unknown): MpvOpenRequest | string {
+  const r = (request ?? {}) as Partial<Record<keyof MpvOpenRequest, unknown>>
+  if (typeof r.open !== 'number' || !Number.isInteger(r.open) || r.open < 1) return 'no open number'
+  if (!isSize(r.width) || !isSize(r.height)) return 'no picture size'
+  if (typeof r.path !== 'string' || !path.isAbsolute(r.path) || !VIDEO_EXT_RE.test(r.path))
+    return 'not a video file'
+  try {
+    if (!fs.statSync(r.path).isFile()) return 'not a video file'
+  } catch {
+    return 'the file is not there'
+  }
+  return { open: r.open, path: r.path, width: r.width, height: r.height }
+}
+
+export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
+  let session: Session | null = null
+  /** One start or stop at a time, in the order they were asked for. */
+  let queue: Promise<unknown> = Promise.resolve()
+  /** The newest open or close. An open that isn't it any more does nothing. */
+  let newest = 0
+  let newestPage = 0
+  const wired = new Set<number>()
+
+  function enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const result = queue.then(work)
+    queue = result.catch(() => {})
+    return result
+  }
+
+  function lost(of: Session, reason: string): void {
+    if (session !== of) return
+    session = null
+    console.warn(`[mpv] player lost: ${reason}`)
+    if (!of.page.isDestroyed()) of.page.send(deps.lostChannel, reason)
+  }
+
+  function rebuild(of: Session, reason: string): void {
+    if (of.stopping) return
+    if (++of.rebuilds > MAX_REBUILDS) {
+      lost(of, reason)
+      of.stopping = true
+      of.child.kill()
+      return
+    }
+    setTimeout(() => {
+      void deps
+        .getAdapter()
+        .catch(() => undefined)
+        .then((adapter) => {
+          if (!of.stopping) of.child.postMessage({ type: 'rebuild', adapter })
+        })
+    }, deps.rebuildDelayMs ?? REBUILD_DELAY_MS)
+    const seen = of.rebuilds
+    setTimeout(() => {
+      if (of.rebuilds === seen) of.rebuilds = 0
+    }, REBUILD_FORGET_MS).unref()
+  }
+
+  async function start(files: MpvFiles, page: MpvPage, request: MpvOpenRequest): Promise<Session> {
+    const adapter = await deps.getAdapter().catch(() => undefined)
+    if (page.isDestroyed()) throw new Error('the page is gone')
+    const child = deps.fork()
+    let onExit!: () => void
+    const started: Session = {
+      page,
+      child,
+      exited: new Promise((resolve) => (onExit = resolve)),
+      stopping: false,
+      onClosed: () => {},
+      rebuilds: 0
+    }
+    const { port1, port2 } = deps.createChannel()
+    await new Promise<void>((resolve, reject) => {
+      child.on('exit', (code) => {
+        onExit()
+        reject(new Error(`the mpv process stopped (exit code ${code})`))
+        if (!started.stopping) lost(started, `the mpv process stopped (exit code ${code})`)
+      })
+      child.on('message', (reply) => {
+        if (reply.type === 'started') resolve()
+        else if (reply.type === 'failed') reject(new Error(reply.reason))
+        else if (reply.type === 'closed') started.onClosed()
+        else if (reply.type === 'render-failed') rebuild(started, reply.reason)
+      })
+      child.postMessage(
+        {
+          type: 'start',
+          files,
+          options: MPV_OPTIONS.map(([name, value]) => [name, value]),
+          adapter,
+          width: request.width,
+          height: request.height,
+          pagePid: page.getOSProcessId()
+        },
+        [port1]
+      )
+      page.postMessage(deps.portChannel, null, [port2])
+    }).catch((err) => {
+      started.stopping = true
+      child.kill()
+      throw err
+    })
+    return started
+  }
+
+  async function stop(): Promise<void> {
+    const ending = session
+    if (!ending) return
+    session = null
+    ending.stopping = true
+    const closed = new Promise<void>((resolve) => (ending.onClosed = resolve))
+    ending.child.postMessage({ type: 'close' })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS)
+    })
+    const how = await Promise.race([closed, ending.exited, late])
+    clearTimeout(timer)
+    ending.child.kill()
+    // Only its exit frees the file then.
+    if (how === 'late') await ending.exited
+  }
+
+  function close(pageId: number): Promise<void> {
+    if (newestPage === pageId) newest++
+    return enqueue(async () => {
+      if (session?.page.id === pageId) await stop()
+    })
+  }
+
+  function watchPage(page: MpvPage): void {
+    const { id } = page
+    if (wired.has(id)) return
+    wired.add(id)
+    page.once('destroyed', () => {
+      wired.delete(id)
+      void close(id)
+    })
+    page.on('render-process-gone', () => void close(id))
+    // A reload too. Its port is gone, and so is whoever would close the session.
+    page.on('did-navigate', () => void close(id))
+  }
+
+  return {
+    async open(page, raw) {
+      const { files } = deps
+      if (!files) return { ok: false, reason: 'this app has no libmpv' }
+      const request = check(raw)
+      if (typeof request === 'string') return { ok: false, reason: request }
+      const missing = missingMpvFile(files)
+      if (missing) return { ok: false, reason: missing }
+      watchPage(page)
+      const mine = ++newest
+      newestPage = page.id
+      return enqueue(async () => {
+        if (newest !== mine) return { ok: true }
+        try {
+          if (session && session.page !== page) await stop()
+          session ??= await start(files, page, request)
+          // A close that came during the start is next in the queue.
+          if (newest === mine)
+            session.child.postMessage({
+              type: 'open',
+              open: request.open,
+              path: deps.spawnPathFor(request.path)
+            })
+          return { ok: true }
+        } catch (err) {
+          return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+        }
+      })
+    },
+    close,
+    async settled() {
+      await queue
+    }
+  }
+}

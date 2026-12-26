@@ -1,11 +1,12 @@
+import type { MessagePortMain } from 'electron'
 import type { MpvAdapter } from '../../../native/mpv/index'
 import { missingMpvFile, type MpvFiles } from '../lib/mpv-library'
-import type { MpvProbeReply, MpvProbeRequest } from './protocol'
+import type { MpvHostReply, MpvHostRequest } from './protocol'
 
 /** The part of Electron's `UtilityProcess` used here. */
 export interface MpvProcess {
-  postMessage(message: MpvProbeRequest): void
-  on(event: 'message', listener: (message: MpvProbeReply) => void): unknown
+  postMessage(message: MpvHostRequest, transfer?: MessagePortMain[]): void
+  on(event: 'message', listener: (message: MpvHostReply) => void): unknown
   on(event: 'exit', listener: (code: number) => void): unknown
   kill(): boolean
 }
@@ -51,6 +52,7 @@ export function createMpvService(deps: MpvServiceDeps): MpvService {
       )
       child.on('message', (reply) => {
         if (reply.type === 'failed') return settle({ state: 'failed', reason: reply.reason })
+        if (reply.type !== 'probed') return
         const { mpv, ffmpeg, adapter: name, software } = reply
         settle({ state: 'available', mpv, ffmpeg, adapter: name, software })
       })

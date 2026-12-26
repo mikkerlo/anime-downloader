@@ -1,6 +1,8 @@
 # libmpv
 
-The app's own player will be able to play through libmpv (epic #821). This page covers what exists so far (#824): the native module, the process it runs in, and how it is built and packaged. **The player doesn't use it yet.** Windows x64 only.
+The app's own player will be able to play through libmpv (epic #821). This page covers the native module, the process it runs in, how it is built and packaged (#824), and how the player uses it (#825).
+
+**In the player it is a test switch** (#825): Settings > Debug > "Play downloaded files with mpv" (`playerMpvPreview`, off by default). It takes finished downloads, `.mp4` and `.mkv`. Streams, growing `.part` files and Watch Together stay with Built-in. Windows x64 only.
 
 ## The process
 
@@ -64,6 +66,37 @@ Building needs `rustup` and Microsoft's C++ build tools. `rust-toolchain.toml` n
 
 **The library** is mpv's official `-lgpl` build of v0.42.0 (`scripts/fetch-libmpv.mjs`), **for development only**. It contains GPL code (libzvbi) and must not be handed out: `check.yml` takes it out of the builds that a pull request offers for download. #841 makes the app's own build, and #834 switches to it and adds the notices. **No version with libmpv may ship before that.**
 
+## Playing a file (#825)
+
+```
+PlayerView ── media() ── MpvMedia ── port ── session ── native module ── mpv
+     │                                          ▲
+     └─ mpv:open, mpv:close ── main ────────────┘
+```
+
+- **`MpvMedia`** (`src/renderer/src/lib/mpv-media.ts`) is a `PlayerMedia`, so the resume logic, progress, skip buttons, auto-advance and the Watch Together client need no code for mpv. It is ahead of mpv: `play()`, `pause()` and a seek count at once and go out as intents. mpv decides only the clock, the end of the file, stalls and errors.
+- **The session** (`src/main/mpv-host/session.ts`) runs in the mpv process and moves mpv to whatever the page wanted last. mpv merges property changes and may reorder asynchronous calls. So one request is in flight at a time, and after each reply the newest wish decides the next one. A seek ends at the first `playback-restart` after mpv has replied to it and started it.
+- **Main** (`src/main/services/mpv-player/`) starts the process, one for each player, and hands it the page's port. It accepts only an absolute path of an existing `.mp4` or `.mkv`. `close()` resolves once mpv has let go of the file, and `player:closed` waits for that before it releases the player lock. A reload, a crash or the end of the page closes the session too.
+- **The numbers.** An open goes through main and everything else over the port, so either can arrive first. The page numbers its opens, every intent and report carries the number (`src/shared/mpv-protocol.ts`), and both sides ignore one that belongs to another open. Without it, a late clock of episode 3 is saved under episode 4 (#371).
+- **mpv keeps `pause` and `sid` from one file to the next**, so the session sets both before every `loadfile`. The page starts playback at the first frame if autoplay is still armed.
+- **Volume** is cubic in mpv and linear in a `<video>`: `MpvMedia` sends `100 * cbrt(v)`.
+- **A lost graphics device**: main asks Chromium for its adapter again and has mpv move there. After five failures in a row the page gets `mpv:lost`, as it does when the process ends. `MpvMedia` turns that into an `error`, and the player's own overlay offers Retry.
+
+**mpv's options** are one list, `options.ts`, set before `mpv_initialize`: no configuration, no scripts, no keys, no files besides the one opened, no saved positions. `access-references=no` and the `file` protocol list both have to stay. Without either, an `.mp4` that is really a playlist makes mpv connect to whatever it names.
+
+### Which engine plays
+
+`openInEngine` in `PlayerView` decides at every change of `activeFilePath`, in the same task, so `media()` is already the right one for the code that seeks or plays next.
+
+- **To mpv**: the `<video>` loses its `src` and gets a `load()`, or its sound would go on. MSE, SubtitlesOctopus and the Anime4K shaders stay off: `prepareMkvForPlayback` returns at once and `initSubtitles` does nothing.
+- **To Built-in**: the mpv session closes, and late reports of it are dropped.
+- **Joining a room** reopens the file in Built-in at the same position, until #830.
+- **Both directions** bump the playback source generation, because an operation waiting for the old source must not take an event of the new one.
+
+`MpvSurface.vue` draws the frames on a canvas of the same size in physical pixels. During a resize the last picture stays, stretched, and mpv gets at most ten new sizes a second.
+
+**Not there yet**: subtitles in a separate file (#826), Anime4K (#829), growing files and streams (#828, #837), falling back to Built-in by itself (#836).
+
 ## Tests
 
 On Windows, after the two commands above:
@@ -73,7 +106,13 @@ cd native/mpv
 set LIBMPV_PATH=%CD%\dist\win32-x64\libmpv-2.dll
 cargo test --release
 node --test tests/addon.test.mjs
+cd ..\..
+npm run test:mpv-player
 ```
+
+**`tests/player.ts` runs `PlayerMedia`'s timing contract on the real mpv**, through the same session and `MpvMedia` as the app. It also reads every option back from mpv, and opens playlists named `.mp4` and `.mkv` that point at a local server, which must never see a connection.
+
+Without Windows, `test/helpers/fake-mpv.ts` stands in for mpv, with the habits listed at its top. `mpv-media.test.ts` runs the contract against it at four speeds, `session.test.ts` sends every reply by hand, and `player-mpv-engine.test.ts` mounts the real `PlayerView` over it.
 
 `MPV_TEST_ADAPTER=software` runs them on Windows' software graphics device. The Windows leg of `check.yml` does that, because its runner has no graphics card.
 

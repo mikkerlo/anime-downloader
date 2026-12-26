@@ -2,6 +2,7 @@
 import { ref, watch, onMounted, onActivated, computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDownloadsStore } from '../../stores/downloads';
+import { useSettingsStore } from '../../stores/settings';
 import { useSettingsAutosave } from '../../composables/use-settings-autosave';
 import SettingsGroup from './SettingsGroup.vue';
 import SettingsRow from './SettingsRow.vue';
@@ -40,6 +41,8 @@ const latestNonFaststart = computed<Mp4StreamingStatsSample | null>(() => {
 
 const mpv = ref<MpvStatus | null>(null);
 const mpvLoading = ref(false);
+const settingsStore = useSettingsStore();
+const playerMpvPreview = ref(false);
 const mpvLabel = computed(() => {
   const status = mpv.value;
   if (!status) return 'Checking...';
@@ -229,6 +232,7 @@ onMounted(async () => {
   ffmpeg.value = await window.api.ffmpegCheck();
   backgroundQualityProbe.value =
     ((await window.api.getSetting('backgroundQualityProbe')) as boolean) || false;
+  playerMpvPreview.value = (await window.api.getSetting('playerMpvPreview')) === true;
   playerDiagLogging.value =
     ((await window.api.getSetting('playerDiagLogging')) as boolean) || false;
 
@@ -265,6 +269,11 @@ watch(backgroundQualityProbe, (val) => {
   if (loaded.value) autoSave('backgroundQualityProbe', val);
 });
 
+watch(playerMpvPreview, async (val) => {
+  if (!loaded.value) return;
+  await window.api.setSetting('playerMpvPreview', val);
+  await settingsStore.loadMpvPreview();
+});
 watch(playerDiagLogging, (val) => {
   if (loaded.value) autoSave('playerDiagLogging', val);
 });
@@ -323,11 +332,18 @@ watch(playerDiagLogging, (val) => {
       <SettingsRow
         v-if="mpv && mpv.state !== 'unsupported-platform'"
         label="Test mpv"
-        desc="Loads the mpv library in a process of its own and draws a few test frames. The player doesn't use mpv yet."
+        desc="Loads the mpv library in a process of its own and draws a few test frames."
       >
         <button class="btn btn-sm" :disabled="mpvLoading" @click="loadMpv">
           {{ mpvLoading ? 'Testing...' : 'Load and test' }}
         </button>
+      </SettingsRow>
+      <SettingsRow
+        v-if="mpv && mpv.state !== 'unsupported-platform'"
+        label="Play downloaded files with mpv"
+        desc="Unfinished, for testing. In the built-in player, finished downloads play through mpv. Subtitles in a separate file, Anime4K and Watch Together don't work with it yet; a room switches back to Built-in."
+      >
+        <SettingsSwitch v-model="playerMpvPreview" data-testid="mpv-preview" />
       </SettingsRow>
     </SettingsGroup>
 

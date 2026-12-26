@@ -60,6 +60,21 @@ interface Api {
   debugGetMp4Stats: () => Promise<Mp4StreamingStats>
   /** `load` starts the mpv process and tries the library (#824). */
   mpvGetStatus: (load: boolean) => Promise<MpvStatus>
+  /** Plays a file through mpv in this page, in place of the one before (#825). */
+  mpvOpen: (request: MpvOpenRequest) => Promise<MpvOpenResult>
+  /** Resolves once mpv has let go of the file. */
+  mpvClose: () => Promise<void>
+  /** The mpv process ended or its picture is gone for good, with the reason. */
+  onMpvLost: (listener: (reason: string) => void) => Unsubscribe
+  /** Straight to the mpv process. Dropped while there is none. */
+  mpvSend: (intent: import('@shared/mpv-protocol').MpvIntent) => void
+  onMpvReport: (listener: (report: import('@shared/mpv-protocol').MpvReport) => void) => Unsubscribe
+  /** One listener at a time. It closes every frame it gets. */
+  onMpvFrame: (listener: (frame: VideoFrame, width: number, height: number) => void) => Unsubscribe
+  /** The picture's size in physical pixels. */
+  mpvSetSize: (width: number, height: number) => void
+  /** mpv draws nothing for a hidden page; the sound goes on. */
+  mpvSetVisible: (visible: boolean) => void
   debugGetPlayerDiagLog: () => Promise<{ path: string; exists: boolean }>
   debugResetMp4Stats: () => Promise<void>
   libraryGet: () => Promise<AnimeSearchResult[]>

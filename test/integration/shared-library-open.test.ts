@@ -116,6 +116,7 @@ beforeEach(() => {
     mp4StatsService: { recordCheck: vi.fn() },
     downloadManager: { getMergeStatus, getPartialVideoPath },
     subtitleCache: noSubtitleCache,
+    mpvPlayerService: { settled: async () => {} },
     playerLockService: { open: vi.fn(), close: vi.fn() },
     playerPresenceService: { open: vi.fn(), close: vi.fn() },
     getFfmpegPath: () => '',

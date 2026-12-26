@@ -1374,7 +1374,7 @@ with the buffer at `[150, …]`.
 
 ## libmpv's native tests
 
-`native/mpv` has its own tests, run by the Windows leg of `check.yml` and not by Vitest: `cargo test` checks the shared textures against a real second process, and `node --test` checks the module as JavaScript sees it. [libmpv](mpv.md#tests) says how to run them. What needs no Windows is in Vitest: `test/mpv-host/`, `test/mpv-host-isolation.test.ts`, `test/check-packaged-mpv.test.ts` and `test/mpv-workflows.test.ts`.
+`native/mpv` has its own tests, run by the Windows leg of `check.yml` and not by Vitest: `cargo test` checks the shared textures against a real second process, and `node --test` checks the module as JavaScript sees it. [libmpv](mpv.md#tests) says how to run them. `npm run test:e2e:mpv` (`e2e-mpv/`, `mpv-e2e.yml`, nightly and in pull requests that touch mpv) plays real files in the built app on Windows. What needs no Windows is in Vitest: `test/mpv-host/`, `test/mpv-host-isolation.test.ts`, `test/check-packaged-mpv.test.ts` and `test/mpv-workflows.test.ts`.
 
 ## CI system setup
 

@@ -55,7 +55,17 @@ function onResize([entry]: ResizeObserverEntry[]): void {
 
 const onVisibility = (): void => window.api.mpvSetVisible(!document.hidden);
 
+// A reload doesn't unmount anything, and a frame that is never closed keeps its
+// texture's handles in this process (#835).
+function dropFrame(): void {
+  cancelAnimationFrame(request);
+  request = 0;
+  waiting?.frame.close();
+  waiting = null;
+}
+
 onMounted(() => {
+  window.addEventListener('pagehide', dropFrame);
   unsubscribe = window.api.onMpvFrame(onFrame);
   observer = new ResizeObserver(onResize);
   observer.observe(canvas.value!, { box: 'device-pixel-content-box' });
@@ -68,9 +78,8 @@ onBeforeUnmount(() => {
   observer?.disconnect();
   document.removeEventListener('visibilitychange', onVisibility);
   if (resizeTimer) clearTimeout(resizeTimer);
-  cancelAnimationFrame(request);
-  waiting?.frame.close();
-  waiting = null;
+  window.removeEventListener('pagehide', dropFrame);
+  dropFrame();
 });
 </script>
 

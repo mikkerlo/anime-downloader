@@ -45,7 +45,11 @@ let mseSessions: number
 
 function startMpv(): void {
   mpv = new FakeMpv({ files: FILES, onEvent: (event) => session.event(event) })
-  session = createMpvSession({ player: mpv, report: (r) => setTimeout(() => report(r), 1) })
+  session = createMpvSession({
+    player: mpv,
+    shaders: { off: [], 'mode-a': ['a1', 'a2'], 'mode-b': ['b1'], 'mode-c': ['c1'] },
+    report: (r) => setTimeout(() => report(r), 1)
+  })
 }
 
 beforeEach(() => {
@@ -403,6 +407,30 @@ describe('PlayerView with mpv', () => {
     expect(mpv.paused).toBe(false)
   })
 
+  it('keeps Anime4K through Built-in and back: in its pipeline, and in the next mpv', async () => {
+    api.playerFindLocalFile = async () => ({ filePath: '/x/Show - 01.mkv', subtitleContent: null })
+    api.getSetting = (async (key: string) =>
+      ({ playerMpvPreview: true, prefetchNextEpisode: 'off', anime4kPreset: 'mode-a' })[key] ??
+      null) as Fn
+    await open()
+    const shaders = (): string[] => mpv.log.filter((l) => l.startsWith('change-list'))
+    expect(shaders()).toHaveLength(3)
+    await next()
+    expect(surface()).toBe(false)
+    const { setupState } = wrapper!.vm.$ as unknown as {
+      setupState: { a4k: { startPipeline: () => Promise<void> } }
+    }
+    const pipeline = vi.spyOn(setupState.a4k, 'startPipeline').mockResolvedValue()
+    video().dispatchEvent(new Event('loadedmetadata'))
+    expect(pipeline).toHaveBeenCalledOnce()
+
+    const before = mpv
+    press('ArrowLeft', true)
+    await wait(1500)
+    expect(mpv).not.toBe(before)
+    expect(shaders()).toHaveLength(3)
+  })
+
   it('a <video> event after the change to mpv reaches nobody', async () => {
     const saved = vi.fn(async () => null)
     await open()
@@ -434,6 +462,45 @@ describe('PlayerView with mpv', () => {
     press('ArrowRight')
     await wait(500)
     expect(position()).toBeCloseTo(before + 5, 0)
+  })
+
+  it('runs Anime4K in mpv, with no WebGPU needed, and keeps it for the next file', async () => {
+    api.playerFindLocalFile = async () => ({ filePath: '/x/Show - 02.mkv', subtitleContent: null })
+    const saved: unknown[][] = []
+    api.setSetting = (async (...a: unknown[]) => void saved.push(a)) as Fn
+    await open([11])
+    const shaders = (): string[] => mpv.log.filter((l) => l.startsWith('change-list'))
+    const menu = wrapper!.get('[title="Anime4K shaders"]')
+    expect(menu.text()).toBe('A4K Off')
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: '1', code: 'Digit1', ctrlKey: true, bubbles: true })
+    )
+    await wait(200)
+    expect(menu.text()).toBe('A4K: A')
+    expect(shaders()).toEqual([
+      'change-list glsl-shaders clr ',
+      'change-list glsl-shaders append a1',
+      'change-list glsl-shaders append a2'
+    ])
+    await next()
+    expect(shaders()).toHaveLength(3)
+
+    // Too slow: off here, and the setting stays as the user left it.
+    saved.length = 0
+    mpv.drawnFps = 12
+    await wait(15_000)
+    expect(shaders().slice(3)).toEqual(['change-list glsl-shaders clr '])
+    expect(menu.text()).toBe('A4K Off')
+    expect(wrapper!.text()).toContain('Anime4K is off for now')
+    expect(saved.filter(([key]) => key === 'anime4kPreset')).toEqual([])
+    // Picking the same one again is another try.
+    await menu.trigger('click')
+    await wrapper!
+      .findAll('button')
+      .find((b) => b.text().startsWith('Mode A'))!
+      .trigger('click')
+    await wait(200)
+    expect(shaders()).toHaveLength(7)
   })
 
   it('a lost mpv process shows the playback error, and Retry opens the file again', async () => {

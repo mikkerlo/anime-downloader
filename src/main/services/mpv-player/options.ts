@@ -50,9 +50,10 @@ const MPV_OPTIONS: readonly (readonly [string, string])[] = [
 
 /** `dir` holds libmpv and, in `fonts`, the font for text whose own nobody has.
  *  With `config=no`, mpv looks for fonts in no place of its own. */
-export function mpvOptions(dir: string): [string, string][] {
+export function mpvOptions(dir: string, shaderCacheDir: string): [string, string][] {
   return [
     ...MPV_OPTIONS.map(([name, value]): [string, string] => [name, value]),
-    ['sub-fonts-dir', path.join(dir, 'fonts')]
+    ['sub-fonts-dir', path.join(dir, 'fonts')],
+    ['gpu-shader-cache-dir', shaderCacheDir]
   ]
 }

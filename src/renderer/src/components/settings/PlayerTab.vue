@@ -3,8 +3,10 @@ import { ref, watch, onMounted } from 'vue';
 import { useSettingsAutosave } from '../../composables/use-settings-autosave';
 import SettingsGroup from './SettingsGroup.vue';
 import SettingsRow from './SettingsRow.vue';
+import { useSettingsStore } from '../../stores/settings';
 
 const { autoSave } = useSettingsAutosave();
+const settingsStore = useSettingsStore();
 
 const loaded = ref(false);
 
@@ -121,10 +123,13 @@ watch(prefetchNextEpisode, (val) => {
     <SettingsGroup title="Enhancements">
       <SettingsRow
         label="Anime4K upscaling preset"
-        desc="Real-time anime upscaling via WebGPU shaders. Choose a preset based on your source video resolution."
+        desc="Real-time anime upscaling on the graphics card. Choose a preset based on your source video resolution."
       >
         <div class="select-wrap">
-          <select v-model="anime4kPreset" :disabled="!webgpuStatus.available">
+          <select
+            v-model="anime4kPreset"
+            :disabled="!webgpuStatus.available && !settingsStore.mpvPreview"
+          >
             <option value="off">Off</option>
             <option value="mode-a">Mode A (1080p source)</option>
             <option value="mode-b">Mode B (720p source)</option>

@@ -67,6 +67,28 @@ describe('the packaged import check', () => {
   })
 })
 
+describe('the packaged files', () => {
+  it('names every shader, licence and font that isn’t there', () => {
+    const dir = fs.mkdtempSync(join(os.tmpdir(), 'packaged-mpv-'))
+    try {
+      const crate = join(import.meta.dirname, '..', 'native', 'mpv')
+      fs.cpSync(join(crate, 'shaders'), join(dir, 'shaders'), { recursive: true })
+      fs.cpSync(join(crate, 'fonts'), join(dir, 'fonts'), { recursive: true })
+      fs.writeFileSync(join(dir, 'shaders-LICENSE.Anime4K'), 'x')
+      expect(check.missingResources(dir)).toEqual([])
+      const gone = [
+        join('shaders', fs.readdirSync(join(crate, 'shaders'))[0]),
+        'shaders-LICENSE.Anime4K',
+        join('fonts', 'LiberationSans-Regular.ttf')
+      ]
+      for (const file of gone) fs.rmSync(join(dir, file))
+      expect(check.missingResources(dir)).toEqual(gone)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('fetch-libmpv', () => {
   let dir: string
   beforeEach(() => (dir = fs.mkdtempSync(join(os.tmpdir(), 'fetch-libmpv-'))))

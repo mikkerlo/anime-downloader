@@ -103,6 +103,8 @@ With Settings > Debug > "Play downloaded files with mpv" on, finished downloads 
 
 ## Anime4K WebGPU Pipeline
 
+Built-in's. While mpv plays, it runs Anime4K's own shaders instead, from the same setting ([libmpv](mpv.md)).
+
 When shaders are enabled and WebGPU is available:
 1. Video frames copied to GPU texture via `device.queue.copyExternalImageToTexture()`
 2. Anime4K preset pipeline processes the texture (compute shaders)

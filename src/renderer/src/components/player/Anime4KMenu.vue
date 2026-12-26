@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Anime4K WebGPU shader preset dropdown. Only rendered when WebGPU is
-// available; otherwise PlayerView shows a "No GPU" hint. Phase 5 slice
+// Anime4K shader preset dropdown. Only rendered when WebGPU is available or mpv
+// plays (#829); otherwise PlayerView shows a "No GPU" hint. Phase 5 slice
 // 5e (#118).
 
 import type { Anime4KPreset } from '../../composables/use-anime4k';

@@ -39,12 +39,15 @@ export function createPlayerHost(deps: {
       (event) => {
         if (event.type === 'render-failed')
           deps.post({ type: 'render-failed', reason: event.error })
-        else if (event.type === 'log') console.warn(`[mpv] ${event.name}: ${event.text.trimEnd()}`)
-        else session?.event(event)
+        else if (event.type === 'log') {
+          console.warn(`[mpv] ${event.name}: ${event.text.trimEnd()}`)
+          if (event.level === 'error' && /shader|glsl/i.test(event.text)) session?.shaderError()
+        } else session?.event(event)
       }
     )
     session = createMpvSession({
       player,
+      shaders: request.shaders,
       report: (report) => pagePort.postMessage({ type: 'report', report })
     })
     player.attachPage(request.pagePid)
@@ -56,8 +59,10 @@ export function createPlayerHost(deps: {
     if (message.type === 'release') player?.release(message.ring, message.slot)
     else if (message.type === 'ring-passed') player?.ringPassed(message.ring)
     else if (message.type === 'size') player?.resize(message.width, message.height)
-    else if (message.type === 'visible') player?.setVisible(message.visible)
-    else session?.intent(message)
+    else if (message.type === 'visible') {
+      player?.setVisible(message.visible)
+      session?.setVisible(message.visible)
+    } else session?.intent(message)
   }
 
   return {

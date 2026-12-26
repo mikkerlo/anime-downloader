@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { CHANNELS, EVENT_CHANNELS, type Unsubscribe } from '@shared/ipc/channels'
 import { subscribe } from './subscribe'
+import { acceptMpvPort, mpvPort } from './mpv'
+
+ipcRenderer.on(EVENT_CHANNELS.MPV_PORT, acceptMpvPort)
 
 const api = {
   validateToken: () => ipcRenderer.invoke(CHANNELS.VALIDATE_TOKEN),
@@ -44,6 +47,14 @@ const api = {
     }>,
   debugGetMp4Stats: () =>
     ipcRenderer.invoke(CHANNELS.DEBUG_GET_MP4_STATS) as Promise<Mp4StreamingStats>,
+  mpvGetStatus: (load: boolean) =>
+    ipcRenderer.invoke(CHANNELS.MPV_GET_STATUS, load) as Promise<MpvStatus>,
+  mpvOpen: (request: MpvOpenRequest) =>
+    ipcRenderer.invoke(CHANNELS.MPV_OPEN, request) as Promise<MpvOpenResult>,
+  mpvOpenNotices: () => ipcRenderer.invoke(CHANNELS.MPV_OPEN_NOTICES) as Promise<boolean>,
+  mpvClose: () => ipcRenderer.invoke(CHANNELS.MPV_CLOSE) as Promise<void>,
+  onMpvLost: subscribe<string>(EVENT_CHANNELS.MPV_LOST),
+  ...mpvPort,
   debugGetPlayerDiagLog: () =>
     ipcRenderer.invoke(CHANNELS.DEBUG_GET_PLAYER_DIAG_LOG) as Promise<{
       path: string

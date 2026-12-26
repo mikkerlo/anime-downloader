@@ -117,6 +117,24 @@ jobs:
             echo "ANIME_DL_APPLE_API_KEY secret not set — signing without notarization."
           fi
 
+      # libmpv for the app's own player (#824): Windows only. The Rust version is
+      # native/mpv/rust-toolchain.toml's; rustup installs it on the first call.
+      - name: Cache the mpv module's build
+        if: matrix.platform == 'win'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            native/mpv/target
+          key: mpv-${{ hashFiles('native/mpv/Cargo.lock', 'native/mpv/rust-toolchain.toml') }}
+
+      - name: Fetch libmpv and build the mpv module
+        if: matrix.platform == 'win'
+        shell: bash
+        run: |
+          npm run fetch:mpv
+          npm run build:mpv
+
       - run: npx electron-vite build
 
       # One plain step for all three platforms. The macOS keychain failure that
@@ -152,6 +170,12 @@ jobs:
         run: npx electron-builder ${{ matrix.args }} --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # libmpv is in the Windows package only, and draws there (#824).
+      - run: node scripts/check-packaged-mpv.mjs
+        timeout-minutes: 5
+        env:
+          MPV_CHECK_SOFTWARE: '1'
 
       - uses: actions/upload-artifact@v7
         with:

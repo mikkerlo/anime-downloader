@@ -13,7 +13,7 @@ type SpyDispatcher = {
 
 function makeKeyboard(overrides: {
   shortcuts?: Record<string, string>
-  webgpuAvailable?: boolean
+  shadersAvailable?: boolean
 }) {
   const dispatcher: SpyDispatcher = {
     fn: vi.fn(),
@@ -23,13 +23,13 @@ function makeKeyboard(overrides: {
     dispatcher.calls.push(action)
   })
   const shortcuts = ref(overrides.shortcuts ?? {})
-  const webgpuAvailable = ref(overrides.webgpuAvailable ?? false)
+  const shadersAvailable = ref(overrides.shadersAvailable ?? false)
   const { handleKeyDown } = usePlayerKeyboard({
     shortcuts,
-    webgpuAvailable,
+    shadersAvailable,
     onAction: dispatcher.fn
   })
-  return { handleKeyDown, dispatcher, shortcuts, webgpuAvailable }
+  return { handleKeyDown, dispatcher, shortcuts, shadersAvailable }
 }
 
 function fakeEvent(opts: {
@@ -163,7 +163,7 @@ describe('usePlayerKeyboard — episode navigation', () => {
 
 describe('usePlayerKeyboard — shader bindings', () => {
   it('dispatches shader-mode-a on default Ctrl+1 when WebGPU is available', () => {
-    const { handleKeyDown, dispatcher } = makeKeyboard({ webgpuAvailable: true })
+    const { handleKeyDown, dispatcher } = makeKeyboard({ shadersAvailable: true })
     handleKeyDown(fakeEvent({ key: '1', ctrl: true }))
     expect(dispatcher.calls).toEqual(['shader-mode-a'])
   })
@@ -172,20 +172,20 @@ describe('usePlayerKeyboard — shader bindings', () => {
     ['`', 'US'],
     ['ё', 'Russian']
   ])('Ctrl+%s (%s) turns the shaders off by default', (key) => {
-    const { handleKeyDown, dispatcher } = makeKeyboard({ webgpuAvailable: true })
+    const { handleKeyDown, dispatcher } = makeKeyboard({ shadersAvailable: true })
     handleKeyDown(fakeEvent({ key, code: 'Backquote', ctrl: true }))
     expect(dispatcher.calls).toEqual(['shader-off'])
   })
 
   it('skips shader bindings entirely when webgpu is unavailable', () => {
-    const { handleKeyDown, dispatcher } = makeKeyboard({ webgpuAvailable: false })
+    const { handleKeyDown, dispatcher } = makeKeyboard({ shadersAvailable: false })
     handleKeyDown(fakeEvent({ key: '1', ctrl: true }))
     expect(dispatcher.calls).toHaveLength(0)
   })
 
   it('respects custom shader binding override', () => {
     const { handleKeyDown, dispatcher } = makeKeyboard({
-      webgpuAvailable: true,
+      shadersAvailable: true,
       shortcuts: { shaderModeB: 'Alt+b' }
     })
     handleKeyDown(fakeEvent({ key: 'b', alt: true }))

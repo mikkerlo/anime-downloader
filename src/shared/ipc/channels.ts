@@ -115,6 +115,12 @@ export const CHANNELS = {
   PREPARE_OFFLINE_GET_STATE: 'prepare-offline:get-state',
   PREPARE_OFFLINE_START: 'prepare-offline:start',
 
+  // mpv
+  MPV_CLOSE: 'mpv:close',
+  MPV_GET_STATUS: 'mpv:get-status',
+  MPV_OPEN: 'mpv:open',
+  MPV_OPEN_NOTICES: 'mpv:open-notices',
+
   // Player
   PLAYER_CHECK_FILE: 'player:check-file',
   PLAYER_CLEANUP_REMUX: 'player:cleanup-remux',
@@ -326,6 +332,10 @@ export const EVENT_CHANNELS = {
 
   // File management
   FILE_EPISODES_CHANGED: 'file:episodes-changed',
+
+  // mpv (#825)
+  MPV_LOST: 'mpv:lost',
+  MPV_PORT: 'mpv:port',
 
   // Navigation (#805): the window's Browser Back/Forward `app-command`.
   NAV_COMMAND: 'nav:command',

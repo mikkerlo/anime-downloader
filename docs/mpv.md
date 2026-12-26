@@ -2,7 +2,7 @@
 
 The app's own player will be able to play through libmpv (epic #821). This page covers the native module, the process it runs in, how it is built and packaged (#824), and how the player uses it (#825).
 
-**In the player it is a test switch** (#825): Settings > Debug > "Play downloaded files with mpv" (`playerMpvPreview`, off by default). It takes finished downloads, `.mp4` and `.mkv`. Streams, growing `.part` files and Watch Together stay with Built-in. Windows x64 only.
+**In the player it is a test switch** (#825): Settings > Debug > "Play downloaded files with mpv" (`playerMpvPreview`, off by default). It takes finished downloads, `.mp4` and `.mkv`. Streams and growing `.part` files stay with Built-in. Windows x64 only.
 
 ## The process
 
@@ -126,13 +126,23 @@ Whatever goes wrong becomes an `error` of `MpvMedia`, and the player's own overl
 - **A file that ends early.** mpv, like ffmpeg, can take a read error for the end of the file. Up to 10 s before the claimed length is an end. More than 10% of the length missing is an error, and in between `player:check-file` decides. So a drive that was unplugged doesn't mark the episode watched or start the next one.
 - **While a session is open**, and no longer, main keeps the display on during playback and takes the media keys (`desktop.ts`). Chromium does both for a `<video>` by itself. The keys are global shortcuts, so no other app gets them meanwhile.
 
+### In a room (#830)
+
+`useSyncplayClient` gets `MpvMedia` in place of the `<video>` and has no code for mpv. Members can use different players. Joining a room changes nothing in the player.
+
+- **After mpv has failed**, Retry and "Play in built-in player" open the file again in the same mount. `announceNewPlayer()` tells main so: it lets go of the adoption, as for a close and a reopen, and the media that starts at 0 again can't pull the room back. The file stays announced meanwhile. `syncplayPlayerClosed` would clear it for everyone.
+- **`waiting`** comes only from mpv's own `paused-for-cache`. Late reports are no stall, so a busy PC doesn't pause the room.
+- **The position** is mpv's `time-pos` as last reported, at most a frame old, and it goes on in a hidden window. During a seek it is the target.
+- **A seek that begins just as another one ends** drops the older `seeked`. The client would take it for the new seek's and announce that one twice.
+
+`test/services/syncplay-two-peer-mpv.test.ts` runs two real clients in one room, with Built-in, a quick mpv and a slow one in every combination, and random actions (`SYNCPLAY_SEED` picks another sequence).
+
 ### Which engine plays
 
 `openInEngine` in `PlayerView` decides at every change of `activeFilePath`, in the same task, so `media()` is already the right one for the code that seeks or plays next.
 
 - **To mpv**: the `<video>` loses its `src` and gets a `load()`, or its sound would go on. MSE, SubtitlesOctopus and the WebGPU pipeline stay off: `prepareMkvForPlayback` returns at once and `initSubtitles` does nothing.
 - **To Built-in**: the mpv session closes, and late reports of it are dropped.
-- **Joining a room** reopens the file in Built-in at the same position, until #830.
 - **Both directions** bump the playback source generation, because an operation waiting for the old source must not take an event of the new one.
 
 `MpvSurface.vue` draws the frames on a canvas of the same size in physical pixels. During a resize the last picture stays, stretched, and mpv gets at most ten new sizes a second.

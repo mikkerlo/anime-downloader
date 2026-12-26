@@ -2764,6 +2764,22 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
     }
   })
 
+  // mpv failed, and the same file is open again in Built-in or in a new mpv, in this
+  // mount (#830). For the room that is what a close and a reopen is: the media starts
+  // at 0 again, so main has to let go of the adoption, or that 0 would pull the room
+  // back. Not through `syncplayPlayerClosed`, which clears our file for everyone.
+  // The tracking is reset so that PlayerView starts the file at the saved position. With a
+  // room state still counted as applied it would leave the position to the room, and stay
+  // at 0 until the next frame. `newPlayer` also makes main take us for ready, so our own flag and the waiting
+  // timer of the media that is gone follow: a `waiting` right after this counts anew.
+  function announceNewPlayer(): void {
+    onLocalCanPlay()
+    bumpPlaybackSourceGeneration()
+    resetRemoteStateTracking()
+    announcedThisMount = false
+    pushSyncplayFile()
+  }
+
   // "This `setBy` is our own username", for the seek toast in
   // `applyRemoteStateToElement`, which must never name the user to themselves.
   // Since #494 main delivers our own forced update when a peer's crossed it
@@ -2883,12 +2899,16 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
     onLocalPlay,
     onLocalPause,
     onLocalCanPlay,
+    announceNewPlayer,
     roomPausedAtEnd
   }
 }
 
 /** The client members declared down here, below every line anchor into this file. */
-type SyncplayClientTail = SyncplayFollowWalkHold & SyncplayRoomEndPause
+type SyncplayClientTail = SyncplayFollowWalkHold & SyncplayRoomEndPause & SyncplayNewPlayer
+
+/** mpv failed and the file was opened again in this mount (#830). */
+type SyncplayNewPlayer = { announceNewPlayer: () => void }
 
 /** The room's end pause, as PlayerView's auto-advance needs it (#533). */
 type SyncplayRoomEndPause = {

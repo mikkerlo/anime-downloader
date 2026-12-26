@@ -446,17 +446,53 @@ describe('PlayerView with mpv', () => {
     expect(saved).not.toHaveBeenCalled()
   })
 
-  it('joining a room goes on in Built-in', async () => {
+  it('joining a room changes nothing in the player (#830)', async () => {
     api.watchProgressGet = async () => ({ position: 700, duration: 1400, updatedAt: 1 })
     await open([], { filePath: '/x/Show - 01 B.mp4' })
-    expect(surface()).toBe(true)
     sendStatus({ state: 'connecting' })
+    sendStatus({ state: 'ready' })
     await wait(500)
-    expect(calls).toContain('close')
-    expect(surface()).toBe(false)
-    expect(video().getAttribute('src')).toMatch(/^anime-video:/)
-    expect(video().currentTime).toBeGreaterThanOrEqual(700)
+    expect(calls).toEqual(['open /x/Show - 01 B.mp4'])
+    expect(surface()).toBe(true)
+    expect(mpv.paused).toBe(false)
+    expect(position()).toBeGreaterThan(700)
   })
+
+  it('opens in mpv in a room that was joined before', async () => {
+    api.syncplayGetStatus = async () => ({ state: 'ready' })
+    await open()
+    expect(calls).toEqual(['open /x/Show - 01.mkv'])
+    expect(surface()).toBe(true)
+  })
+
+  it.each(['playback-retry', 'playback-builtin'])(
+    'is a new player for the room after mpv failed (%s), and not after Built-in did',
+    async (choice) => {
+      api.ffmpegCheck = async () => ({ available: true })
+      api.playerFindLocalFile = async () => ({
+        filePath: '/x/Show - 01.mkv',
+        subtitleContent: null
+      })
+      await open()
+      const { setupState } = wrapper!.vm.$ as unknown as {
+        setupState: {
+          syncplay: { announceNewPlayer: () => void }
+          reopenAfterDisconnect: () => Promise<boolean>
+        }
+      }
+      const announced = vi.spyOn(setupState.syncplay, 'announceNewPlayer')
+      session.close()
+      lost('gone')
+      await wait(4000)
+      await wrapper!.get(`[data-testid="${choice}"]`).trigger('click')
+      await wait(1500)
+      expect(announced).toHaveBeenCalledOnce()
+      expect(surface()).toBe(choice === 'playback-retry')
+      if (choice === 'playback-retry') return
+      await setupState.reopenAfterDisconnect()
+      expect(announced).toHaveBeenCalledOnce()
+    }
+  )
 
   it('pauses with Space, and the arrows seek', async () => {
     await open()
@@ -678,9 +714,12 @@ describe('PlayerView with mpv', () => {
 
   it('a media key does nothing once Built-in plays', async () => {
     api.playerFindLocalFile = async () => ({ filePath: '/x/Show - 01.mkv', subtitleContent: null })
+    api.ffmpegCheck = async () => ({ available: true })
     await open()
-    sendStatus({ state: 'connecting' })
-    await wait(500)
+    lost('gone')
+    await wait(4000)
+    await button('playback-builtin').trigger('click')
+    await wait(1500)
     expect(surface()).toBe(false)
     calls = []
     const pause = vi.spyOn(video(), 'pause')

@@ -245,7 +245,7 @@ npm run test:conformance  # Vitest against a real Syncplay server; needs SYNCPLA
   `min()` with a position its element has not reached),
   `syncplay-two-peer-rtt.test.ts` (the `serverRtt / 2` position compensation and
   its pause gate, on a deliberately fat 500 ms link so the term is worth half a
-  second rather than one `advance()` slice) and
+  second rather than one slice), `syncplay-two-peer-mpv.test.ts` (mpv, #830) and
   `syncplay-two-peer-readiness.test.ts` (the ready gate, the one mechanism here
   with no wire playstate at all — one peer's `setSyncplayLocalReady(false)`
   travels `Set: {ready}` → `List` → `room-users` → the *other* peer's

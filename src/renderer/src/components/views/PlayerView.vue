@@ -279,7 +279,6 @@ const EARLY_END_RATIO = 0.1;
 const settingsStore = useSettingsStore();
 const mpv = useMpvEngine({
   isEnabled: () => settingsStore.mpvPreview,
-  isInRoom: () => syncplaySessionLive(),
   getSize: () => {
     const box = containerRef.value?.getBoundingClientRect();
     const px = (css: number): number => Math.max(1, Math.round(css * window.devicePixelRatio));
@@ -1865,11 +1864,14 @@ async function reopenAfterDisconnect(): Promise<boolean> {
   if (unmounted || !localResult) return false;
   noteFileLibrary(localResult);
   activeStreamUrl.value = '';
-  // Usually the same path, which no watcher sees, and always a new source: an
-  // operation still waiting for the old one must not take its events.
+  const wasMpv = mpv.active.value;
   if (activeFilePath.value === localResult.filePath) openInEngine(localResult.filePath);
   else activeFilePath.value = localResult.filePath;
-  syncplay.bumpPlaybackSourceGeneration();
+  // Usually the same path, which no watcher sees, and always a new source: an
+  // operation still waiting for the old one must not take its events. After mpv it
+  // is a new player for the room as well, whichever engine goes on.
+  if (wasMpv) syncplay.announceNewPlayer();
+  else syncplay.bumpPlaybackSourceGeneration();
   activeSubtitleContent.value = localResult.subtitleContent || '';
   if (mpv.active.value) {
     remuxError.value = '';
@@ -2050,33 +2052,6 @@ function applyVolume(to: PlayerMedia): void {
 }
 watch(activeFilePath, openInEngine, { flush: 'sync' });
 openInEngine(activeFilePath.value);
-
-// Watch Together plays through Built-in until #830. The same file and position,
-// so nothing else in here notices the change.
-async function leaveMpvForRoom(): Promise<void> {
-  if (!mpv.active.value) return;
-  const filePath = activeFilePath.value;
-  const savedTime = mpv.media.currentTime;
-  const wasPlaying = !mpv.media.paused;
-  openInEngine(filePath);
-  if (isMkv.value) {
-    const prep = await prepareMkvForPlayback(filePath);
-    if (unmounted || activeFilePath.value !== filePath) return;
-    if (!prep.ok) return reportPrepareError(prep);
-  }
-  const video = videoRef.value;
-  if (video && activeSubtitleContent.value) initSubtitles(video);
-  await nextTick();
-  if (unmounted || activeFilePath.value !== filePath) return;
-  const v = media();
-  if (!v) return;
-  seekProgrammatically(v, savedTime);
-  if (wasPlaying) playProgrammatically(v, 'restore');
-  else v.pause();
-}
-watch(syncplaySessionLive, (live) => {
-  if (live) void leaveMpvForRoom();
-});
 
 function seek(time: number): void {
   const video = media();

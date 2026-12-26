@@ -544,6 +544,8 @@ export interface SeatPeerOptions extends HarnessVideoOptions {
    *  marker are compared by index). Without it `activeEpisodeIndex` is a
    *  commit counter, starting at 0 and bumped by every `goToEpisode()`. */
   indexOfEpisode?: (episodeInt: string) => number
+  /** Another engine in place of the `HarnessVideo`, such as `harness-mpv.ts`'s (#830). */
+  media?: (opts: HarnessVideoOptions) => HarnessVideo
 }
 
 /** `SyncplayClient`'s three `ignoringOnTheFly` counters, sampled together. */
@@ -656,7 +658,7 @@ export interface Peer {
    * pass one to pin an exact `v.src` an assertion reads back.
    *
    * **Await it.** The index write is flushed before the rebind, because that is
-   * the order the app runs them in: `PlayerView.vue:2953` writes
+   * the order the app runs them in: `PlayerView.vue:2928` writes
    * `activeEpisodeIndex` and every source write below it sits behind an `await`
    * on `window.api.playerFindLocalFile(…)` / `playerGetStreamUrl(…)`, so the
    * pre-flush episode-change watcher
@@ -941,7 +943,7 @@ export async function createTwoPeerRoom(opts: TwoPeerRoomOptions = {}): Promise<
     // registry in a state the room cannot recover from anyway.
     if (seating) throw new Error('seat() is not re-entrant: await each seat before the next')
     seating = true
-    const el = new HarnessVideo(peerOpts)
+    const el = peerOpts.media?.(peerOpts) ?? new HarnessVideo(peerOpts)
     const frames: ObservedFrame[] = []
     // Registered ahead of the broadcast wiring — see `buildPeerGraph` — so
     // `element` is where the playhead was when the frame arrived, not where the
@@ -1032,7 +1034,7 @@ export async function createTwoPeerRoom(opts: TwoPeerRoomOptions = {}): Promise<
           ui!.onVideoSeeked()
         } else if (event === 'play') ui!.onLocalPlay()
         else if (event === 'pause') ui!.onLocalPause()
-        // `src/renderer/src/components/views/PlayerView.vue:3296` is the
+        // `src/renderer/src/components/views/PlayerView.vue:3271` is the
         // `syncplay.onVideoLoadedMetadata` entry this stands in for.
         else ui!.onVideoLoadedMetadata()
       }

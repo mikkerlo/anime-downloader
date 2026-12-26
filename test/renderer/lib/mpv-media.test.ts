@@ -103,6 +103,30 @@ describe('races between the page and mpv', () => {
     expect(seen).toEqual([5])
   })
 
+  it('gives one `seeked` for a seek that begins just as another one ends', async () => {
+    await playing()
+    const seeked = vi.fn()
+    rig.media.addEventListener('seeked', seeked)
+    rig.media.currentTime = 20
+    // The end of it is reported, and its event still waits in the queue.
+    const landed = new Promise<void>((resolve) => {
+      const onReport = rig.media.onReport.bind(rig.media)
+      rig.media.onReport = (report) => {
+        onReport(report)
+        if (report.type !== 'restart' || rig.media.seeking || !seeked.mock.calls) return
+        rig.media.onReport = onReport
+        rig.media.currentTime = 5
+        resolve()
+      }
+    })
+    await advance(1000)
+    await landed
+    await advance(1000)
+    expect(rig.media.currentTime).toBeGreaterThanOrEqual(5)
+    expect(rig.media.currentTime).toBeLessThan(8)
+    expect(seeked).toHaveBeenCalledTimes(1)
+  })
+
   it('takes a clock that keeps disagreeing with the seek', async () => {
     await playing()
     rig.media.pause()

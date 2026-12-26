@@ -21,8 +21,6 @@ let opens = 0
 export function useMpvEngine(deps: {
   /** The setting is on and the app has libmpv. */
   isEnabled: () => boolean
-  /** Watch Together plays through Built-in until #830. */
-  isInRoom: () => boolean
   /** The picture's size in physical pixels. */
   getSize: () => { width: number; height: number }
   /** Subtitles from outside the file, as text, or ''. */
@@ -97,8 +95,7 @@ export function useMpvEngine(deps: {
   return {
     media,
     active: readonly(active),
-    takes: (filePath) =>
-      VIDEO_EXT_RE.test(filePath) && deps.isEnabled() && !givenUp && !deps.isInRoom(),
+    takes: (filePath) => VIDEO_EXT_RE.test(filePath) && deps.isEnabled() && !givenUp,
     open,
     giveUp: () => void (givenUp = true),
     close

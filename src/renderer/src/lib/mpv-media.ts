@@ -364,7 +364,11 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     if (type === 'timeupdate') this.lastTimeUpdate = this.now()
     const { source } = this
     this.queueTask(() => {
-      if (source === this.source) this.dispatchEvent(new Event(type))
+      if (source !== this.source) return
+      // Another seek has begun since. Its own `seeked` follows, and this one would
+      // be taken for it: Watch Together would announce that seek twice.
+      if (type === 'seeked' && this.seeking_) return
+      this.dispatchEvent(new Event(type))
     })
   }
 

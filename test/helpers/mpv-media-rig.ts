@@ -19,20 +19,21 @@ export interface MpvMediaRig {
 
 export function createMpvMediaRig(
   options: Omit<FakeMpvOptions, 'onEvent'> & {
-    /** How long an open takes through main, and an intent or report over the port. */
+    /** How long an open takes through main, and an intent or report over the port.
+     *  Read each time, so a test can change them on the way. */
     mainMs?: number
     portMs?: number
     isRealEnd?: (missing: number) => Promise<boolean>
     onShadersOff?: (why: MpvShadersOff) => void
   }
 ): MpvMediaRig {
-  const portMs = options.portMs ?? 1
+  const portMs = (): number => options.portMs ?? 1
   const sent: MpvIntent[] = []
   const reports: MpvReport[] = []
   const media = new MpvMedia({
     send: (intent) => {
       sent.push(intent)
-      setTimeout(() => session.intent(intent), portMs)
+      setTimeout(() => session.intent(intent), portMs())
     },
     queueTask: (task) => void setTimeout(task, 0),
     now: () => Date.now(),
@@ -45,7 +46,7 @@ export function createMpvMediaRig(
     shaders: { off: [], 'mode-a': ['a1', 'a2'], 'mode-b': ['b1'], 'mode-c': ['c1'] },
     report: (report) => {
       reports.push(report)
-      setTimeout(() => media.onReport(report), portMs)
+      setTimeout(() => media.onReport(report), portMs())
     },
     now: () => Date.now()
   })

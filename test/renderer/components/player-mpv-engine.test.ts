@@ -63,12 +63,13 @@ beforeEach(() => {
       sendStatus = cb
       return () => {}
     }) as Fn,
-    getSetting: (async (key: string) => (key === 'playerMpvPreview' ? true : null)) as Fn,
+    getSetting: (async (key: string) =>
+      key === 'playerMpvPreview' ? true : key === 'prefetchNextEpisode' ? 'off' : null) as Fn,
     mpvGetStatus: async () => ({ state: 'not-loaded' }),
     mpvOpen: (async (r: MpvOpenRequest) => {
       calls.push(`open ${r.path}`)
       if (mpv.closed) startMpv()
-      session.open(r.open, r.path)
+      session.open(r.open, r.path, r.subtitles)
       return { ok: true }
     }) as Fn,
     mpvClose: async () => {
@@ -181,6 +182,13 @@ const surface = (): boolean => wrapper!.find('[data-testid="mpv-surface"]').exis
 const position = (): number => Number(JSON.parse(mpv.getProperty('time-pos')))
 const press = (key: string, shiftKey = false): boolean =>
   document.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, shiftKey, bubbles: true }))
+async function switchTranslation(): Promise<void> {
+  const { setupState } = wrapper!.vm.$ as unknown as {
+    setupState: { selectTranslation: (tr: unknown) => Promise<void> }
+  }
+  await setupState.selectTranslation(TRANSLATIONS[1])
+  await wait(1000)
+}
 const next = async (): Promise<void> => {
   press('ArrowRight', true)
   await wait(1500)
@@ -230,16 +238,126 @@ describe('PlayerView with mpv', () => {
       subtitleContent: '[Script Info]'
     })
     await open()
-    await (
-      wrapper!.vm.$ as unknown as {
-        setupState: { selectTranslation: (tr: unknown) => Promise<void> }
-      }
-    ).setupState.selectTranslation(TRANSLATIONS[1])
-    await wait(1000)
-    expect(calls.at(-2)).toBe('open /x/Show - 01 B.mp4')
+    await switchTranslation()
+    expect(calls).toContain('open /x/Show - 01 B.mp4')
     expect(position()).toBeGreaterThanOrEqual(700)
     expect(mpv.paused).toBe(false)
     expect(drawn.live).toBe(0)
+  })
+
+  it('takes the subtitles of each open, not those of the one before', async () => {
+    const files = [
+      { filePath: '/x/Show - 01 B.mp4', subtitleContent: 'OUTSIDE' },
+      { filePath: '/x/Show - 02.mkv', subtitleContent: null }
+    ]
+    api.playerFindLocalFile = async () => files.shift()
+    await open([11])
+    await switchTranslation()
+    await next()
+    const kept = mpv.log.filter((l) => /^(loadfile|sub-|sid=)/.test(l))
+    expect(kept).toEqual([
+      'loadfile /x/Show - 01.mkv replace',
+      'sid=1',
+      'loadfile /x/Show - 01 B.mp4 replace',
+      'sub-add memory://OUTSIDE select',
+      'loadfile /x/Show - 02.mkv replace',
+      'sid=1'
+    ])
+    expect(mpv.getProperty('sid')).toBe('"1"')
+  })
+
+  it('replaces the subtitles while the file plays, and goes back to its own', async () => {
+    await open([], { subtitleContent: 'A' })
+    mpv.log.length = 0
+    const { setupState } = wrapper!.vm.$ as unknown as {
+      setupState: { activeSubtitleContent: string }
+    }
+    setupState.activeSubtitleContent = 'B'
+    await wait(200)
+    setupState.activeSubtitleContent = ''
+    await wait(200)
+    expect(mpv.log.filter((l) => /^(loadfile|sub-|sid=)/.test(l)).map((l) => l.trim())).toEqual([
+      expect.stringMatching(/^sub-remove/),
+      'sub-add memory://B select',
+      expect.stringMatching(/^sub-remove/),
+      'sid=1'
+    ])
+  })
+
+  it('subtitles that change before mpv has the file are not lost', async () => {
+    const mpvOpen = api.mpvOpen as unknown as (r: MpvOpenRequest) => Promise<unknown>
+    let arrive!: () => void
+    api.mpvOpen = (async (r: MpvOpenRequest) => {
+      await new Promise<void>((resolve) => (arrive = resolve))
+      return mpvOpen(r)
+    }) as Fn
+    await open([], { subtitleContent: 'A' })
+    const { setupState } = wrapper!.vm.$ as unknown as {
+      setupState: { activeSubtitleContent: string }
+    }
+    setupState.activeSubtitleContent = 'B'
+    await wait(200)
+    arrive()
+    await wait(1000)
+    expect(mpv.log.filter((l) => l.startsWith('sub-add')).at(-1)).toBe('sub-add memory://B select')
+  })
+
+  it('subtitles that change just before the next file go with its open, once', async () => {
+    await open([], { subtitleContent: 'A' })
+    const sent: string[] = []
+    const send = api.mpvSend as unknown as (intent: MpvIntent) => void
+    api.mpvSend = ((intent: MpvIntent) => (sent.push(intent.type), send(intent))) as Fn
+    mpv.log.length = 0
+    const { setupState } = wrapper!.vm.$ as unknown as {
+      setupState: { activeSubtitleContent: string; activeFilePath: string }
+    }
+    setupState.activeSubtitleContent = 'B'
+    setupState.activeFilePath = '/x/Show - 01 B.mp4'
+    await wait(1000)
+    expect(mpv.log.filter((l) => /^(loadfile|sub-)/.test(l))).toEqual([
+      'loadfile /x/Show - 01 B.mp4 replace',
+      'sub-add memory://B select'
+    ])
+    expect(sent).not.toContain('subtitles')
+  })
+
+  it('a source that is replaced or closed in the same task never reaches main', async () => {
+    await open()
+    calls = []
+    const { setupState } = wrapper!.vm.$ as unknown as { setupState: { activeFilePath: string } }
+    setupState.activeFilePath = '/x/Show - 01 B.mp4'
+    setupState.activeFilePath = '/x/Show - 02.mkv'
+    await wait(1000)
+    const kept = (): string[] => calls.filter((c) => !c.startsWith('released'))
+    expect(kept()).toEqual(['open /x/Show - 02.mkv'])
+    calls = []
+    setupState.activeFilePath = '/x/Show - 01.mkv'
+    setupState.activeFilePath = ''
+    await wait(1000)
+    // An open that came after its close would hold the file with no player for it.
+    expect(kept()).toEqual(['close'])
+  })
+
+  it('a switch at 700 s goes on there with exactly one `seeked`', async () => {
+    api.watchProgressGet = async () => ({ position: 700, duration: 1400, updatedAt: 1 })
+    api.playerFindLocalFile = async () => ({
+      filePath: '/x/Show - 01 B.mp4',
+      subtitleContent: 'OUTSIDE'
+    })
+    await open()
+    mpv.log.length = 0
+    // Counted on the page: two seeks at once reach mpv as one.
+    const seeks: string[] = []
+    const { setupState } = wrapper!.vm.$ as unknown as {
+      setupState: { mpv: { media: EventTarget } }
+    }
+    for (const type of ['seeking', 'seeked'])
+      setupState.mpv.media.addEventListener(type, () => seeks.push(type))
+    await switchTranslation()
+    expect(seeks).toEqual(['seeking', 'seeked'])
+    expect(mpv.log.filter((l) => l.startsWith('seek'))).toHaveLength(1)
+    expect(position()).toBeGreaterThanOrEqual(700)
+    expect(wrapper!.find('[data-testid="subtitle-wait"]').exists()).toBe(false)
   })
 
   it('Next to a downloaded episode starts it at 0 in mpv', async () => {

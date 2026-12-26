@@ -78,11 +78,20 @@ PlayerView ── media() ── MpvMedia ── port ── session ── nati
 - **The session** (`src/main/mpv-host/session.ts`) runs in the mpv process and moves mpv to whatever the page wanted last. mpv merges property changes and may reorder asynchronous calls. So one request is in flight at a time, and after each reply the newest wish decides the next one. A seek ends at the first `playback-restart` after mpv has replied to it and started it.
 - **Main** (`src/main/services/mpv-player/`) starts the process, one for each player, and hands it the page's port. It accepts only an absolute path of an existing `.mp4` or `.mkv`. `close()` resolves once mpv has let go of the file, and `player:closed` waits for that before it releases the player lock. A reload, a crash or the end of the page closes the session too.
 - **The numbers.** An open goes through main and everything else over the port, so either can arrive first. The page numbers its opens, every intent and report carries the number (`src/shared/mpv-protocol.ts`), and both sides ignore one that belongs to another open. Without it, a late clock of episode 3 is saved under episode 4 (#371).
-- **mpv keeps `pause` and `sid` from one file to the next**, so the session sets both before every `loadfile`. The page starts playback at the first frame if autoplay is still armed.
+- **mpv keeps `pause` from one file to the next**, so the session sets it before every `loadfile`. The page starts playback at the first frame if autoplay is still armed.
 - **Volume** is cubic in mpv and linear in a `<video>`: `MpvMedia` sends `100 * cbrt(v)`.
 - **A lost graphics device**: main asks Chromium for its adapter again and has mpv move there. After five failures in a row the page gets `mpv:lost`, as it does when the process ends. `MpvMedia` turns that into an `error`, and the player's own overlay offers Retry.
 
 **mpv's options** are one list, `options.ts`, set before `mpv_initialize`: no configuration, no scripts, no keys, no files besides the one opened, no saved positions. `access-references=no` and the `file` protocol list both have to stay. Without either, an `.mp4` that is really a playlist makes mpv connect to whatever it names.
+
+### Subtitles (#826)
+
+- **A track in the file** shows from the first frame, with no extraction and no waiting: `sid=1`, the first one, as in Built-in. **It is set after each file has loaded**, before playback starts. Set before `loadfile` it can be lost: when a file with an added track is unloaded, mpv turns `sid` to none.
+- **Text from outside** (`subtitleContent`: an `.ass` next to an `.mp4`, or smotret's) wins over that. It goes along with `mpv:open`, and the session adds it as `memory://<text>` before playback may start. mpv has read it as ASS or SRT by itself, so there is no temporary file and no path.
+- **Replacing it** while the file plays removes the added track first. `''` goes back to the file's own.
+- **Fonts**: those attached to an MKV, then the system's. For a font nobody has, `resources/mpv/fonts` holds Liberation Sans 2.1.5, which covers Cyrillic (Built-in's `default.woff2` is the same family). mpv reads every file in that folder as a font, so its licence is outside.
+- **`sub-ass-override=no`**: the author's styles stay as they are.
+- Picture subtitles (PGS, VobSub) and text tracks inside an `.mp4` show as well. Built-in has neither.
 
 ### Which engine plays
 
@@ -95,7 +104,7 @@ PlayerView ── media() ── MpvMedia ── port ── session ── nati
 
 `MpvSurface.vue` draws the frames on a canvas of the same size in physical pixels. During a resize the last picture stays, stretched, and mpv gets at most ten new sizes a second.
 
-**Not there yet**: subtitles in a separate file (#826), Anime4K (#829), growing files and streams (#828, #837), falling back to Built-in by itself (#836).
+**Not there yet**: Anime4K (#829), growing files and streams (#828, #837), falling back to Built-in by itself (#836).
 
 ## Tests
 

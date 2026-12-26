@@ -1,6 +1,6 @@
 // The mpv process's session on its own (#825), with every reply and event sent by
 // hand: the page has guards of its own that would hide a hole in here.
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MpvEvent } from '../../native/mpv/index'
 import { createMpvSession, type MpvSession } from '../../src/main/mpv-host/session'
 import type { MpvReport } from '../../src/shared/mpv-protocol'
@@ -62,11 +62,14 @@ function play(open = 1, path = 'a'): void {
 }
 
 describe('createMpvSession', () => {
-  it('sets `pause` and `sid` before every file, not only the first', () => {
+  it('sets `pause` before every file, and `sid` once it has loaded, not only for the first', () => {
     play()
     session.open(2, 'b')
     settle()
-    expect(log).toEqual(['pause=yes', 'sid=1', 'loadfile b replace'])
+    event({ type: 'start-file', entry })
+    event({ type: 'file-loaded' })
+    settle()
+    expect(log).toEqual(['pause=yes', 'loadfile b replace', 'sid=1'])
   })
 
   it('has one request in flight, and then sends only the newest wish', () => {
@@ -165,7 +168,6 @@ describe('createMpvSession', () => {
   it('reports a file that cannot be loaded, whichever way mpv says so', () => {
     session.open(1, 'a')
     reply()
-    reply()
     reply('no such command')
     session.open(2, 'b')
     settle()
@@ -184,6 +186,60 @@ describe('createMpvSession', () => {
     settle()
     event({ type: 'overflow' })
     expect(types()).toEqual(['restart'])
+  })
+
+  it('adds outside subtitles before playback starts, and leaves the next file its own', () => {
+    session.open(1, 'a', 'TEXT')
+    settle()
+    event({ type: 'start-file', entry })
+    event({ type: 'file-loaded' })
+    session.intent({ type: 'play', open: 1 })
+    settle()
+    expect(log).toEqual([
+      'pause=yes',
+      'loadfile a replace',
+      'sub-add memory://TEXT select',
+      'pause=no'
+    ])
+    log = []
+    play(2, 'b')
+    session.open(3, 'c')
+    settle()
+    event({ type: 'start-file', entry })
+    event({ type: 'file-loaded' })
+    settle()
+    // No `sub-remove`: the added track went with its file.
+    expect(log).toEqual(['pause=yes', 'loadfile c replace', 'sid=1'])
+  })
+
+  it('replaces the subtitles while the file plays, and goes back to its own', () => {
+    play()
+    const text = (t: string): void => {
+      session.intent({ type: 'subtitles', open: 1, text: t })
+      settle()
+    }
+    text('ONE')
+    text('TWO')
+    text('')
+    session.intent({ type: 'subtitles', open: 7, text: 'of another file' })
+    settle()
+    expect(log).toEqual([
+      'sub-add memory://ONE select',
+      'sub-remove',
+      'sub-add memory://TWO select',
+      'sub-remove',
+      'sid=1'
+    ])
+  })
+
+  it('shows the file’s own subtitles when the added ones are refused', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    play()
+    session.intent({ type: 'subtitles', open: 1, text: 'BAD' })
+    reply('error running command')
+    settle()
+    expect(log).toEqual(['sub-add memory://BAD select', 'sid=1'])
+    warn.mockRestore()
   })
 
   it('closes once, and is quiet from then on', () => {

@@ -21,7 +21,8 @@ const END_FILE_ERROR = 4
 type Outgoing<T = MpvReport> = T extends { open: number } ? Omit<T, 'open'> : never
 
 export interface MpvSession {
-  open(open: number, path: string): void
+  /** `subtitles` is text from outside the file, or '' for the file's own. */
+  open(open: number, path: string, subtitles?: string): void
   intent(intent: MpvIntent): void
   event(event: MpvEvent): void
   close(): void
@@ -39,9 +40,9 @@ export function createMpvSession(deps: {
   let nextRequest = 1
   let inFlight: { id: number; done: (error?: string) => void } | null = null
 
-  /** The open that is waiting for its `loadfile`. mpv keeps `pause` and `sid`
-   *  from one file to the next, so both are set before each. */
-  let next: { open: number; path: string; step: 0 | 1 | 2 } | null = null
+  /** The open that is waiting for its `loadfile`. mpv keeps `pause` from one file
+   *  to the next, so it is set before each. */
+  let next: { open: number; path: string; paused: boolean } | null = null
   /** The open whose file mpv has started; 0 for none, and nothing is reported. */
   let open = 0
   /** mpv's own number for each file. Its events carry that one. */
@@ -59,6 +60,10 @@ export function createMpvSession(deps: {
   let seeking: { id: number; stage: 'sent' | 'accepted' | 'moved' } | null = null
   let lastSeek = 0
   let bufferedAt = -Infinity
+  /** Subtitle text to show in place of what is shown now; null when nothing changes. */
+  let wantSubtitles: string | null = null
+  /** The selected track is one that was added here. */
+  let subtitlesAdded = false
 
   function report(message: Outgoing): void {
     if (open !== 0) deps.report({ ...message, open } as MpvReport)
@@ -99,14 +104,9 @@ export function createMpvSession(deps: {
   }
 
   function openNext(target: NonNullable<typeof next>): void {
-    if (target.step === 0) {
+    if (!target.paused) {
       set('pause', 'yes', () => {
-        paused = true
-        target.step = 1
-      })
-    } else if (target.step === 1) {
-      set('sid', '1', () => {
-        target.step = 2
+        paused = target.paused = true
       })
     } else {
       if (next === target) next = null
@@ -127,6 +127,33 @@ export function createMpvSession(deps: {
     }
   }
 
+  function changeSubtitles(text: string): void {
+    if (subtitlesAdded) {
+      // Without an id it removes the selected track, which is the added one.
+      subtitlesAdded = false
+      request(
+        (id) => player.command(['sub-remove'], id),
+        () => {}
+      )
+      return
+    }
+    wantSubtitles = null
+    if (!text) {
+      set('sid', '1', () => {})
+      return
+    }
+    subtitlesAdded = true
+    request(
+      (id) => player.command(['sub-add', `memory://${text}`, 'select'], id),
+      (error) => {
+        if (!error) return
+        console.warn(`[mpv] the subtitles could not be added: ${error}`)
+        subtitlesAdded = false
+        wantSubtitles ??= ''
+      }
+    )
+  }
+
   /** Sends the next thing that is missing, if nothing is in flight. */
   function step(): void {
     while (!closed && !inFlight) {
@@ -137,6 +164,9 @@ export function createMpvSession(deps: {
         volumeStep = first ? 1 : 2
         if (first) set('volume', String(volume.volume), () => {})
         else set('mute', volume.muted ? 'yes' : 'no', () => {})
+      } else if (loaded && wantSubtitles !== null) {
+        // Ahead of the play that follows a load, so the first line isn't missed.
+        changeSubtitles(wantSubtitles)
       } else if (loaded && wantSeek) {
         const seek: NonNullable<typeof seeking> = { id: wantSeek.id, stage: 'sent' }
         const time = wantSeek.time
@@ -231,17 +261,22 @@ export function createMpvSession(deps: {
     player.observe(name)
 
   return {
-    open(number, path) {
+    open(number, path, subtitles = '') {
       if (closed) return
       forgetFile()
+      subtitlesAdded = false
+      // Also for the file's own: mpv keeps `sid` from the file before, and turns it
+      // to none when that one had an added track. So it is set after each load.
+      wantSubtitles = subtitles
       loading = null
-      next = { open: number, path, step: 0 }
+      next = { open: number, path, paused: false }
       step()
     },
     intent(intent) {
       if (closed || intent.open !== open) return
       if (intent.type === 'play' || intent.type === 'pause') wantPaused = intent.type === 'pause'
       else if (intent.type === 'seek') wantSeek = { id: intent.id, time: intent.time }
+      else if (intent.type === 'subtitles') wantSubtitles = intent.text
       else {
         volume = { volume: intent.volume, muted: intent.muted }
         volumeStep = 0

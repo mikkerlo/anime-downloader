@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { after, describe, test } from 'node:test'
 import type * as Addon from '../index'
 import { createMpvSession, type MpvSession } from '../../../src/main/mpv-host/session'
-import { MPV_OPTIONS } from '../../../src/main/services/mpv-player/options'
+import { mpvOptions } from '../../../src/main/services/mpv-player/options'
 import type { MpvReport } from '../../../src/shared/mpv-protocol'
 import { MpvMedia } from '../../../src/renderer/src/lib/mpv-media'
 import {
@@ -23,6 +23,7 @@ const dist = resolve('dist/win32-x64')
 const files = resolve('tests/files')
 const library = process.env.LIBMPV_PATH ?? join(dist, 'libmpv-2.dll')
 const { MpvPlayer } = createRequire(join(dist, 'x.js'))('./anime-dl-mpv.node') as typeof Addon
+const options = mpvOptions(resolve('.'))
 const adapter = process.env.MPV_TEST_ADAPTER === 'software' ? { software: true } : undefined
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -30,7 +31,7 @@ interface Rig {
   media: MpvMedia
   player: Addon.MpvPlayer
   reports: MpvReport[]
-  load: (path: string) => void
+  load: (path: string, subtitles?: string) => void
   dispose: () => void
 }
 
@@ -40,7 +41,7 @@ function rig(): Rig {
   const player = new MpvPlayer(
     {
       library,
-      options: [...MPV_OPTIONS.map(([k, v]): [string, string] => [k, v]), ['ao', 'null']],
+      options: [...options, ['ao', 'null']],
       adapter,
       width: 192,
       height: 108
@@ -63,9 +64,9 @@ function rig(): Rig {
     media,
     player,
     reports,
-    load: (path) => {
+    load: (path, subtitles) => {
       const open = media.open()
-      setImmediate(() => session.open(open, path))
+      setImmediate(() => session.open(open, path, subtitles))
     },
     dispose: () => session.close()
   }
@@ -90,7 +91,7 @@ test('mpv has every option of the list, with its value', async () => {
   const { player, dispose } = rig()
   const known = JSON.parse(player.getProperty('options/config'))
   assert.equal(known, false)
-  for (const [listed, wanted] of MPV_OPTIONS) {
+  for (const [listed, wanted] of options) {
     const name = listed.replace('?', '')
     let value: unknown
     try {
@@ -148,6 +149,35 @@ test('a subtitle and a script next to the file are left alone', async () => {
   const tracks = JSON.parse(player.getProperty('track-list')) as { external: boolean }[]
   assert.equal(tracks.length, 2)
   assert(tracks.every((t) => !t.external))
+  dispose()
+})
+
+test('subtitles from outside are shown, replaced, and give way to the next file’s own', async () => {
+  const text = (font: string): string =>
+    [
+      '[Script Info]\nScriptType: v4.00+\nPlayResX: 192\nPlayResY: 108\n\n[V4+ Styles]',
+      'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+      `Style: Default,${font},30,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,5,5,5,1`,
+      '\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+      'Dialogue: 0,0:00:00.00,0:00:29.00,Default,,0,0,0,,Привет; "мир", да'
+    ].join('\n')
+  const { player, media, load, dispose } = rig()
+  load(join(files, 'a.mkv'), text('No Such Font Anywhere'))
+  while (media.readyState < 4) await sleep(20)
+  await sleep(300)
+  const own = JSON.parse(player.getProperty('sub-text'))
+  assert.equal(own, 'Привет; "мир", да')
+  const track = JSON.parse(player.getProperty('current-tracks/sub'))
+  assert(track.external && track.codec === 'ass')
+  media.setSubtitles('1\n00:00:00,000 --> 00:00:29,000\nзамена\n')
+  await sleep(500)
+  assert.equal(JSON.parse(player.getProperty('sub-text')), 'замена')
+  assert.equal(JSON.parse(player.getProperty('track-list')).length, 3)
+  load(join(files, 'c.mkv'))
+  while (media.readyState < 4 || media.duration > 25) await sleep(20)
+  await sleep(200)
+  assert.equal(JSON.parse(player.getProperty('track-list')).length, 3)
+  assert.equal(JSON.parse(player.getProperty('sub-text')), 'своя дорожка')
   dispose()
 })
 

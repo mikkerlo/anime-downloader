@@ -59,7 +59,9 @@
           "filter": [
             "anime-dl-mpv.node",
             "libmpv-2.dll",
-            "LICENSE.LGPL"
+            "LICENSE.LGPL",
+            "fonts/*",
+            "fonts-LICENSE.OFL"
           ]
         }
       ]

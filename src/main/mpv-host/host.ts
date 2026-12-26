@@ -2,8 +2,9 @@
 // a decoder or the graphics driver doesn't take the app down. The only file that
 // loads the native module; `test/mpv-host-isolation.test.ts` checks that.
 import { createRequire } from 'module'
+import { createPlayerHost } from './player-host'
 import { probe } from './probe'
-import type { MpvProbeRequest } from './protocol'
+import type { MpvHostReply, MpvHostRequest } from './protocol'
 
 const load = createRequire(__filename)
 
@@ -14,6 +15,11 @@ process.on('uncaughtException', (err) => {
   process.exit(1)
 })
 
-process.parentPort.on('message', ({ data }: { data: MpvProbeRequest }) => {
-  if (data.type === 'probe') process.parentPort.postMessage(probe(data, load))
+const post = (reply: MpvHostReply): void => process.parentPort.postMessage(reply)
+const player = createPlayerHost({ load, post })
+
+process.parentPort.on('message', ({ data, ports }) => {
+  const request = data as MpvHostRequest
+  if (request.type === 'probe') post(probe(request, load))
+  else player.handle(request, ports[0])
 })

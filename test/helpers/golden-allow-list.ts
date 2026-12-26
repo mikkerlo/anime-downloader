@@ -5,6 +5,7 @@
  * and only at these values. T0 adds none; T1 (#690) adds its tracker keys.
  * `recentlyViewed` is the local Recently viewed list (#771), outside the epic.
  * `smotretDomain` is the smotret-anime address (#801), outside the epic too.
+ * So is `playerMpvPreview`, the mpv engine's test switch (#825).
  */
 export const GOLDEN_NEW_KEYS: Readonly<Record<string, unknown>> = {
   anilistCredentials: null,
@@ -32,5 +33,6 @@ export const GOLDEN_NEW_KEYS: Readonly<Record<string, unknown>> = {
   trackerFeatureSource: {},
   recentlyViewed: [],
   smotretDomain: 'app',
-  lastPickedDir: ''
+  lastPickedDir: '',
+  playerMpvPreview: false
 }

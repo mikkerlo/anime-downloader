@@ -133,6 +133,8 @@ jobs:
           cargo clippy --release --all-targets --locked -- -D warnings
           cargo test --release --locked -- --test-threads=2
           node --test tests/addon.test.mjs
+          cd ../..
+          npm run test:mpv-player
 
       - run: npx electron-vite build
 

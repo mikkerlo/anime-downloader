@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia';
 import { useLibraryStore } from './stores/library';
 import { usePlayerStore } from './stores/player';
 import { useSettingsStore } from './stores/settings';
+import { useSyncplayStore } from './stores/syncplay';
 import { useShikimoriStore } from './stores/shikimori';
 import { useKeyboardShortcuts, type ShortcutAction } from './composables/keyboard-shortcuts';
 import { useNavInputs } from './composables/use-nav-inputs';
@@ -39,6 +40,8 @@ const libraryStore = useLibraryStore();
 const playerStore = usePlayerStore();
 const settingsStore = useSettingsStore();
 const shikimoriStore = useShikimoriStore();
+// Created here for its first status: a player that opens in a room has to know.
+useSyncplayStore();
 // Shared Libraries found on a newly mounted drive (#581): one toast per drive.
 const sharedLibraries = useSharedLibrariesStore();
 const { found: foundLibraries, openingFound, newerReplicas } = storeToRefs(sharedLibraries);
@@ -191,6 +194,7 @@ let unsubCleanupPrompt: Unsubscribe | null = null;
 
 onMounted(async () => {
   await settingsStore.loadShortcuts();
+  void settingsStore.loadMpvPreview();
   await shikimoriStore.refreshUser();
   unsubCleanupPrompt = window.api.onCleanupPrompt(handleCleanupPrompt);
   // Expose test hook for Playwright screenshot script

@@ -29,6 +29,7 @@ import type { PlayerLockService } from '../services/player-lock'
 import type { SubtitleCache } from '../services/subtitle-cache'
 import type { PlayerPresenceService } from '../services/player-presence'
 import type { MpvService } from '../mpv-host'
+import type { MpvPlayerService } from '../services/mpv-player'
 import type { OfflineService } from '../services/offline'
 import type { RecentWatchIndex } from '../lib/recent-watch'
 import type { AttachedLibraryService } from '../services/attached-library'
@@ -213,6 +214,8 @@ export interface AppDeps {
   playerPresenceService: PlayerPresenceService
   /** libmpv in its own process (#824). Main never loads it. */
   mpvService: MpvService
+  /** Plays downloaded files through mpv (#825). */
+  mpvPlayerService: MpvPlayerService
   /** Offline state (#567): Work offline, auto-detect, and the gates that read it. */
   offlineService: OfflineService
   /** Titles watched in the last 90 days, part of the anime-cache scope (#570). */

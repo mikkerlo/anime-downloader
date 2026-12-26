@@ -16,6 +16,7 @@
     "pack:mac": "electron-vite build && electron-builder --mac --dir",
     "build:mpv": "node scripts/build-mpv.mjs",
     "fetch:mpv": "node scripts/fetch-libmpv.mjs",
+    "test:mpv-player": "esbuild native/mpv/tests/player.ts --bundle --platform=node --format=esm --outfile=native/mpv/dist/player.test.mjs --log-level=warning && cd native/mpv && node --test --test-force-exit dist/player.test.mjs",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck:test": "vue-tsc --noEmit -p tsconfig.test.json",

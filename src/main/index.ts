@@ -7,6 +7,7 @@ import {
   protocol,
   safeStorage,
   session,
+  MessageChannelMain,
   utilityProcess
 } from 'electron'
 import { filenameAliases } from '@shared/filename'
@@ -87,6 +88,7 @@ import { createWorkerSkipMatcher } from './lib/skip-matcher'
 import skipMatchWorkerPath from './workers/skip-match.worker?modulePath'
 import mpvHostPath from './mpv-host/host?modulePath'
 import { createMpvService } from './mpv-host'
+import { createMpvPlayerService } from './services/mpv-player'
 import { chromiumAdapter } from './mpv-host/adapter'
 import { mpvFiles } from './lib/mpv-library'
 import { createColdStorageService } from './services/cold-storage'
@@ -206,7 +208,7 @@ function broadcastToAll(channel: string, ...args: unknown[]): void {
   }
 }
 
-const mpvService = createMpvService({
+const mpvDeps = {
   files: mpvFiles({
     platform: process.platform,
     arch: process.arch,
@@ -216,6 +218,14 @@ const mpvService = createMpvService({
   }),
   fork: () => utilityProcess.fork(mpvHostPath, [], { serviceName: 'mpv' }),
   getAdapter: async () => chromiumAdapter(await app.getGPUInfo('complete'))
+}
+const mpvService = createMpvService(mpvDeps)
+const mpvPlayerService = createMpvPlayerService({
+  ...mpvDeps,
+  createChannel: () => new MessageChannelMain(),
+  lostChannel: EVENT_CHANNELS.MPV_LOST,
+  portChannel: EVENT_CHANNELS.MPV_PORT,
+  spawnPathFor: (abs) => attachedLibraryService.spawnPathFor(abs)
 })
 // Owns the mp4-faststart sampling state (Phase 3 slice 3g): the per-session
 // probed-paths set + the write-serialization chain now live in the service.
@@ -1054,6 +1064,7 @@ function registerIpcHandlers(): void {
     subtitleCache,
     playerPresenceService,
     mpvService,
+    mpvPlayerService,
     offlineService,
     recentWatch,
     attachedLibraryService,

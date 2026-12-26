@@ -34,6 +34,7 @@ describe('player.ipc — watch-while-downloading guards', () => {
       mp4StatsService: {},
       downloadManager: { getMergeStatus, getPartialVideoPath },
       subtitleCache: noSubtitleCache,
+      mpvPlayerService: { settled: async () => {} },
       playerLockService: { open: vi.fn(), close: vi.fn() },
       getFfmpegPath: () => '',
       getFfprobePath: () => ''

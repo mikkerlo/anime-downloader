@@ -71,7 +71,7 @@ export function createPlayerHost(deps: {
           deps.post({ type: 'failed', reason: reason(err) })
         }
       } else if (request.type === 'open') {
-        session?.open(request.open, request.path)
+        session?.open(request.open, request.path, request.subtitles)
       } else if (request.type === 'rebuild') {
         try {
           player?.rebuild(request.adapter)

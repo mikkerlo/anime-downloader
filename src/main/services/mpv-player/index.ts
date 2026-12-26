@@ -9,7 +9,7 @@ import type { MpvAdapter } from '../../../../native/mpv/index'
 import { VIDEO_EXT_RE } from '@shared/episode-files'
 import { missingMpvFile, type MpvFiles } from '../../lib/mpv-library'
 import type { MpvProcess } from '../../mpv-host'
-import { MPV_OPTIONS } from './options'
+import { mpvOptions } from './options'
 
 export type MpvPage = Pick<
   WebContents,
@@ -58,6 +58,8 @@ const MAX_REBUILDS = 5
 /** Drawing for this long makes the next failure a new one. */
 const REBUILD_FORGET_MS = 60_000
 const MAX_SIZE = 16_384
+/** Far above any real `.ass`. */
+const MAX_SUBTITLES = 32 * 1024 * 1024
 
 const isSize = (n: unknown): n is number =>
   typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= MAX_SIZE
@@ -72,12 +74,20 @@ function check(request: unknown): MpvOpenRequest | string {
   if (!isSize(r.width) || !isSize(r.height)) return 'no picture size'
   if (typeof r.path !== 'string' || !path.isAbsolute(r.path) || !VIDEO_EXT_RE.test(r.path))
     return 'not a video file'
+  if (typeof r.subtitles !== 'string' || r.subtitles.length > MAX_SUBTITLES)
+    return 'no subtitle text'
   try {
     if (!fs.statSync(r.path).isFile()) return 'not a video file'
   } catch {
     return 'the file is not there'
   }
-  return { open: r.open, path: r.path, width: r.width, height: r.height }
+  return {
+    open: r.open,
+    path: r.path,
+    subtitles: r.subtitles,
+    width: r.width,
+    height: r.height
+  }
 }
 
 export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
@@ -154,7 +164,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
         {
           type: 'start',
           files,
-          options: MPV_OPTIONS.map(([name, value]) => [name, value]),
+          options: mpvOptions(path.dirname(files.library)),
           adapter,
           width: request.width,
           height: request.height,
@@ -230,7 +240,8 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
             session.child.postMessage({
               type: 'open',
               open: request.open,
-              path: deps.spawnPathFor(request.path)
+              path: deps.spawnPathFor(request.path),
+              subtitles: request.subtitles
             })
           return { ok: true }
         } catch (err) {

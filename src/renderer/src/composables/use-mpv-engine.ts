@@ -1,7 +1,15 @@
 // The mpv engine beside Built-in in one player (#825): which file it takes, and
 // opening and closing it. Everything else goes through `media`, like Built-in.
 
-import { getCurrentScope, onScopeDispose, readonly, ref, type DeepReadonly, type Ref } from 'vue'
+import {
+  getCurrentScope,
+  onScopeDispose,
+  readonly,
+  ref,
+  watch,
+  type DeepReadonly,
+  type Ref
+} from 'vue'
 import { VIDEO_EXT_RE } from '@shared/episode-files'
 import { MpvMedia } from '../lib/mpv-media'
 
@@ -12,6 +20,8 @@ export function useMpvEngine(deps: {
   isInRoom: () => boolean
   /** The picture's size in physical pixels. */
   getSize: () => { width: number; height: number }
+  /** Subtitles from outside the file, as text, or ''. */
+  subtitles: Ref<string>
 }): {
   media: MpvMedia
   /** mpv owns the source now. */
@@ -29,11 +39,26 @@ export function useMpvEngine(deps: {
     window.api.onMpvLost((reason) => media.fail(reason))
   ]
 
+  let opened = { number: 0, subtitles: '' }
+  let current = 0
+  // A change while the file plays. The ones an open brings are in it already.
+  watch(deps.subtitles, (text) => {
+    if (!active.value || opened.number !== current || opened.subtitles === text) return
+    opened.subtitles = text
+    media.setSubtitles(text)
+  })
+
   function open(filePath: string): void {
     active.value = true
-    const number = media.open()
-    window.api
-      .mpvOpen({ open: number, path: filePath, ...deps.getSize() })
+    const number = (current = media.open())
+    // The player writes the new subtitles right after the new path, still in the
+    // same task, so they are read at its end.
+    void Promise.resolve()
+      .then(() => {
+        opened = { number, subtitles: deps.subtitles.value }
+        const { subtitles } = opened
+        return window.api.mpvOpen({ open: number, path: filePath, subtitles, ...deps.getSize() })
+      })
       .then((result) => {
         if (!result.ok) media.fail(result.reason, number)
       })

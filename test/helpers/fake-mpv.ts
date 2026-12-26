@@ -1,7 +1,8 @@
 // A model of mpv for the player's tests (#825): the native module's interface,
 // with the habits of the real one that the player has to live with.
 //
-// - `pause` and `sid` stay as they are from one file to the next.
+// - `pause` and `sid` stay as they are from one file to the next, and an added
+//   subtitle track leaves `sid` at none when its file is unloaded.
 // - A file starts by itself unless paused, and stops a frame short of its end.
 // - A command's reply says it was accepted. The seek itself comes later, and a
 //   restart for the position before it can still arrive in between.
@@ -102,7 +103,7 @@ export class FakeMpv implements Player {
     else if (args[0] === 'seek') {
       if (!this.file?.ready) return this.reply(id, 'error running command')
       this.seek(Number(args[1]))
-    }
+    } else if (args[0] === 'sub-add') this.values.set('sid', 'added')
     this.reply(id)
   }
 
@@ -115,6 +116,7 @@ export class FakeMpv implements Player {
     this.position = 0
     this.seekTo = null
     this.stalled = false
+    if (this.values.get('sid') === 'added') this.values.set('sid', 'no')
     const ms = this.options.loadMs ?? 30
     this.loadTimer = setTimeout(() => {
       this.emit({ type: 'start-file', entry })

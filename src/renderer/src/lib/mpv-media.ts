@@ -77,6 +77,8 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
   private error_: PlayerMediaError | null = null
   private volume_ = 1
   private muted_ = false
+  /** Subtitle text that came before mpv reported this open. */
+  private lateSubtitles: string | null = null
   private width = 0
   private height = 0
   private ranges: [number, number][] = []
@@ -121,6 +123,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     const hadSource = this.networkState_ !== NETWORK_EMPTY
     this.source++
     this.live = false
+    this.lateSubtitles = null
     this.readyState_ = HAVE_NOTHING
     this.paused_ = true
     this.autoplay = false
@@ -157,6 +160,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
       case 'opened':
         this.live = true
         this.sendVolume()
+        if (this.lateSubtitles !== null) this.setSubtitles(this.lateSubtitles)
         break
       case 'loaded':
         this.onLoaded(report.duration)
@@ -297,6 +301,12 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     this.fire('pause')
     this.rejectWaiters('interrupted by a pause')
     if (this.readyState_ >= HAVE_CURRENT_DATA) this.send({ type: 'pause', open: this.open_ })
+  }
+
+  /** Replaces the subtitles of the open file. '' shows the file's own. */
+  setSubtitles(text: string): void {
+    if (this.live) this.send({ type: 'subtitles', open: this.open_, text })
+    else this.lateSubtitles = text
   }
 
   private rejectWaiters(why: string): void {

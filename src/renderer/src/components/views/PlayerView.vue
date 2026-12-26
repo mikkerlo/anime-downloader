@@ -89,22 +89,6 @@ const media = (): PlayerMedia | null => (mpv.active.value ? mpv.media : videoRef
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const containerRef = ref<HTMLElement | null>(null);
 
-// mpv beside Built-in (#825), behind Settings > Debug. `openInEngine` decides at
-// every source change which of the two plays.
-const settingsStore = useSettingsStore();
-const mpv = useMpvEngine({
-  isEnabled: () => settingsStore.mpvPreview,
-  isInRoom: () => syncplaySessionLive(),
-  getSize: () => {
-    const box = containerRef.value?.getBoundingClientRect();
-    const px = (css: number): number => Math.max(1, Math.round(css * window.devicePixelRatio));
-    return {
-      width: px(box?.width || window.innerWidth),
-      height: px(box?.height || window.innerHeight)
-    };
-  }
-});
-
 // Playback state
 const playing = ref(false);
 const currentTime = ref(0);
@@ -269,6 +253,23 @@ const subs = useSubtitles({
   getStreamSessionId: () => streamSessionId.value
 });
 const { activeSubtitleContent, destroySubtitles, waitingForSubtitles } = subs;
+// mpv beside Built-in (#825), behind Settings > Debug. `openInEngine` decides at
+// every source change which of the two plays.
+const settingsStore = useSettingsStore();
+const mpv = useMpvEngine({
+  isEnabled: () => settingsStore.mpvPreview,
+  isInRoom: () => syncplaySessionLive(),
+  getSize: () => {
+    const box = containerRef.value?.getBoundingClientRect();
+    const px = (css: number): number => Math.max(1, Math.round(css * window.devicePixelRatio));
+    return {
+      width: px(box?.width || window.innerWidth),
+      height: px(box?.height || window.innerHeight)
+    };
+  },
+  subtitles: activeSubtitleContent
+});
+
 // mpv draws the subtitles into its own picture.
 const initSubtitles = (video: HTMLVideoElement): void => {
   if (!mpv.active.value) subs.initSubtitles(video);

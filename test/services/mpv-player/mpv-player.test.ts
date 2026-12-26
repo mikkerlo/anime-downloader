@@ -10,7 +10,7 @@ import {
   type MpvPage,
   type MpvPlayerDeps
 } from '../../../src/main/services/mpv-player'
-import { MPV_OPTIONS } from '../../../src/main/services/mpv-player/options'
+import { mpvOptions } from '../../../src/main/services/mpv-player/options'
 import type { MpvProcess } from '../../../src/main/mpv-host'
 import type { MpvHostReply, MpvHostRequest } from '../../../src/main/mpv-host/protocol'
 
@@ -78,6 +78,7 @@ const service = (over: Partial<MpvPlayerDeps> = {}): ReturnType<typeof createMpv
 const request = (open: number, name = 'a.mkv'): MpvOpenRequest => ({
   open,
   path: path.join(dir, name),
+  subtitles: '',
   width: 800,
   height: 450
 })
@@ -108,6 +109,7 @@ describe('what may be opened', () => {
     ['a missing file', { path: 'no.mkv' }],
     ['no path', { path: undefined }],
     ['an open without a number', { open: 'x' }],
+    ['subtitles that are no text', { subtitles: 5 }],
     ['a size of 0', { width: 0 }],
     ['a huge size', { height: 1e6 }]
   ])('refuses %s, and starts nothing', async (_what, wrong: Record<string, unknown>) => {
@@ -152,7 +154,8 @@ describe('a player', () => {
     expect(made[0].got[1]).toEqual({
       type: 'open',
       open: 1,
-      path: `\\\\?\\${path.join(dir, 'a.mkv')}`
+      path: `\\\\?\\${path.join(dir, 'a.mkv')}`,
+      subtitles: ''
     })
     expect(made[0].opened()).toEqual(['1 a.mkv', '2 b.mp4'])
   })
@@ -284,9 +287,10 @@ describe('the graphics device goes away', () => {
 })
 
 describe('the options', () => {
-  const options = new Map(MPV_OPTIONS)
+  const list = mpvOptions(path.join('/app', 'mpv'))
+  const options = new Map(list)
   it('are the whole list of #825, so that dropping one is noticed', () => {
-    expect(options.size).toBe(MPV_OPTIONS.length)
+    expect(options.size).toBe(list.length)
     const off = [
       ...['config', 'use-filedir-conf', 'input-default-bindings', 'input-vo-keyboard'],
       ...['input-media-keys', 'terminal', 'access-references', 'autoload-files'],
@@ -301,5 +305,8 @@ describe('the options', () => {
     expect(options.get('pause')).toBe('yes')
     expect(options.get('keep-open')).toBe('yes')
     expect(options.get('vo')).toBe('libmpv')
+    expect(options.get('sub-ass-override')).toBe('no')
+    expect(options.get('sub-font')).toBe('Liberation Sans')
+    expect(options.get('sub-fonts-dir')).toBe(path.join('/app', 'mpv', 'fonts'))
   })
 })

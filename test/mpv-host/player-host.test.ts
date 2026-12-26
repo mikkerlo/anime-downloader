@@ -85,7 +85,7 @@ describe('createPlayerHost', () => {
       ['resize', 5, 6],
       ['visible', false]
     ])
-    host.handle({ type: 'open', open: 3, path: 'a.mkv' })
+    host.handle({ type: 'open', open: 3, path: 'a.mkv', subtitles: '' })
     await vi.advanceTimersByTimeAsync(300)
     expect(port.sent.filter((m) => m.type === 'report').map((m) => m.report)).toContainEqual({
       type: 'loaded',

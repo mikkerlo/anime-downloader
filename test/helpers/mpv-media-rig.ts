@@ -11,7 +11,7 @@ export interface MpvMediaRig {
   mpv: FakeMpv
   session: MpvSession
   /** A source change, with the open going through main as in the app. */
-  load(path: string): number
+  load(path: string, subtitles?: string): number
   sent: MpvIntent[]
   reports: MpvReport[]
   dispose(): void
@@ -50,9 +50,9 @@ export function createMpvMediaRig(
     session,
     sent,
     reports,
-    load(path) {
+    load(path, subtitles) {
       const open = media.open()
-      setTimeout(() => session.open(open, path), options.mainMs ?? 3)
+      setTimeout(() => session.open(open, path, subtitles), options.mainMs ?? 3)
       return open
     },
     dispose: () => session.close()

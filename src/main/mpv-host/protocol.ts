@@ -22,7 +22,7 @@ export interface MpvStartRequest {
 export type MpvHostRequest =
   | MpvProbeRequest
   | MpvStartRequest
-  | { type: 'open'; open: number; path: string }
+  | { type: 'open'; open: number; path: string; subtitles: string }
   /** The graphics device went away. */
   | { type: 'rebuild'; adapter?: MpvAdapter }
   | { type: 'close' }

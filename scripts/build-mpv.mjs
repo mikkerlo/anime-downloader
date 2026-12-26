@@ -7,7 +7,7 @@
 // Run: npm run build:mpv
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const crate = join(import.meta.dirname, '..', 'native', 'mpv')
@@ -22,5 +22,9 @@ if (process.platform !== 'win32' || process.arch !== 'x64') {
     join(crate, 'target', 'release', 'anime_dl_mpv.dll'),
     join(dist, 'anime-dl-mpv.node')
   )
+  // The font for subtitles whose own nobody has (#826). mpv reads every file in
+  // that folder as a font, so the licence is next to it.
+  cpSync(join(crate, 'fonts'), join(dist, 'fonts'), { recursive: true })
+  copyFileSync(join(crate, 'fonts-LICENSE.OFL'), join(dist, 'fonts-LICENSE.OFL'))
   console.log(`[build-mpv] ${join(dist, 'anime-dl-mpv.node')}`)
 }

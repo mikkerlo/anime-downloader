@@ -20,6 +20,8 @@ interface MpvOpenRequest {
   /** The page counts its opens; see `src/shared/mpv-protocol.ts`. */
   open: number
   path: string
+  /** Subtitles from outside the file, as text. '' shows the file's own first track. */
+  subtitles: string
   /** The picture's size in physical pixels. */
   width: number
   height: number

@@ -341,7 +341,7 @@ watch(playerDiagLogging, (val) => {
       <SettingsRow
         v-if="mpv && mpv.state !== 'unsupported-platform'"
         label="Play downloaded files with mpv"
-        desc="Unfinished, for testing. In the built-in player, finished downloads play through mpv. Subtitles in a separate file, Anime4K and Watch Together don't work with it yet; a room switches back to Built-in."
+        desc="Unfinished, for testing. In the built-in player, finished downloads play through mpv. Anime4K and Watch Together don't work with it yet; a room switches back to Built-in."
       >
         <SettingsSwitch v-model="playerMpvPreview" data-testid="mpv-preview" />
       </SettingsRow>

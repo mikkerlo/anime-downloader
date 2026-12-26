@@ -153,6 +153,8 @@ npm run test:mpv-player
 
 **`tests/player.ts` runs `PlayerMedia`'s timing contract on the real mpv**, through the same session and `MpvMedia` as the app. It also reads every option back from mpv, and opens playlists named `.mp4` and `.mkv` that point at a local server, which must never see a connection.
 
+**`npm run test:e2e:mpv` drives the built app on Windows** (#835, `e2e-mpv/`). Every frame of its two episodes carries its number, in the picture and in the subtitles, so a test reads off the screen what was really shown. It plays, pauses, seeks, goes to the next episode and back, compares Anime4K's picture, kills mpv and Chromium's graphics process, and counts handles over 25 opens. `mpv-e2e.yml` runs it on the software device when the mpv code or the Electron version changes. It says nothing about smoothness.
+
 Without Windows, `test/helpers/fake-mpv.ts` stands in for mpv, with the habits listed at its top. `mpv-media.test.ts` runs the contract against it at four speeds, `session.test.ts` sends every reply by hand, and `player-mpv-engine.test.ts` mounts the real `PlayerView` over it.
 
 `MPV_TEST_ADAPTER=software` runs them on Windows' software graphics device. The Windows leg of `check.yml` does that, because its runner has no graphics card.

@@ -1,0 +1,83 @@
+name: mpv on Windows
+
+# The real mpv in the built app (#835), on Windows' software graphics device: the
+# runner has no graphics card. It runs when something changes that can break it,
+# and an Electron update can: the shared textures are an experimental API.
+#
+# The job always reports a result, so it can become a required check later. It is
+# meant to once it has been green ten times in a row (docs/testing.md).
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mpv-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mpv-e2e:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Is there anything to test?
+        id: relevant
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          electron() { git show "$1:package-lock.json" | node -p "JSON.parse(require('fs').readFileSync(0)).packages['node_modules/electron'].version"; }
+          run=true
+          if [ -n "$BASE" ]; then
+            changed=$(git diff --name-only "$BASE...HEAD" | grep -E '^(native/|e2e-mpv/|playwright\.mpv|\.github/workflows/mpv-e2e|scripts/[a-z-]*mpv|src/main/(mpv-host|services/mpv-player|index\.ts)|src/preload/|src/shared/mpv-protocol|src/renderer/src/(lib/(mpv|player)-media|composables/use-mpv-engine|components/(player/MpvSurface|views/PlayerView)))' || true)
+            [ -n "$changed" ] || [ "$(electron "$BASE")" != "$(electron HEAD)" ] || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v6
+        if: steps.relevant.outputs.run == 'true'
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Cache the mpv module's build
+        if: steps.relevant.outputs.run == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            native/mpv/target
+          key: mpv-${{ hashFiles('native/mpv/Cargo.lock', 'native/mpv/rust-toolchain.toml') }}
+
+      - name: Build the app with mpv
+        if: steps.relevant.outputs.run == 'true'
+        shell: bash
+        run: |
+          npm ci
+          npm run fetch:mpv
+          npm run build:mpv
+          npx electron-vite build
+
+      - name: Play, seek, crash and close
+        if: steps.relevant.outputs.run == 'true'
+        shell: bash
+        env:
+          MPV_TEST_ADAPTER: software
+        run: npm run test:e2e:mpv
+
+      - name: Upload the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-mpv
+          path: |
+            playwright-report/
+            test-results/mpv/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -20,6 +20,8 @@
     "e2e/**/*",
     "e2e-syncplay/**/*",
     "e2e-shared-library/**/*",
+    "e2e-mpv/**/*",
+    "playwright.mpv.config.ts",
     "src/shared/types/**/*.d.ts",
     "src/preload/types.d.ts",
     "src/main/env.d.ts",

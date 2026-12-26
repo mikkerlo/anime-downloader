@@ -265,28 +265,25 @@ describe('two-peer syncplay harness', () => {
     expect(el.currentTime).toBeCloseTo(646, 6)
   })
 
-  it("hands back a reload's pause before the metadata that reopens the gate", () => {
+  it('reloads to paused with no pause event, and holds metadata behind a queued play', () => {
     // This case passes `bindGapMs: 0` explicitly, and is the only one in the
     // suite that depends on the zero gap — the harness default is 500, which
     // would carry `loadedmetadata` past both of the 50 ms ticks sampled below
-    // and empty the second batch. At a zero gap the HAVE_METADATA transition
-    // used to be applied inside the same `tick()` that handed back the `pause`
-    // `reload()` queued, so the caller — which dispatches a whole batch *after*
-    // `tick()` returns — ran `onLocalPause` with the element already reporting
-    // HAVE_METADATA. That is the inverse of a real element, where the load's
-    // queued tasks run before the task that reaches HAVE_METADATA, and it is
-    // the ordering this seam exists to model: the pause has to arrive at
-    // `readyState` 0, which is what `hasAnnounceablePosition()`
-    // (`src/renderer/src/composables/use-syncplay-client.ts:865`) and
-    // `onLocalPause`'s own `readyState > 0` conjunct are both reading.
+    // and empty the second batch.
     //
-    // Before the fix this read `[['pause', 'loadedmetadata'], []]` with
-    // `readyState` 1 on the first batch. `readyStates` alone cannot tell the
-    // two apart — it is `[1, 0, 1]` either way — so the batching is the
-    // assertion, and the `readyState` sampled per batch is what the guards
-    // downstream would have seen.
+    // Two facts about Chromium's load algorithm. It sets `paused` without a
+    // `pause` event (#823; the model used to queue one), so a reload never
+    // reaches `onLocalPause`. And a `play()` made right after the rebind has its
+    // `play` queued before the task that reaches HAVE_METADATA, so the handler
+    // runs at `readyState` 0, which is what `hasAnnounceablePosition()`
+    // (`src/renderer/src/composables/use-syncplay-client.ts:865`) is reading. At
+    // a zero gap, `tick()` without its hold-back would hand both back in one
+    // batch, at `readyState` 1. `readyStates` can't tell the two apart, so the
+    // batching and the `readyState` sampled per batch are the assertion.
     const el = new HarnessVideo({ position: 100, paused: false, bindGapMs: 0 })
     el.reload('harness://ep-8')
+    expect(el.paused).toBe(true)
+    void el.play()
 
     const batches: { events: string[]; readyStateAtDelivery: number }[] = []
     for (let i = 0; i < 2; i += 1) {
@@ -298,7 +295,7 @@ describe('two-peer syncplay harness', () => {
     }
 
     expect(batches).toEqual([
-      { events: ['pause'], readyStateAtDelivery: 0 },
+      { events: ['play'], readyStateAtDelivery: 0 },
       { events: ['loadedmetadata'], readyStateAtDelivery: 1 }
     ])
     // The landing is deferred, never dropped, and it still moves `readyState`.
@@ -376,7 +373,7 @@ describe('two-peer syncplay harness', () => {
     // here, and refreshing it would quietly turn it into a claim about one that
     // does. The counterfactual that shipped with
     // the rename covers the opt-out at
-    // `syncplay-two-peer-loop.test.ts:288 ("bindGapMs: 0")`, which shows the zero
+    // `syncplay-two-peer-loop.test.ts:283 ("bindGapMs: 0")`, which shows the zero
     // gap stayed reachable — not that the default it opts out of is the right one.
     //
     // "Reload site" rather than "seat", because the two populations differ and
@@ -386,7 +383,7 @@ describe('two-peer syncplay harness', () => {
     // `syncplay-two-peer-episode-change.test.ts`'s `seatPair` nor the joiner in
     // the adoption file's switch fixture. All of them are inert, for one
     // reason: `bindGapMs` is read in exactly one place,
-    // `test/helpers/syncplay-two-peer.ts:433-434 ("this.metadataDueAt = Date.now() + this.bindGapMs")`
+    // `test/helpers/syncplay-two-peer.ts:432-433 ("this.metadataDueAt = Date.now() + this.bindGapMs")`
     // inside `HarnessVideo.reload()`, and a peer that never reloads never
     // reaches it. So the value they inherit is unobservable rather than
     // pinned, and moving the default cannot red them. #486 added the first
@@ -403,12 +400,10 @@ describe('two-peer syncplay harness', () => {
     // band is what the batching can actually resolve: a positive gap is clean iff
     // `k = ceil(bindGapMs / HEARTBEAT_MS) === 1`, `HEARTBEAT_MS` being 1000
     // (`src/main/syncplay.ts:20 ("const HEARTBEAT_MS = 1000")`), but a gap shorter
-    // than one step is invisible here — a reload queues `pause`, and `tick()`
-    // holds metadata back while that queue is non-empty
-    // (`test/helpers/syncplay-two-peer.ts:470 ("this.queued.length === 0")`), so
-    // 0 and 300 both land in the second batch and read the same. Landing in the
-    // *third* of three 200 ms steps is what says the gap outlived a step it was
-    // given the chance to beat. The case therefore holds for a gap in (400, 600]
+    // than one step is invisible here: 0 and 200 both land in the first batch
+    // and read the same. Landing in the *third* of three 200 ms steps is what
+    // says the gap outlived two steps it was given the chance to beat. The case
+    // therefore holds for a gap in (400, 600]
     // and reds on both sides: on a revert to the old `0` default, and on any
     // `k >= 2` one — 3000 is `k = 3`, which was mid-drag, the regime where #360
     // pulled the non-switching peer backwards. #486's forced seek to 0 retired
@@ -423,7 +418,7 @@ describe('two-peer syncplay harness', () => {
       batches.push(el.tick())
     }
 
-    expect(batches).toEqual([['pause'], [], ['loadedmetadata']])
+    expect(batches).toEqual([[], [], ['loadedmetadata']])
     // And the landing moved the gate rather than merely being queued behind it.
     expect(el.readyState).toBe(1)
   })
@@ -741,7 +736,7 @@ const CALL_NEEDLE = 'goToEpisode('
  * this guard added any of its own. On trunk `f33fac1d`, three of the thirteen
  * raw matches were not call sites: two prose mentions in
  * `syncplay-two-peer-episode-change.test.ts`, and
- * `test/services/syncplay-two-peer-loop.test.ts:676` is the expected
+ * `test/services/syncplay-two-peer-loop.test.ts:671` is the expected
  * error string of the rejection guard whose call site on the line *above* it
  * must stay counted. That adjacency is the sharpest single test of this pass.
  *
@@ -762,9 +757,9 @@ const CALL_NEEDLE = 'goToEpisode('
  * comment, and that is not a refinement — it decides the number. The glob
  * carries 16 `harness://` string literals — the mention on this line is prose,
  * not a seventeenth — at
- * `test/services/syncplay-two-peer-loop.test.ts:557`,
- * `test/services/syncplay-two-peer-loop.test.ts:588`,
- * `test/services/syncplay-two-peer-loop.test.ts:636`,
+ * `test/services/syncplay-two-peer-loop.test.ts:552`,
+ * `test/services/syncplay-two-peer-loop.test.ts:583`,
+ * `test/services/syncplay-two-peer-loop.test.ts:631`,
  * `test/services/syncplay-two-peer-adoption.test.ts:325`,
  * `test/services/syncplay-two-peer-adoption.test.ts:424` and elsewhere. A
  * quote-unaware `//` rule truncates `toEqual(['harness:` mid-expression and
@@ -781,8 +776,8 @@ const CALL_NEEDLE = 'goToEpisode('
  * Inherited precondition, and the reason it is written down: a regex literal
  * carrying a quote, a `//` or a `/*` desynchronises this pass, silently. It
  * holds on this tree — the only regex literals in the glob are
- * `test/services/syncplay-two-peer-loop.test.ts:316`,
- * `test/services/syncplay-two-peer-loop.test.ts:326` and `AWAITED_PREFIX`
+ * `test/services/syncplay-two-peer-loop.test.ts:313`,
+ * `test/services/syncplay-two-peer-loop.test.ts:323` and `AWAITED_PREFIX`
  * below, and neither `/not re-entrant/` nor `/whole number of slices/` carries
  * any of the three, nor does the classifier's own prefix pattern — the note
  * beside it says so, because it is the one literal here that could plausibly

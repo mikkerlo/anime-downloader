@@ -506,11 +506,8 @@ describe('a quality switch right after a pause (#498)', () => {
       return el
     }
 
-    // Solo rather than in the room on purpose: `HarnessVideo.reload()` queues a
-    // `pause` for a playing element, which `onLocalPause` takes as intent and
-    // which then outvotes the restore. That is the harness's reload model, older
-    // than #498 and the same with or without the disarm, so a room case here
-    // would pin it rather than the restore.
+    // Solo, so the only events are the element's own: the reload fires no
+    // `pause` (#823), and the `play` is the restore's.
     it('keeps playing across a switch taken while playing', () => {
       const el = new HarnessVideo({
         position: ROOM_START,
@@ -521,7 +518,7 @@ describe('a quality switch right after a pause (#498)', () => {
       selectQuality(el, null, 'harness://solo/360p')
       el.readyState = HAVE_ENOUGH_DATA
       expect(el.paused).toBe(false)
-      expect(el.tick()).toEqual(['pause', 'play', 'seeked'])
+      expect(el.tick()).toEqual(['play', 'seeked'])
       expect(el.currentTime).toBe(ROOM_START)
     })
 

@@ -255,6 +255,10 @@ const subs = useSubtitles({
 const { activeSubtitleContent, destroySubtitles, waitingForSubtitles } = subs;
 // mpv beside Built-in (#825), behind Settings > Debug. `openInEngine` decides at
 // every source change which of the two plays.
+const SHADERS_OFF_MESSAGE = {
+  'too-slow': 'Anime4K is off for now: the graphics card can’t keep up with it.',
+  failed: 'Anime4K is off for now: its shaders don’t run on this graphics card.'
+};
 const settingsStore = useSettingsStore();
 const mpv = useMpvEngine({
   isEnabled: () => settingsStore.mpvPreview,
@@ -267,8 +271,20 @@ const mpv = useMpvEngine({
       height: px(box?.height || window.innerHeight)
     };
   },
-  subtitles: activeSubtitleContent
+  subtitles: activeSubtitleContent,
+  onShadersOff: (why) => {
+    mpvShadersOff.value = true;
+    showNavToast(SHADERS_OFF_MESSAGE[why], 8000);
+  }
 });
+// Anime4K (#829): one setting for both engines. mpv runs the original shaders
+// itself, and where they are too slow they are off for this player only.
+const mpvShadersOff = ref(false);
+const enginePreset = computed(() =>
+  mpv.active.value && mpvShadersOff.value ? 'off' : anime4kPreset.value
+);
+const canUseShaders = computed(() => webgpuAvailable.value || mpv.active.value);
+watch(enginePreset, (preset) => mpv.media.setShaders(preset));
 
 // mpv draws the subtitles into its own picture.
 const initSubtitles = (video: HTMLVideoElement): void => {
@@ -1978,7 +1994,15 @@ function openInEngine(filePath: string): void {
     mpv.close();
     syncplay.bumpPlaybackSourceGeneration();
     const video = videoRef.value;
-    if (video) applyVolume(video);
+    if (!video) return;
+    applyVolume(video);
+    video.addEventListener(
+      'loadedmetadata',
+      () => {
+        if (!mpv.active.value) void a4k.startPipeline();
+      },
+      { once: true }
+    );
     return;
   }
   mpv.open(filePath);
@@ -2329,7 +2353,7 @@ function onPlayerAction(action: PlayerAction): void {
 }
 usePlayerKeyboard({
   shortcuts: playerShortcuts,
-  webgpuAvailable,
+  shadersAvailable: canUseShaders,
   onAction: onPlayerAction
 });
 
@@ -2341,7 +2365,7 @@ watch(anime4kPreset, async (newPreset) => {
   if (newPreset === 'off') {
     a4k.stopPipeline();
   } else if (mpv.active.value) {
-    // Built-in's shaders; mpv gets its own with #829.
+    // Built-in's pipeline. mpv has the preset from the watch on `enginePreset`.
     return;
   } else if (webgpuAvailable.value && videoRef.value?.videoWidth) {
     await a4k.startPipeline();
@@ -2349,6 +2373,8 @@ watch(anime4kPreset, async (newPreset) => {
 });
 
 function selectPreset(preset: 'off' | 'mode-a' | 'mode-b' | 'mode-c'): void {
+  // Picking one again is asking for another try.
+  mpvShadersOff.value = false;
   anime4kPreset.value = preset;
   showPresetMenu.value = false;
 }
@@ -3932,19 +3958,15 @@ const bufferedProgress = computed(() => {
 
           <!-- Anime4K preset -->
           <Anime4KMenu
-            v-if="webgpuAvailable && !mpv.active.value"
+            v-if="canUseShaders"
             :open="showPresetMenu"
-            :preset="anime4kPreset"
-            :preset-label="presetLabel"
+            :preset="enginePreset"
+            :preset-label="enginePreset === 'off' ? 'A4K Off' : presetLabel"
             :gpu-name="gpuName"
             @toggle-menu="showPresetMenu = !showPresetMenu"
             @select="selectPreset($event)"
           />
-          <div
-            v-else-if="!webgpuAvailable"
-            class="no-gpu-hint"
-            title="WebGPU not available — Anime4K shaders disabled"
-          >
+          <div v-else class="no-gpu-hint" title="WebGPU not available — Anime4K shaders disabled">
             No GPU
           </div>
 

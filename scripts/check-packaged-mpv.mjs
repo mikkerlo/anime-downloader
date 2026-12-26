@@ -65,6 +65,18 @@ export function foreignDlls(names, inSystem32) {
 /** Runtimes that sit in System32 only after some installer has put them there. */
 export const isRedistributable = (name) => /^(vcruntime|msvcp|msvcr|concrt|vcomp|mfc)\d/.test(name)
 
+const CRATE = join(import.meta.dirname, '..', 'native', 'mpv')
+
+/** What the package has to carry beside the two binaries and doesn't. */
+export function missingResources(dir) {
+  const wanted = [
+    ...readdirSync(join(CRATE, 'shaders')).map((name) => join('shaders', name)),
+    'shaders-LICENSE.Anime4K',
+    join('fonts', FONT)
+  ]
+  return wanted.filter((file) => !existsSync(join(dir, file)))
+}
+
 async function status(exe, software) {
   const { _electron } = await import('playwright')
   const profile = mkdtempSync(join(tmpdir(), 'anime-dl-mpv-check-'))
@@ -106,7 +118,7 @@ async function main(dist) {
       continue
     }
     const dir = join(dist, name, 'resources', 'mpv')
-    if (!existsSync(join(dir, 'fonts', FONT))) fail(`the subtitle font ${FONT} is missing`)
+    for (const file of missingResources(dir)) fail(`${join(dir, file)} is missing`)
     for (const file of [ADDON, LIBRARY]) {
       const path = join(dir, file)
       if (!existsSync(path)) {

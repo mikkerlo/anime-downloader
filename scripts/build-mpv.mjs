@@ -25,6 +25,9 @@ if (process.platform !== 'win32' || process.arch !== 'x64') {
   // The font for subtitles whose own nobody has (#826). mpv reads every file in
   // that folder as a font, so the licence is next to it.
   cpSync(join(crate, 'fonts'), join(dist, 'fonts'), { recursive: true })
-  copyFileSync(join(crate, 'fonts-LICENSE.OFL'), join(dist, 'fonts-LICENSE.OFL'))
+  // Anime4K v4.0.1 (#829).
+  cpSync(join(crate, 'shaders'), join(dist, 'shaders'), { recursive: true })
+  for (const licence of ['fonts-LICENSE.OFL', 'shaders-LICENSE.Anime4K'])
+    copyFileSync(join(crate, licence), join(dist, licence))
   console.log(`[build-mpv] ${join(dist, 'anime-dl-mpv.node')}`)
 }

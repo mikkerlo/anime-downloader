@@ -117,6 +117,7 @@ export function register({
   downloadManager,
   playerLockService,
   playerPresenceService,
+  mpvPlayerService,
   getFfmpegPath,
   attachedLibraryService,
   subtitleCache
@@ -189,8 +190,11 @@ export function register({
   ipcMain.handle(CHANNELS.PLAYER_OPENED, (_event, filePath: string) => {
     if (typeof filePath === 'string' && filePath) playerLockService.open(filePath)
   })
-  ipcMain.handle(CHANNELS.PLAYER_CLOSED, (_event, filePath: string) => {
-    if (typeof filePath === 'string' && filePath) playerLockService.close(filePath)
+  ipcMain.handle(CHANNELS.PLAYER_CLOSED, async (_event, filePath: string) => {
+    if (typeof filePath !== 'string' || !filePath) return
+    // The release can rename or delete the file, and mpv may still have it open.
+    await mpvPlayerService.settled()
+    playerLockService.close(filePath)
   })
   // Merge hold (#516): any open player view — local, CDN or Syncplay — holds
   // new merges. Counted per sender so a crashed or reloaded renderer releases

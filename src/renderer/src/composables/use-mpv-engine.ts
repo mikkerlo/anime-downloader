@@ -1,0 +1,84 @@
+// The mpv engine beside Built-in in one player (#825): which file it takes, and
+// opening and closing it. Everything else goes through `media`, like Built-in.
+
+import {
+  getCurrentScope,
+  onScopeDispose,
+  readonly,
+  ref,
+  watch,
+  type DeepReadonly,
+  type Ref
+} from 'vue'
+import { VIDEO_EXT_RE } from '@shared/episode-files'
+import { MpvMedia } from '../lib/mpv-media'
+
+export function useMpvEngine(deps: {
+  /** The setting is on and the app has libmpv. */
+  isEnabled: () => boolean
+  /** Watch Together plays through Built-in until #830. */
+  isInRoom: () => boolean
+  /** The picture's size in physical pixels. */
+  getSize: () => { width: number; height: number }
+  /** Subtitles from outside the file, as text, or ''. */
+  subtitles: Ref<string>
+}): {
+  media: MpvMedia
+  /** mpv owns the source now. */
+  active: DeepReadonly<Ref<boolean>>
+  /** Whether a source plays through mpv. `''` is a stream, and Built-in's. */
+  takes: (filePath: string) => boolean
+  open: (filePath: string) => void
+  /** Hands the source over to Built-in, or ends it with the player. */
+  close: () => void
+} {
+  const active = ref(false)
+  const media = new MpvMedia({ send: (intent) => window.api.mpvSend(intent) })
+  const unsubscribe = [
+    window.api.onMpvReport((report) => media.onReport(report)),
+    window.api.onMpvLost((reason) => media.fail(reason))
+  ]
+
+  let opened = { number: 0, subtitles: '' }
+  let current = 0
+  // A change while the file plays. The ones an open brings are in it already.
+  watch(deps.subtitles, (text) => {
+    if (!active.value || opened.number !== current || opened.subtitles === text) return
+    opened.subtitles = text
+    media.setSubtitles(text)
+  })
+
+  function open(filePath: string): void {
+    active.value = true
+    const number = (current = media.open())
+    // The player writes the new subtitles right after the new path, still in the
+    // same task, so they are read at its end.
+    void Promise.resolve()
+      .then(() => {
+        opened = { number, subtitles: deps.subtitles.value }
+        const { subtitles } = opened
+        return window.api.mpvOpen({ open: number, path: filePath, subtitles, ...deps.getSize() })
+      })
+      .then((result) => {
+        if (!result.ok) media.fail(result.reason, number)
+      })
+      .catch((err) => media.fail(String(err), number))
+  }
+
+  function close(): void {
+    if (!active.value) return
+    active.value = false
+    media.clear()
+    void window.api.mpvClose()
+  }
+
+  if (getCurrentScope()) onScopeDispose(() => unsubscribe.forEach((off) => off()))
+
+  return {
+    media,
+    active: readonly(active),
+    takes: (filePath) => VIDEO_EXT_RE.test(filePath) && deps.isEnabled() && !deps.isInRoom(),
+    open,
+    close
+  }
+}

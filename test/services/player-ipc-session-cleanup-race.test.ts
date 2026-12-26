@@ -147,6 +147,7 @@ describe('player.ipc — session reaping across a close (#280)', () => {
       smotretApi: {},
       coldStorageService: {},
       mp4StatsService: {},
+      mpvPlayerService: { settled: async () => {} },
       playerLockService: {
         open: (): void => {},
         close: (f: string): void => void closedFiles.push(f)

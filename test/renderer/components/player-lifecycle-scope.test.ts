@@ -1951,6 +1951,12 @@ describe('#280 (4) — the unmount side of the compensating cleanup', () => {
     expect(save).toBeGreaterThan(flag)
   })
 
+  it('checks the previous episode’s 60 s mark itself, no media event does it after the close', () => {
+    // Until #823 the teardown `load()`'s late `timeupdate` still reached
+    // `onTimeUpdate`, the only caller, and marked it.
+    expect(unmountedBody()).toMatch(/^ {2}maybeMarkPendingPrevWatched\(\);$/m)
+  })
+
   it('widens the teardown cleanup with the mkvPreparesInFlight COUNT, not a boolean latch', () => {
     // Covers the window where main registered and spawned a session but the
     // reply that assigns `streamSessionId` has not landed — both other terms

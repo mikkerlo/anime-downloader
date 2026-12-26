@@ -9,7 +9,8 @@ import { FFMPEG } from './helpers/tick-fixture'
  * The two source changes inside one open player, on downloaded MP4s (#823): a
  * translation switch at 2:00 goes on from 2:00, and Next while playing starts
  * the new episode at 0, playing. Then `watchProgress` holds one row for each
- * episode, with that episode's own position and translation.
+ * episode, with that episode's own position and translation. Closing the paused
+ * player more than 60 s after Next marks the previous episode watched.
  *
  * Pinned on the built-in player first, because another engine has to reproduce
  * exactly this flow. No network, muted profile.
@@ -209,6 +210,18 @@ test('a translation switch keeps the position, and Next starts at 0, under the r
         ;(document.querySelector('video') as HTMLVideoElement).currentTime = 40
       })
       await untilPlaying(page, file(2, 'Other'))
+      // Paused, then a minute later closed: no `timeupdate` in between, so the
+      // close itself has to mark episode 1.
+      await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).pause())
+      await page.waitForTimeout(500)
+      const left = (await rows(page))['1']
+      expect(left.position).toBeGreaterThanOrEqual(SWITCH_AT)
+      expect(left.position).toBeLessThan(SWITCH_AT + 30)
+      expect(left.watched ?? false).toBe(false)
+      await page.evaluate(() => {
+        const now = Date.now.bind(Date)
+        Date.now = () => now() + 61_000
+      })
       // The title bar has hidden itself by now.
       await page.mouse.move(300, 300)
       await page.mouse.move(310, 310)
@@ -216,10 +229,9 @@ test('a translation switch keeps the position, and Next starts at 0, under the r
       await expect(page.locator('video')).toHaveCount(0)
 
       await expect.poll(async () => (await rows(page))['2']?.position ?? 0).toBeGreaterThan(39)
+      await expect.poll(async () => (await rows(page))['1'].watched).toBe(true)
       const saved = await rows(page)
       expect(Object.keys(saved).sort(), JSON.stringify(saved)).toEqual(['1', '2'])
-      expect(saved['1'].position).toBeGreaterThanOrEqual(SWITCH_AT)
-      expect(saved['1'].position).toBeLessThan(SWITCH_AT + 30)
       expect(saved['1'].translationId).toBe(92)
       expect(saved['2'].position).toBeLessThan(70)
       expect(saved['2'].translationId).toBe(92)

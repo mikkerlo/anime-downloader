@@ -65,9 +65,9 @@ export type SyncplayPlaybackTarget = 'play' | 'pause'
  *  echo establishes when it is consumed. See the registry block in
  *  `useSyncplayClient` for the full contract.
  *
- *  - `echo` — the room, the readiness gate, the MSE buffer machinery, the
- *    teardown pause. Consume the event and establish nothing: the caller has
- *    already written whatever intent it owns.
+ *  - `echo` — the room, the readiness gate, the MSE buffer machinery.
+ *    Consume the event and establish nothing: the caller has already written
+ *    whatever intent it owns.
  *  - `restore` — the `if (wasPlaying)` resumes across a quality/translation
  *    source swap. Carry the captured playing intent onto the new source, unless
  *    a newer user action or remote adoption superseded it.
@@ -211,8 +211,8 @@ export type SyncplayClient = SyncplayClientTail & {
   setSyncplayLocalReady: (ready: boolean) => void
   /** Register a pause/play this app performs itself — the readiness gate, a
    *  remote apply, an MSE buffer refill, a source-swap restore, an episode
-   *  start, the teardown pause — so the resulting element event is never
-   *  mistaken for the user's intent (#306).
+   *  start — so the resulting element event is never mistaken for the user's
+   *  intent (#306).
    *
    *  Call it immediately *before* the `pause()`/`play()`, and only when the call
    *  will actually change the element: registering a `pause()` on an

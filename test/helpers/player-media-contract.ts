@@ -18,8 +18,9 @@ export interface PlayerMediaRig {
   load(file: 'a' | 'b'): void
   /** Lets time pass and events be delivered. */
   advance(ms: number): Promise<void>
-  /** The events this media can fire at all. Omitted: every one of them. A media
-   *  that lacks some is held only to the order of the ones it has. */
+  /** For a test model only: the events it fires at all. It is held to the order
+   *  of those alone, so a short list passes many cases while checking little. An
+   *  engine the app plays through leaves this out and is held to every event. */
   readonly events?: readonly PlayerMediaEvent[]
   dispose(): void
 }
@@ -265,19 +266,44 @@ export const PLAYER_MEDIA_CONTRACT: readonly PlayerMediaContractCase[] = [
     }
   },
   {
-    name: 'play(): rejects when a source change interrupts it before there is data',
+    name: 'play(): rejects when a pause or a source change interrupts it before there is data',
     async run(p) {
       await p.readyPaused()
+      for (const by of ['a pause', 'a source change']) {
+        const settled: string[] = []
+        const play = (): void =>
+          void p.media.play().then(
+            () => settled.push('resolved'),
+            () => settled.push('rejected')
+          )
+        p.rig.load('b')
+        play()
+        // Already playing now, and still without data.
+        play()
+        if (by === 'a source change') p.rig.load('a')
+        p.media.pause()
+        await p.until(() => settled.length === 2, 'both promises')
+        p.ok(settled.join() === 'rejected,rejected', `play() interrupted by ${by}: ${settled}`)
+        await p.ready()
+      }
+    }
+  },
+  {
+    name: 'play(): with data, resolves although a source change drops its play event',
+    async run(p) {
+      await p.readyPaused()
+      const from = p.log.length
       let settled = ''
-      p.rig.load('b')
       p.media.play().then(
         () => (settled = 'resolved'),
         () => (settled = 'rejected')
       )
-      p.rig.load('a')
+      p.rig.load('b')
       p.media.pause()
       await p.until(() => settled !== '', 'the promise')
-      p.ok(settled === 'rejected', `the interrupted play() ${settled}`)
+      p.ok(settled === 'resolved', `play() with data ${settled}`)
+      await p.ready()
+      p.none(['play', 'playing'], from, 'play() and a source change in one task')
     }
   },
   {

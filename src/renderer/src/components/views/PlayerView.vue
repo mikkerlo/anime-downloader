@@ -3338,6 +3338,9 @@ onBeforeUnmount(() => {
   // Stream-skip detection cancel + signature-updated unsub + grace timer
   // cleanup all live inside useSkipMarkers' onBeforeUnmount.
   saveProgress(true);
+  // Next's 60 s rule, once more: `onTimeUpdate` may not have run since the
+  // minute passed (a paused player), and it doesn't run again (#823).
+  maybeMarkPendingPrevWatched();
   stopPrefetchPolling();
   if (prefetchSeekResumeTimer) clearTimeout(prefetchSeekResumeTimer);
   if (prefetchPausedForSeek && prefetchInFlight.value) {
@@ -3387,14 +3390,11 @@ onBeforeUnmount(() => {
   // Pause and release video
   const video = videoRef.value;
   if (video) {
-    // Register it: since #228 an *unregistered* pause moves room-mirror state
-    // (and, post-adoption, sends a pause) before the composable dies, so closing
-    // the player would pause the room on the way out. An `echo` — the teardown
-    // asserts no intent, it is dismantling the player. Guarded on `!paused` by
-    // the rule every site follows — registering a pause() on an already-paused
-    // element fires no event, leaves the operation outstanding for its TTL and
-    // swallows the next real pause inside it.
-    if (!video.paused) syncplay.beginProgrammaticPlayback('pause');
+    // Not registered with Watch Together: with the listeners off, the `pause`
+    // can't reach `onLocalPause` and pause the room on the way out (#228).
+    // Registering it would only leave an operation that no event consumes. Don't
+    // move this above the unbinding: then only the `load()` below would drop the
+    // event, because a source change cancels what is still queued.
     video.pause();
     // `src = ''` does not clear the source: an empty `src` attribute resolves
     // against the document URL, so `load()` selects the app's own index.html as

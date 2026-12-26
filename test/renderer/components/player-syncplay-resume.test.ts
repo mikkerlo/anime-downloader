@@ -325,13 +325,18 @@ describe('PlayerView — programmatic plays carry an operation kind (#306)', () 
     )
   })
 
-  it('registers the teardown pause as an echo, before the pause itself', () => {
+  it('keeps the teardown pause away from the room by unbinding first, not by registering it', () => {
     const body = SOURCE.slice(
       SOURCE.indexOf('onBeforeUnmount('),
       SOURCE.indexOf("video.removeAttribute('src');")
     )
-    expect(body).toContain("if (!video.paused) syncplay.beginProgrammaticPlayback('pause');")
-    expect(body.indexOf('beginProgrammaticPlayback')).toBeLessThan(body.indexOf('video.pause();'))
+    const unbind = body.indexOf('active.removeEventListener(type, handler)')
+    expect(unbind).toBeGreaterThan(-1)
+    expect(body.indexOf('video.pause();')).toBeGreaterThan(unbind)
+    // `onLocalPause` hangs on that table alone, and an operation registered here
+    // would have no event left to consume it.
+    expect(SOURCE).toContain("['pause', onPause],")
+    expect(body).not.toContain('beginProgrammaticPlayback')
   })
 })
 

@@ -67,7 +67,7 @@ const NOT_MODELLED: Record<string, string> = {
     'one fixed duration per element, and no error',
   'source change: emptied, timeupdate if the position was not 0, loadstart':
     'it fires none of the three',
-  'play(): rejects when a source change interrupts it before there is data':
+  'play(): rejects when a pause or a source change interrupts it before there is data':
     'every play() resolves',
   'seek at HAVE_NOTHING: above 0, sought once metadata loads':
     'a write lands after `seekLandMs` whatever the readyState, so `seeked` can come early',

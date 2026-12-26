@@ -64,12 +64,13 @@ export interface PlayerMediaError {
  * media disarms it and fires nothing**; the #348 and #498 guards rely on that.
  *
  * **`play()`.** From paused: `play`, then `waiting` if `readyState` is 2 or
- * less, otherwise `playing`. Already playing: no event, and it resolves. At the
- * end of the file it seeks to 0 first. The promise rejects if playback can't
- * start, or if a pause or a source change interrupts it while it still waits for
- * data; callers retract their registered operation on that. One accepted with
- * data and followed by a source change in the same task resolves, although its
- * `play` event is dropped.
+ * less, otherwise `playing`. Already playing: no event. At the end of the file it
+ * seeks to 0 first. **The promise** resolves at `readyState` 3 or more; below
+ * that it waits for data, also when already playing. It rejects if playback
+ * can't start, or if a pause or a source change interrupts that wait; callers
+ * retract their registered operation on that. Called at 3 or more and followed
+ * by a source change in the same task, it resolves, although its `play` event is
+ * dropped.
  *
  * **`pause()`.** From playing: `timeupdate`, then `pause`.
  *

@@ -9,6 +9,8 @@ type ApiMocks = {
   getEpisodesBatchCached: ReturnType<typeof vi.fn>
   downloadedEpisodesGet: ReturnType<typeof vi.fn>
   playerGetStreamUrl: ReturnType<typeof vi.fn>
+  playerFindLocalFile: ReturnType<typeof vi.fn>
+  ffmpegCheck: ReturnType<typeof vi.fn>
 }
 
 let api: ApiMocks
@@ -75,7 +77,9 @@ beforeEach(() => {
       streamUrl: 'https://cdn.example/stream.m3u8',
       subtitleContent: 'subs',
       availableStreams: [{ height: 1080, url: 'https://cdn.example/1080' }]
-    }))
+    })),
+    playerFindLocalFile: vi.fn(async () => null),
+    ffmpegCheck: vi.fn(async () => ({ available: true }))
   }
   ;(globalThis as { window?: { api: unknown } }).window = { api }
 })
@@ -268,5 +272,90 @@ describe('useOpenEpisode', () => {
     const payload = usePlayerStore().playerState
     expect(payload!.allEpisodes[0].downloadedTrIds).toEqual([600])
     expect(payload!.downloadedTrIds).toEqual([600])
+  })
+
+  // Files on disk by translation id; episode 1 has 600 (1080p) and 700 (720p).
+  function onDisk(files: Record<number, Partial<PlayerLocalFileResult>>): void {
+    api.downloadedEpisodesGet.mockResolvedValue({
+      '1': Object.keys(files).map((id) => ({ translationId: Number(id), author: 'A' }))
+    })
+    api.playerFindLocalFile.mockImplementation(async (_name, _ep, trId: number) =>
+      files[trId] ? { filePath: `/dl/${trId}.mp4`, subtitleContent: null, ...files[trId] } : null
+    )
+  }
+  const join = (translationId?: number): Promise<unknown> =>
+    useOpenEpisode().openEpisode({ animeId: 42, episodeInt: '1', translationId })
+
+  it('plays the downloaded file of the host translation instead of a stream', async () => {
+    onDisk({ 600: { subtitleContent: 'local subs' } })
+    expect(await join(600)).toEqual({ ok: true })
+    expect(usePlayerStore().playerState).toMatchObject({
+      filePath: '/dl/600.mp4',
+      streamUrl: '',
+      subtitleContent: 'local subs',
+      availableStreams: [],
+      translationId: 600,
+      episodeLabel: '1',
+      episodeIndex: 0,
+      malId: 35507
+    })
+    // The anime id finds a copy on an attached drive too.
+    expect(api.playerFindLocalFile).toHaveBeenCalledWith(
+      'Classroom of the Elite',
+      '1',
+      600,
+      '1 серия',
+      42
+    )
+    expect(api.playerGetStreamUrl).not.toHaveBeenCalled()
+  })
+
+  it('streams the host translation when only another one is downloaded', async () => {
+    onDisk({ 600: {} })
+    expect(await join(700)).toEqual({ ok: true })
+    expect(usePlayerStore().playerState).toMatchObject({ filePath: '', translationId: 700 })
+  })
+
+  it('plays another downloaded translation before other streams when the host one has none', async () => {
+    onDisk({ 700: {} })
+    api.playerGetStreamUrl.mockResolvedValueOnce(null)
+    expect(await join(600)).toEqual({ ok: true })
+    expect(usePlayerStore().playerState).toMatchObject({
+      filePath: '/dl/700.mp4',
+      translationId: 700
+    })
+    expect(api.playerGetStreamUrl).toHaveBeenCalledTimes(1)
+  })
+
+  it('prefers a downloaded file when no translation is asked for', async () => {
+    onDisk({ 700: {} })
+    expect(await join()).toEqual({ ok: true })
+    expect(usePlayerStore().playerState!.filePath).toBe('/dl/700.mp4')
+  })
+
+  it.each([
+    ['a file still downloading', { isPartial: true }, true],
+    ['an .mkv without ffmpeg', { filePath: '/dl/600.mkv' }, false]
+  ])('streams instead of %s', async (_what, file, ffmpeg) => {
+    onDisk({ 600: file })
+    api.ffmpegCheck.mockResolvedValue({ available: ffmpeg })
+    expect(await join(600)).toEqual({ ok: true })
+    expect(usePlayerStore().playerState).toMatchObject({ filePath: '', translationId: 600 })
+  })
+
+  it('plays an .mkv when ffmpeg is there', async () => {
+    onDisk({ 600: { filePath: '/dl/600.mkv' } })
+    expect(await join(600)).toEqual({ ok: true })
+    expect(usePlayerStore().playerState!.filePath).toBe('/dl/600.mkv')
+  })
+
+  it('streams when the file is gone from disk or the lookup fails', async () => {
+    onDisk({ 600: {} })
+    api.playerFindLocalFile.mockResolvedValueOnce(null)
+    expect(await join(600)).toEqual({ ok: true })
+    expect(usePlayerStore().playerState!.filePath).toBe('')
+    api.playerFindLocalFile.mockRejectedValueOnce(new Error('EIO'))
+    expect(await join(600)).toEqual({ ok: true })
+    expect(usePlayerStore().playerState!.filePath).toBe('')
   })
 })

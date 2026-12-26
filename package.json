@@ -14,6 +14,8 @@
     "pack:win": "electron-vite build && electron-builder --win --dir",
     "pack:linux": "electron-vite build && electron-builder --linux --dir",
     "pack:mac": "electron-vite build && electron-builder --mac --dir",
+    "build:mpv": "node scripts/build-mpv.mjs",
+    "fetch:mpv": "node scripts/fetch-libmpv.mjs",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck:test": "vue-tsc --noEmit -p tsconfig.test.json",
@@ -48,7 +50,18 @@
         "portable",
         "nsis"
       ],
-      "icon": "resources/icon.ico"
+      "icon": "resources/icon.ico",
+      "extraResources": [
+        {
+          "from": "native/mpv/dist/win32-x64",
+          "to": "mpv",
+          "filter": [
+            "anime-dl-mpv.node",
+            "libmpv-2.dll",
+            "LICENSE.LGPL"
+          ]
+        }
+      ]
     },
     "portable": {
       "artifactName": "Anime-DL-${version}-${arch}-portable.${ext}"

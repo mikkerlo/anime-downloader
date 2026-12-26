@@ -28,6 +28,7 @@ import type { Mp4StatsService } from '../services/mp4-stats'
 import type { PlayerLockService } from '../services/player-lock'
 import type { SubtitleCache } from '../services/subtitle-cache'
 import type { PlayerPresenceService } from '../services/player-presence'
+import type { MpvService } from '../mpv-host'
 import type { OfflineService } from '../services/offline'
 import type { RecentWatchIndex } from '../lib/recent-watch'
 import type { AttachedLibraryService } from '../services/attached-library'
@@ -51,6 +52,7 @@ import * as settingsRouter from './settings.ipc'
 import * as watchProgressRouter from './watch-progress.ipc'
 import * as autoDownloadRouter from './auto-download.ipc'
 import * as playerRouter from './player.ipc'
+import * as mpvRouter from './mpv.ipc'
 import * as syncplayRouter from './syncplay.ipc'
 import * as debugRouter from './debug.ipc'
 import * as offlineRouter from './offline.ipc'
@@ -209,6 +211,8 @@ export interface AppDeps {
   subtitleCache: SubtitleCache
   /** Whether any player view is open — holds new merges (#516). */
   playerPresenceService: PlayerPresenceService
+  /** libmpv in its own process (#824). Main never loads it. */
+  mpvService: MpvService
   /** Offline state (#567): Work offline, auto-detect, and the gates that read it. */
   offlineService: OfflineService
   /** Titles watched in the last 90 days, part of the anime-cache scope (#570). */
@@ -281,6 +285,7 @@ function registerAllRouters(deps: AppDeps): void {
   watchProgressRouter.register(deps)
   autoDownloadRouter.register(deps)
   playerRouter.register(deps)
+  mpvRouter.register(deps)
   syncplayRouter.register(deps)
   debugRouter.register(deps)
   offlineRouter.register(deps)

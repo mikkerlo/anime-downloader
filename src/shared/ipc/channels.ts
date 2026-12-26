@@ -115,6 +115,9 @@ export const CHANNELS = {
   PREPARE_OFFLINE_GET_STATE: 'prepare-offline:get-state',
   PREPARE_OFFLINE_START: 'prepare-offline:start',
 
+  // mpv
+  MPV_GET_STATUS: 'mpv:get-status',
+
   // Player
   PLAYER_CHECK_FILE: 'player:check-file',
   PLAYER_CLEANUP_REMUX: 'player:cleanup-remux',

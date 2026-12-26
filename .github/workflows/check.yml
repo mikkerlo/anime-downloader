@@ -118,6 +118,7 @@ jobs:
         run: |
           npm run fetch:mpv
           npm run build:mpv
+          npm run notices:mpv -- --check
 
       # On the software graphics device: the runner has no graphics card.
       - name: Test the mpv module
@@ -176,13 +177,6 @@ jobs:
           $zips = @(Get-ChildItem -Path dist -Filter *.zip)
           if ($zips.Count -eq 0) { throw 'no dist/*.zip to extract' }
           $zips | ForEach-Object { Expand-Archive -LiteralPath $_.FullName -DestinationPath dist/extracted }
-
-      # Anybody can download a pull request's build. mpv's official library contains
-      # GPL code and must not be handed out; #834 replaces it and removes this step.
-      - name: Take libmpv out of the downloadable build
-        if: matrix.platform == 'win'
-        shell: pwsh
-        run: Remove-Item -LiteralPath dist/extracted/resources/mpv/libmpv-2.dll
 
       - uses: actions/upload-artifact@v7
         with:

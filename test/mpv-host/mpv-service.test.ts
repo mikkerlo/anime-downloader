@@ -32,7 +32,7 @@ class FakeProcess extends EventEmitter {
 describe('createMpvService', () => {
   let dir: string
   let made: FakeProcess[]
-  let files: { addon: string; library: string }
+  let files: { addon: string; library: string; notices: string }
 
   const service = (over: Partial<MpvServiceDeps> = {}) =>
     createMpvService({
@@ -49,7 +49,7 @@ describe('createMpvService', () => {
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpv-service-'))
-    files = { addon: path.join(dir, 'a.node'), library: path.join(dir, 'l.dll') }
+    files = { addon: path.join(dir, 'a.node'), library: path.join(dir, 'l.dll'), notices: 'n.txt' }
     fs.writeFileSync(files.addon, 'x')
     fs.writeFileSync(files.library, 'x')
     made = []
@@ -60,6 +60,11 @@ describe('createMpvService', () => {
     const mpv = service({ files: null })
     expect(await mpv.getStatus(true)).toEqual({ state: 'unsupported-platform' })
     expect(made).toHaveLength(0)
+  })
+
+  it('names the notices only where there is a library', () => {
+    expect(service().noticesFile()).toBe('n.txt')
+    expect(service({ files: null }).noticesFile()).toBeNull()
   })
 
   it('starts no process just to answer whether the files are there', async () => {

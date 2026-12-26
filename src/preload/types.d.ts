@@ -62,6 +62,8 @@ interface Api {
   mpvGetStatus: (load: boolean) => Promise<MpvStatus>
   /** Plays a file through mpv in this page, in place of the one before (#825). */
   mpvOpen: (request: MpvOpenRequest) => Promise<MpvOpenResult>
+  /** Opens the notices of the shipped mpv in the system's text viewer. */
+  mpvOpenNotices: () => Promise<boolean>
   /** Resolves once mpv has let go of the file. */
   mpvClose: () => Promise<void>
   /** The mpv process ended or its picture is gone for good, with the reason. */

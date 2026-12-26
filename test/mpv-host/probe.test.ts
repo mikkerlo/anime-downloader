@@ -5,7 +5,7 @@ import { probe } from '../../src/main/mpv-host/probe'
 
 const request = {
   type: 'probe' as const,
-  files: { addon: 'C:\\a.node', library: 'C:\\l.dll' },
+  files: { addon: 'C:\\a.node', library: 'C:\\l.dll', notices: 'n.txt' },
   adapter: { software: true }
 }
 

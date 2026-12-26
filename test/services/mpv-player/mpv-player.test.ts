@@ -61,7 +61,7 @@ let page: FakePage
 
 const service = (over: Partial<MpvPlayerDeps> = {}): ReturnType<typeof createMpvPlayerService> =>
   createMpvPlayerService({
-    files: { addon: path.join(dir, 'a.node'), library: path.join(dir, 'l.dll') },
+    files: { addon: path.join(dir, 'a.node'), library: path.join(dir, 'l.dll'), notices: 'n.txt' },
     fork: () => {
       const child = new FakeProcess((r) => answer(r))
       made.push(child)

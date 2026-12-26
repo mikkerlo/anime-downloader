@@ -62,9 +62,21 @@ Both put their files in `native/mpv/dist/win32-x64`. In a checkout the app reads
 
 Building needs `rustup` and Microsoft's C++ build tools. `rust-toolchain.toml` names the Rust version, and `rustup` installs it on the first call.
 
-**What it costs everybody on Windows** (measured with 7.11.11): the installer grows from 127.7 to 168.2 MB. The portable version unpacks itself on every start and took 2.50 s to its first page instead of 2.20 s, on a fast PC.
+**What it costs everybody on Windows** (measured with 7.11.11, packed like a release): the installer grows from 118.9 to 126.7 MB. The portable version unpacks itself on every start and took 5.6 s to its first page instead of 5.2 s.
 
-**The library** is mpv's official `-lgpl` build of v0.42.0 (`scripts/fetch-libmpv.mjs`), **for development only**. It contains GPL code (libzvbi) and must not be handed out: `check.yml` takes it out of the builds that a pull request offers for download. #841 makes the app's own build, and #834 switches to it and adds the notices. **No version with libmpv may ship before that.**
+**The library** is the app's own build, from [anime-dl-libmpv](https://github.com/mikkerlo/anime-dl-libmpv) (#841): LGPL version 3 as a whole, and only what the player needs. `scripts/fetch-libmpv.mjs` pins the release by SHA-256. mpv's official `-lgpl` build can't ship, because it contains GPL code (libzvbi). The library has its own repository because `electron-updater` reads this one's latest release.
+
+**The notices** (#834) are `native/mpv/THIRD-PARTY-NOTICES.txt`, shipped as `resources/mpv/THIRD-PARTY-NOTICES.txt` and opened by Settings > General > Current version > Licences. `npm run notices:mpv` writes the file from the library's release, `cargo metadata`, the font and the shaders. The Windows leg of `check.yml` runs it with `--check` and fails when the file is out of date.
+
+### Updating mpv or FFmpeg
+
+The library opens files from the internet, so security fixes matter. **The owner of this repository** follows [mpv's releases](https://github.com/mpv-player/mpv/releases) and [FFmpeg's security page](https://ffmpeg.org/security.html).
+
+1. In `anime-dl-libmpv`: change the commits in `manifest.json`, raise `version`, and tag it. Its workflow builds, checks every licence, plays every format on Windows and publishes.
+2. Here: put the release and its SHA-256 (from `SHA256SUMS`) into `scripts/fetch-libmpv.mjs`, and run `npm run fetch:mpv` and `npm run notices:mpv`.
+3. `npm run test:mpv-player` on Windows, and CI.
+
+A release there is never deleted or changed: the licence wants the source available for as long as an app with the library is.
 
 ## Playing a file (#825)
 

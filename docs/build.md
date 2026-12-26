@@ -14,7 +14,7 @@ Dependencies: electron-vite bundles everything except electron-store (excluded f
 
 ## libmpv (#824)
 
-The Windows package carries `resources/mpv`: the native module built from `native/mpv` and the pinned `libmpv-2.dll`. `check.yml` runs `npm run fetch:mpv` and `npm run build:mpv` on its Windows leg before packaging, and `scripts/check-packaged-mpv.mjs` on every leg after it. `release.yml` doesn't yet: a release has no libmpv in it until the app has its own build (#834). A pull request that changes `native/**` or an mpv script also builds the installer, which otherwise only a release does. Details are in [libmpv](mpv.md).
+The Windows package carries `resources/mpv`: the native module built from `native/mpv` and the pinned `libmpv-2.dll`. Both workflows run `npm run fetch:mpv` and `npm run build:mpv` on their Windows leg before packaging, and `scripts/check-packaged-mpv.mjs` on every leg after it. A pull request that changes `native/**` or an mpv script also builds the installer, which otherwise only a release does. Details are in [libmpv](mpv.md).
 
 ## Artifact naming
 

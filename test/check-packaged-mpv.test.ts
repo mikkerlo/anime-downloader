@@ -80,7 +80,7 @@ describe('fetch-libmpv', () => {
   })
 
   it('refuses any other bytes and leaves nothing behind', async () => {
-    expect(() => verify(Buffer.from('changed'))).toThrow(/expected SHA-256 8e5f7743/)
+    expect(() => verify(Buffer.from('changed'))).toThrow(`expected SHA-256 ${LIBMPV.sha256}`)
     const get = vi.fn(async () => new Response('changed'))
     await expect(fetchLibmpv(dir, get)).rejects.toThrow('expected SHA-256')
     expect(fs.readdirSync(dir)).toEqual([])
@@ -92,10 +92,10 @@ describe('fetch-libmpv', () => {
   })
 
   it('downloads again when the pin has moved on', async () => {
-    fs.writeFileSync(join(dir, LIBMPV.files[0]), 'library')
+    fs.writeFileSync(join(dir, LIBMPV.file), 'library')
     fs.writeFileSync(join(dir, 'libmpv.sha256'), LIBMPV.sha256)
     const get = vi.fn(async () => new Response('changed'))
-    await expect(fetchLibmpv(dir, get)).resolves.toBe(join(dir, LIBMPV.files[0]))
+    await expect(fetchLibmpv(dir, get)).resolves.toBe(join(dir, LIBMPV.file))
     expect(get).not.toHaveBeenCalled()
     fs.writeFileSync(join(dir, 'libmpv.sha256'), 'an older pin')
     await expect(fetchLibmpv(dir, get)).rejects.toThrow('expected SHA-256')

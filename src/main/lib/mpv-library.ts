@@ -5,6 +5,8 @@ export interface MpvFiles {
   /** The native module, `native/mpv`. */
   addon: string
   library: string
+  /** The licences of everything beside it (#834). */
+  notices: string
 }
 
 export interface MpvLibraryEnv {
@@ -23,7 +25,11 @@ export function mpvFiles(env: MpvLibraryEnv): MpvFiles | null {
   const dir = env.isPackaged
     ? path.join(env.resourcesPath, 'mpv')
     : path.join(env.projectRoot, 'native', 'mpv', 'dist', 'win32-x64')
-  return { addon: path.join(dir, 'anime-dl-mpv.node'), library: path.join(dir, 'libmpv-2.dll') }
+  return {
+    addon: path.join(dir, 'anime-dl-mpv.node'),
+    library: path.join(dir, 'libmpv-2.dll'),
+    notices: path.join(dir, 'THIRD-PARTY-NOTICES.txt')
+  }
 }
 
 /**

@@ -26,6 +26,8 @@ export interface MpvService {
    * is loaded: a user who never chooses mpv never pays for it.
    */
   getStatus(load: boolean): Promise<MpvStatus>
+  /** The notices that ship with the library, or null where there is none. */
+  noticesFile(): string | null
 }
 
 const PROBE_TIMEOUT_MS = 45_000
@@ -64,6 +66,7 @@ export function createMpvService(deps: MpvServiceDeps): MpvService {
   }
 
   return {
+    noticesFile: () => deps.files?.notices ?? null,
     async getStatus(load) {
       if (!deps.files) return { state: 'unsupported-platform' }
       const missing = missingMpvFile(deps.files)

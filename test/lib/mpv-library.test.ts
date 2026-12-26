@@ -24,7 +24,8 @@ describe('mpvFiles', () => {
   it('reads the packaged files from next to the asar', () => {
     expect(mpvFiles(env())).toEqual({
       addon: path.join('/app/resources', 'mpv', 'anime-dl-mpv.node'),
-      library: path.join('/app/resources', 'mpv', 'libmpv-2.dll')
+      library: path.join('/app/resources', 'mpv', 'libmpv-2.dll'),
+      notices: path.join('/app/resources', 'mpv', 'THIRD-PARTY-NOTICES.txt')
     })
   })
 
@@ -62,7 +63,11 @@ describe('missingMpvFile', () => {
   let files: MpvFiles
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpv-library-'))
-    files = { addon: path.join(dir, 'anime-dl-mpv.node'), library: path.join(dir, 'libmpv-2.dll') }
+    files = {
+      addon: path.join(dir, 'anime-dl-mpv.node'),
+      library: path.join(dir, 'libmpv-2.dll'),
+      notices: 'n.txt'
+    }
     fs.writeFileSync(files.addon, 'x')
     fs.writeFileSync(files.library, 'a build the user put here')
   })

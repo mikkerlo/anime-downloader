@@ -302,6 +302,7 @@ Renderer composables that own broadcast subscriptions (e.g. `useTrackerRate`, `u
 | `debug:get-mp4-stats` | invoke | Returns the persisted `mp4StreamingStats` snapshot (totals + recent non-faststart samples) for the Settings > Debug panel |
 | `mpv:get-status` | invoke | `(load: boolean)` → `MpvStatus`: `unsupported-platform`, `not-loaded`, `failed` with a `reason`, or `available` with the versions and the graphics adapter. With `load` it starts the mpv process once and tries the library; without it nothing is loaded. See [libmpv](mpv.md) |
 | `mpv:open` | invoke | `MpvOpenRequest` (`open`, `path`, `subtitles`, `width`, `height`) → `MpvOpenResult`. Plays a finished download in this page, in place of the one before. `open` is the page's own count, which every intent and report carries. Refuses anything but an existing `.mp4` or `.mkv` by its absolute path (#825) |
+| `mpv:open-notices` | invoke | Opens the notices of the shipped mpv in the system's text viewer (#834). `false` where the app has none |
 | `mpv:close` | invoke | Resolves once mpv has let go of the file |
 | `mpv:port` | send | Brings the page's end of its channel to the mpv process. Frames, intents and reports go over that, not through main |
 | `mpv:lost` | send | The mpv process ended by itself, or its picture can't be brought back. Carries the reason |

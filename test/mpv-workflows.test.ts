@@ -8,7 +8,7 @@ import { join } from 'node:path'
 const read = (...p: string[]): string =>
   fs.readFileSync(join(import.meta.dirname, '..', ...p), 'utf8')
 
-describe.each(['check.yml'])('%s', (file) => {
+describe.each(['check.yml', 'release.yml'])('%s', (file) => {
   const steps = read('.github', 'workflows', file)
     .split('\n      - ')
     .map((s) => s.replace(/^\s*#.*$/gm, ''))
@@ -28,23 +28,6 @@ describe.each(['check.yml'])('%s', (file) => {
   })
 })
 
-describe('a release', () => {
-  it('has no libmpv in it until the app has its own build (#834)', () => {
-    expect(read('.github', 'workflows', 'release.yml')).not.toContain('mpv')
-  })
-})
-
-describe('a pull request’s downloadable build', () => {
-  it('has no libmpv in it until the app has its own build (#834)', () => {
-    const steps = read('.github', 'workflows', 'check.yml').split('\n      - ')
-    const at = (marker: string): number => steps.findIndex((s) => s.includes(marker))
-    const remove = at('Remove-Item -LiteralPath dist/extracted/resources/mpv/libmpv-2.dll')
-    expect(remove).toBeGreaterThan(at('Expand-Archive'))
-    expect(at('actions/upload-artifact')).toBeGreaterThan(remove)
-    expect(steps[remove]).toContain("if: matrix.platform == 'win'")
-  })
-})
-
 describe('the native tests', () => {
   it('run in the pull request build, on the software device', () => {
     const yml = read('.github', 'workflows', 'check.yml')
@@ -53,6 +36,7 @@ describe('the native tests', () => {
     expect(step).toContain('clippy')
     expect(step).toContain('addon.test.mjs')
     expect(step).toContain('npm run test:mpv-player')
+    expect(yml).toContain('npm run notices:mpv -- --check')
   })
 
   it('build with the Rust version the repository names', () => {

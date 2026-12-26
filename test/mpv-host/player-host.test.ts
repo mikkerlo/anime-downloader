@@ -40,7 +40,7 @@ class Port extends EventEmitter {
 
 const START: MpvStartRequest = {
   type: 'start',
-  files: { addon: 'a.node', library: 'l.dll' },
+  files: { addon: 'a.node', library: 'l.dll', notices: 'n.txt' },
   options: [['config', 'no']],
   shaders: { off: [], 'mode-a': ['a1'], 'mode-b': [], 'mode-c': [] },
   width: 800,

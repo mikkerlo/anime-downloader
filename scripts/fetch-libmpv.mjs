@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-// Fetches the pinned libmpv for Windows x64 (#824): mpv's official `-lgpl` build
-// of v0.42.0. It is for development only, because it contains GPL code (#841).
+// Fetches the pinned libmpv for Windows x64: the app's own LGPL build (#841).
 // The archive's SHA-256 is checked, and a mismatch is an error with no other
 // source to fall back to.
 //
-// #834 moves the download to a mirror of ours. That mirror must not be a release
-// in this repository: `electron-updater` reads `/releases/latest` here.
+// It has its own repository because `electron-updater` reads `/releases/latest`
+// of this one: a release here with only a library in it would break updates.
 //
 // Run: npm run fetch:mpv
 
@@ -15,12 +14,17 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { extractZip } from '../src/main/lib/unzip.ts'
 
+const REPO = 'https://github.com/mikkerlo/anime-dl-libmpv/releases'
+const RELEASE = '0.42.0-1'
+
 export const LIBMPV = {
-  version: '0.42.0',
-  url: 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip',
-  sha256: '8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce',
-  /** What the app ships out of the archive. The library comes first. */
-  files: ['libmpv-2.dll', 'LICENSE.LGPL']
+  version: RELEASE,
+  /** The release, with the complete source beside the library. */
+  page: `${REPO}/tag/v${RELEASE}`,
+  url: `${REPO}/download/v${RELEASE}/libmpv-${RELEASE}-win-x64.zip`,
+  sha256: '7e381e634c5a84c98473a0065449c9dfbb076b58e6a0f279119fa47bd755e683',
+  /** What the app ships out of the archive. */
+  file: 'libmpv-2.dll'
 }
 
 /** Throws unless `bytes` are exactly the pinned archive. */
@@ -31,17 +35,23 @@ export function verify(bytes, expected = LIBMPV.sha256) {
   }
 }
 
-export async function fetchLibmpv(dist, get = fetch) {
-  // The marker names the archive the library came from.
-  const marker = join(dist, 'libmpv.sha256')
-  const library = join(dist, LIBMPV.files[0])
-  if (existsSync(library) && existsSync(marker) && readFileSync(marker, 'utf8') === LIBMPV.sha256) {
-    return library
-  }
+/** The pinned archive, checked. */
+export async function download(get = fetch) {
   const res = await get(LIBMPV.url)
   if (!res.ok) throw new Error(`libmpv archive: ${res.status} ${res.statusText} (${LIBMPV.url})`)
   const bytes = Buffer.from(await res.arrayBuffer())
   verify(bytes)
+  return bytes
+}
+
+export async function fetchLibmpv(dist, get = fetch) {
+  // The marker names the archive the library came from.
+  const marker = join(dist, 'libmpv.sha256')
+  const library = join(dist, LIBMPV.file)
+  if (existsSync(library) && existsSync(marker) && readFileSync(marker, 'utf8') === LIBMPV.sha256) {
+    return library
+  }
+  const bytes = await download(get)
   mkdirSync(dist, { recursive: true })
   rmSync(marker, { force: true })
   const work = join(dist, 'unpack')
@@ -49,7 +59,7 @@ export async function fetchLibmpv(dist, get = fetch) {
     mkdirSync(work, { recursive: true })
     writeFileSync(join(work, 'libmpv.zip'), bytes)
     await extractZip(join(work, 'libmpv.zip'), join(work, 'files'))
-    for (const file of LIBMPV.files) renameSync(join(work, 'files', file), join(dist, file))
+    renameSync(join(work, 'files', LIBMPV.file), library)
   } finally {
     rmSync(work, { recursive: true, force: true })
   }

@@ -217,6 +217,22 @@ const {
   mseInitialSeek
 } = msePlayer;
 
+// What the overlay says and offers when it was mpv that failed (#836).
+const mpvFailure = ref('');
+const fallbackBlocked = ref('');
+watch(playbackErrorKind, async (kind) => {
+  mpvFailure.value = kind === 'decode' && mpv.active.value ? (mpv.media.error?.message ?? '') : '';
+  fallbackBlocked.value = '';
+  if (!mpvFailure.value || !isMkv.value) return;
+  const ffmpeg = await window.api.ffmpegCheck().catch(() => null);
+  if (!ffmpeg?.available) fallbackBlocked.value = 'The built-in player needs ffmpeg for MKV files';
+});
+// For the rest of this player: Next must not go back to an mpv that fails.
+function playInBuiltIn(): void {
+  mpv.giveUp();
+  void playbackError.retry();
+}
+
 // Quality selector state
 const activeStreamUrl = ref(props.streamUrl);
 const selectedHeight = ref(0);
@@ -259,6 +275,7 @@ const SHADERS_OFF_MESSAGE = {
   'too-slow': 'Anime4K is off for now: the graphics card can’t keep up with it.',
   failed: 'Anime4K is off for now: its shaders don’t run on this graphics card.'
 };
+const EARLY_END_RATIO = 0.1;
 const settingsStore = useSettingsStore();
 const mpv = useMpvEngine({
   isEnabled: () => settingsStore.mpvPreview,
@@ -272,6 +289,19 @@ const mpv = useMpvEngine({
     };
   },
   subtitles: activeSubtitleContent,
+  // A header can claim a few seconds too many. More than that is a file that was
+  // cut off or a drive that went away, and must not count as watched.
+  isRealEnd: async (missing) => {
+    if (missing > duration.value * EARLY_END_RATIO) return false;
+    const check = await window.api.playerCheckFile(activeFilePath.value);
+    return check.exists && !check.reason;
+  },
+  onMediaKey: (key) => {
+    if (key === 'play-pause') togglePlay();
+    else if (key === 'next') onPlayerAction('next-episode');
+    else if (key === 'previous') onPlayerAction('prev-episode');
+    else media()?.pause();
+  },
   onShadersOff: (why) => {
     mpvShadersOff.value = true;
     showNavToast(SHADERS_OFF_MESSAGE[why], 8000);
@@ -3677,10 +3707,24 @@ const bufferedProgress = computed(() => {
     <div v-if="playbackErrorKind" class="remux-overlay" data-testid="playback-error">
       <div class="remux-modal">
         <p class="remux-title remux-error-title">
-          {{ playbackErrorKind === 'gone' ? PLAYBACK_GONE_TEXT : PLAYBACK_DECODE_TEXT }}
+          <span v-if="mpvFailure">Playback stopped: mpv couldn’t go on with this file.</span>
+          <span v-else>
+            {{ playbackErrorKind === 'gone' ? PLAYBACK_GONE_TEXT : PLAYBACK_DECODE_TEXT }}
+          </span>
         </p>
+        <p v-if="mpvFailure" class="remux-hint">{{ mpvFailure }}</p>
         <p v-if="playbackRetryError" class="remux-hint">{{ playbackRetryError }}</p>
         <div class="hevc-prompt-buttons">
+          <button
+            v-if="mpvFailure"
+            class="remux-close-btn"
+            data-testid="playback-builtin"
+            :disabled="playbackRetrying || !!fallbackBlocked"
+            :title="fallbackBlocked || undefined"
+            @click="playInBuiltIn"
+          >
+            Play in built-in player
+          </button>
           <button
             class="remux-close-btn"
             data-testid="playback-retry"

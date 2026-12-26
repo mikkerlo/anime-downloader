@@ -58,6 +58,9 @@ let dir: string
 let made: FakeProcess[]
 let answer: typeof normal
 let page: FakePage
+let pressKey: (key: MpvMediaKey) => void
+const keepAwake = vi.fn()
+const releaseKeys = vi.fn()
 
 const service = (over: Partial<MpvPlayerDeps> = {}): ReturnType<typeof createMpvPlayerService> =>
   createMpvPlayerService({
@@ -70,6 +73,12 @@ const service = (over: Partial<MpvPlayerDeps> = {}): ReturnType<typeof createMpv
     getAdapter: async () => ({ vendorId: 1, deviceId: 2 }),
     createChannel: () => ({ port1: 'port1', port2: 'port2' }) as never,
     shaderCacheDir: '/data/cache',
+    keepAwake,
+    grabMediaKeys: (onKey) => {
+      pressKey = onKey
+      return releaseKeys
+    },
+    mediaKeyChannel: 'key',
     lostChannel: 'lost',
     portChannel: 'port',
     spawnPathFor: (abs) => abs,
@@ -94,6 +103,8 @@ beforeEach(() => {
   made = []
   answer = normal
   page = new FakePage(1)
+  keepAwake.mockClear()
+  releaseKeys.mockClear()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -272,7 +283,46 @@ describe('close', () => {
   })
 })
 
+describe('only while there is a player', () => {
+  it('keeps the display on while it plays, and takes the media keys', async () => {
+    const mpv = service()
+    expect(await mpv.open(as(page), request(1))).toEqual({ ok: true })
+    pressKey('next')
+    expect(page.send).toHaveBeenCalledExactlyOnceWith('key', 'next')
+    made[0].emit('message', { type: 'playing', playing: true })
+    made[0].emit('message', { type: 'playing', playing: false })
+    expect(keepAwake.mock.calls).toEqual([[true], [false]])
+    expect(releaseKeys).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a close', (mpv: ReturnType<typeof service>) => mpv.close(1)],
+    ['a crash of mpv', async () => void made[0].emit('exit', 5)],
+    [
+      'a reload',
+      async (mpv: ReturnType<typeof service>) => (page.emit('did-navigate'), mpv.settled())
+    ]
+  ])('lets go of both after %s', async (_what, end) => {
+    const mpv = service()
+    await mpv.open(as(page), request(1))
+    made[0].emit('message', { type: 'playing', playing: true })
+    await end(mpv)
+    // Said late by a process that is ending.
+    made[0].emit('message', { type: 'playing', playing: true })
+    expect(keepAwake).toHaveBeenLastCalledWith(false)
+    expect(releaseKeys).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the graphics device goes away', () => {
+  it('and Chromium’s graphics process with it: mpv draws on the new one', async () => {
+    const mpv = service()
+    mpv.graphicsLost()
+    await mpv.open(as(page), request(1))
+    mpv.graphicsLost()
+    await vi.waitFor(() => expect(made[0].got.at(-1)?.type).toBe('rebuild'))
+  })
+
   it('moves mpv to a new one, and gives up after a few that fail as well', async () => {
     const adapters = [{ vendorId: 1 }, { software: true }]
     const mpv = service({ getAdapter: async () => adapters.shift() })

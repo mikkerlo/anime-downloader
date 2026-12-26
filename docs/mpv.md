@@ -92,7 +92,7 @@ PlayerView ── media() ── MpvMedia ── port ── session ── nati
 - **The numbers.** An open goes through main and everything else over the port, so either can arrive first. The page numbers its opens, every intent and report carries the number (`src/shared/mpv-protocol.ts`), and both sides ignore one that belongs to another open. Without it, a late clock of episode 3 is saved under episode 4 (#371).
 - **mpv keeps `pause` from one file to the next**, so the session sets it before every `loadfile`. The page starts playback at the first frame if autoplay is still armed.
 - **Volume** is cubic in mpv and linear in a `<video>`: `MpvMedia` sends `100 * cbrt(v)`.
-- **A lost graphics device**: main asks Chromium for its adapter again and has mpv move there. After five failures in a row the page gets `mpv:lost`, as it does when the process ends. `MpvMedia` turns that into an `error`, and the player's own overlay offers Retry.
+- **A lost graphics device**, or a restart of Chromium's graphics process: main asks Chromium for its adapter again and has mpv move there. After five failures in a row the page gets `mpv:lost`, as it does when the process ends.
 
 **mpv's options** are one list, `options.ts`, set before `mpv_initialize`: no configuration, no scripts, no keys, no files besides the one opened, no saved positions. `access-references=no` and the `file` protocol list both have to stay. Without either, an `.mp4` that is really a playlist makes mpv connect to whatever it names.
 
@@ -116,6 +116,15 @@ PlayerView ── media() ── MpvMedia ── port ── session ── nati
 - **Compiled shaders** are kept in `userData/mpv-shader-cache`.
 - `blend-subtitles` is never set: it would sharpen the text with the picture.
 
+### When mpv fails (#836)
+
+Whatever goes wrong becomes an `error` of `MpvMedia`, and the player's own overlay shows it with the reason, after saving the position.
+
+- **"Play in built-in player"** reopens the file there. Built-in then plays everything for the rest of this player, so Next doesn't go back to an mpv that fails. The setting stays. For an `.mkv` without ffmpeg the button is disabled and says so.
+- **A playback that stops without a word** is found by the mpv process, once a second (`stall-watch.ts`): the clock hasn't moved for five seconds, or for five seconds no frame has reached the page while frames were lost. The page only says which frames it couldn't use. Pauses, seeks, waiting for data, a hidden window and a PC that slept don't count, and neither does one picture held for long.
+- **A file that ends early.** mpv, like ffmpeg, can take a read error for the end of the file. Up to 10 s before the claimed length is an end. More than 10% of the length missing is an error, and in between `player:check-file` decides. So a drive that was unplugged doesn't mark the episode watched or start the next one.
+- **While a session is open**, and no longer, main keeps the display on during playback and takes the media keys (`desktop.ts`). Chromium does both for a `<video>` by itself. The keys are global shortcuts, so no other app gets them meanwhile.
+
 ### Which engine plays
 
 `openInEngine` in `PlayerView` decides at every change of `activeFilePath`, in the same task, so `media()` is already the right one for the code that seeks or plays next.
@@ -127,7 +136,7 @@ PlayerView ── media() ── MpvMedia ── port ── session ── nati
 
 `MpvSurface.vue` draws the frames on a canvas of the same size in physical pixels. During a resize the last picture stays, stretched, and mpv gets at most ten new sizes a second.
 
-**Not there yet**: growing files and streams (#828, #837), falling back to Built-in by itself (#836).
+**Not there yet**: growing files and streams (#828, #837).
 
 ## Tests
 

@@ -305,6 +305,7 @@ Renderer composables that own broadcast subscriptions (e.g. `useTrackerRate`, `u
 | `mpv:open-notices` | invoke | Opens the notices of the shipped mpv in the system's text viewer (#834). `false` where the app has none |
 | `mpv:close` | invoke | Resolves once mpv has let go of the file |
 | `mpv:port` | send | Brings the page's end of its channel to the mpv process. Frames, intents and reports go over that, not through main |
+| `mpv:media-key` | send | `MpvMediaKey`: `play-pause`, `stop`, `next` or `previous`, only while mpv plays (#836) |
 | `mpv:lost` | send | The mpv process ended by itself, or its picture can't be brought back. Carries the reason |
 | `debug:get-player-diag-log` | invoke | Returns `{ path, exists }` for `userData/player-diag.log` (written while `playerDiagLogging` is on) so the Settings > Debug panel can surface and open it |
 | `debug:reset-mp4-stats` | invoke | Zeroes `mp4StreamingStats` and clears the in-session de-duplication set so re-opening previously-checked files re-probes them |

@@ -270,7 +270,13 @@ impl Player {
     /// process has restarted. Playback continues where it is.
     pub fn rebuild(&self, adapter: Adapter) -> Result<AdapterInfo> {
         // The video track is switched off first. When a render context is freed under
-        // a playing track, mpv ends a file that has no sound.
+        // a playing track, mpv ends a file that has no sound. For a moment such
+        // a file then has no track at all. mpv takes that for the end too and pauses,
+        // so whether it was playing is put back.
+        let playing = self.get_property("pause")? == "false";
+        if playing {
+            self.set_now("pause", "yes")?;
+        }
         let track = self.get_property("vid")?;
         let track = track.trim_matches('"');
         let off = matches!(track, "no" | "false");
@@ -284,6 +290,9 @@ impl Player {
             .map_err(|_| Error("the render thread stopped".into()))?;
         if made.is_ok() && !off {
             self.set_now("vid", track)?;
+        }
+        if playing {
+            self.set_now("pause", "no")?;
         }
         let info = made?;
         *self.adapter.lock().unwrap_or_else(|e| e.into_inner()) = info.clone();

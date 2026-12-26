@@ -28,3 +28,6 @@ interface MpvOpenRequest {
 }
 
 type MpvOpenResult = { ok: true } | { ok: false; reason: string }
+
+/** A media key pressed while mpv plays (#836). */
+type MpvMediaKey = 'play-pause' | 'stop' | 'next' | 'previous'

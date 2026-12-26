@@ -68,6 +68,8 @@ interface Api {
   mpvClose: () => Promise<void>
   /** The mpv process ended or its picture is gone for good, with the reason. */
   onMpvLost: (listener: (reason: string) => void) => Unsubscribe
+  /** A media key, only while mpv plays: Chromium handles them for a `<video>`. */
+  onMpvMediaKey: (listener: (key: MpvMediaKey) => void) => Unsubscribe
   /** Straight to the mpv process. Dropped while there is none. */
   mpvSend: (intent: import('@shared/mpv-protocol').MpvIntent) => void
   onMpvReport: (listener: (report: import('@shared/mpv-protocol').MpvReport) => void) => Unsubscribe

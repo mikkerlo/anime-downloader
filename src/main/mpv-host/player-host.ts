@@ -14,6 +14,8 @@ export interface HostPort {
   close(): void
 }
 
+const STALL_CHECK_MS = 1000
+
 const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 export function createPlayerHost(deps: {
@@ -23,6 +25,7 @@ export function createPlayerHost(deps: {
   let player: Addon.MpvPlayer | null = null
   let session: MpvSession | null = null
   let port: HostPort | null = null
+  let stallTimer: ReturnType<typeof setInterval> | undefined
 
   function start(request: MpvStartRequest, pagePort: HostPort): void {
     const { MpvPlayer } = deps.load(request.files.addon)
@@ -48,16 +51,20 @@ export function createPlayerHost(deps: {
     session = createMpvSession({
       player,
       shaders: request.shaders,
-      report: (report) => pagePort.postMessage({ type: 'report', report })
+      report: (report) => pagePort.postMessage({ type: 'report', report }),
+      onPlaying: (playing) => deps.post({ type: 'playing', playing })
     })
     player.attachPage(request.pagePid)
+    stallTimer = setInterval(() => session?.checkStall(), STALL_CHECK_MS)
     pagePort.on('message', ({ data }) => fromPage(data))
     pagePort.start()
   }
 
   function fromPage(message: MpvPageMessage): void {
-    if (message.type === 'release') player?.release(message.ring, message.slot)
-    else if (message.type === 'ring-passed') player?.ringPassed(message.ring)
+    if (message.type === 'release') {
+      player?.release(message.ring, message.slot)
+      if (message.failed) session?.frameFailed()
+    } else if (message.type === 'ring-passed') player?.ringPassed(message.ring)
     else if (message.type === 'size') player?.resize(message.width, message.height)
     else if (message.type === 'visible') {
       player?.setVisible(message.visible)
@@ -84,6 +91,7 @@ export function createPlayerHost(deps: {
           deps.post({ type: 'render-failed', reason: reason(err) })
         }
       } else if (request.type === 'close') {
+        clearInterval(stallTimer)
         session?.close()
         port?.close()
         player = session = port = null

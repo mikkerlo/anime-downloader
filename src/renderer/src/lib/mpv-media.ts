@@ -28,6 +28,8 @@ const TIMEUPDATE_MS = 250
 /** How far past a seek's target a clock can be and still belong to it. */
 const AFTER_SEEK_S = 1.5
 const BEFORE_SEEK_S = 0.05
+/** A file that ends this much before the length it claims has perhaps been cut off. */
+const EARLY_END_S = 10
 /** A clock that disagrees this often in a row is right after all. */
 const DISAGREEING_REPORTS = 10
 
@@ -58,6 +60,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
   private readonly send: (intent: MpvIntent) => void
   private readonly queueTask: (task: () => void) => void
   private readonly now: () => number
+  private readonly isRealEnd: (missing: number) => Promise<boolean>
   private readonly onShadersOff: (why: MpvShadersOff) => void
 
   private open_ = 0
@@ -93,6 +96,8 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     send: (intent: MpvIntent) => void
     queueTask?: (task: () => void) => void
     now?: () => number
+    /** Asked when a file ends more than a few seconds early. False makes it an error. */
+    isRealEnd?: (missing: number) => Promise<boolean>
     /** mpv has switched the shaders off by itself. */
     onShadersOff?: (why: MpvShadersOff) => void
   }) {
@@ -100,6 +105,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     this.send = deps.send
     this.queueTask = deps.queueTask ?? createTaskQueue()
     this.now = deps.now ?? (() => performance.now())
+    this.isRealEnd = deps.isRealEnd ?? (async () => true)
     this.onShadersOff = deps.onShadersOff ?? (() => {})
   }
 
@@ -195,7 +201,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
         this.onShadersOff(report.why)
         break
       case 'ended':
-        this.onEnded()
+        void this.onEnded(report.missing)
         break
       case 'error':
         this.fail(report.message)
@@ -266,8 +272,15 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     this.resolveWaiters()
   }
 
-  private onEnded(): void {
+  private async onEnded(missing: number): Promise<void> {
     if (this.ended_ || this.seeking_) return
+    if (missing > EARLY_END_S) {
+      // Reads the position where it really stopped until this is answered.
+      const { source, seekId } = this
+      const real = await this.isRealEnd(missing).catch(() => false)
+      if (source !== this.source || seekId !== this.seekId || this.error_ || this.ended_) return
+      if (!real) return this.fail(`the file ends ${Math.round(missing)} s early`)
+    }
     this.time = this.duration_
     this.landedAt = null
     this.ended_ = true

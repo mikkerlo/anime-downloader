@@ -9,6 +9,7 @@
 import type { MpvEvent, MpvPlayer } from '../../../native/mpv/index'
 import type { MpvIntent, MpvReport, MpvShaderPreset, MpvShadersOff } from '@shared/mpv-protocol'
 import { createShaderWatch } from './shader-watch'
+import { createStallWatch } from './stall-watch'
 
 export type SessionPlayer = Pick<
   MpvPlayer,
@@ -26,6 +27,10 @@ export interface MpvSession {
   open(open: number, path: string, subtitles?: string): void
   intent(intent: MpvIntent): void
   event(event: MpvEvent): void
+  /** Once a second: ends a playback that has stopped without mpv saying so. */
+  checkStall(): void
+  /** The page couldn't use a frame. */
+  frameFailed(): void
   /** mpv has logged an error about a shader. It draws on without it. */
   shaderError(): void
   /** Nothing is drawn for a hidden page, and that is no slowness. */
@@ -37,6 +42,7 @@ export function createMpvSession(deps: {
   player: SessionPlayer
   shaders: Record<MpvShaderPreset, string[]>
   report: (report: MpvReport) => void
+  onPlaying?: (playing: boolean) => void
   now?: () => number
 }): MpvSession {
   const { player } = deps
@@ -76,6 +82,11 @@ export function createMpvSession(deps: {
   let shaderCommands: string[][] = []
   const shaderWatch = createShaderWatch(now)
   let visible = true
+  const stallWatch = createStallWatch(now)
+  let failedFrames = 0
+  let playing = false
+  /** mpv waits for data, which is no stall of its own. */
+  let waiting = false
 
   function report(message: Outgoing): void {
     if (open !== 0) deps.report({ ...message, open } as MpvReport)
@@ -190,8 +201,20 @@ export function createMpvSession(deps: {
     report({ type: 'shaders-off', why })
   }
 
+  function tellPlaying(): void {
+    const value = open !== 0 && restarted && !paused && !closed
+    if (value === playing) return
+    playing = value
+    deps.onPlaying?.(playing)
+  }
+
   /** Sends the next thing that is missing, if nothing is in flight. */
   function step(): void {
+    send()
+    tellPlaying()
+  }
+
+  function send(): void {
     while (!closed && !inFlight) {
       if (next) {
         openNext(next)
@@ -230,6 +253,7 @@ export function createMpvSession(deps: {
           if (error) wantPaused = paused
           else paused = value
           shaderWatch.restart()
+          stallWatch.restart()
         })
       } else return
     }
@@ -238,6 +262,7 @@ export function createMpvSession(deps: {
   /** Playback can go on: after the load, or where the newest seek led. */
   function landed(): void {
     shaderWatch.restart()
+    stallWatch.restart()
     if (seeking) lastSeek = seeking.id
     seeking = null
     restarted = true
@@ -257,7 +282,7 @@ export function createMpvSession(deps: {
     if (!restarted || wantSeek || (seeking && seeking.stage !== 'moved')) return
     if (seeking) landed()
     wantPaused = true
-    report({ type: 'ended' })
+    report({ type: 'ended', missing: Math.max(0, number('duration') - number('time-pos')) })
   }
 
   function property(name: string, value: unknown): void {
@@ -269,7 +294,8 @@ export function createMpvSession(deps: {
     } else if (name === 'duration') {
       if (typeof value === 'number') report({ type: 'duration', duration: value })
     } else if (name === 'eof-reached') {
-      if (value === true) reachedEnd()
+      // Asked again: during a change of the graphics device it is true for a moment.
+      if (value === true && get('eof-reached') === true) reachedEnd()
     } else if (name === 'pause') {
       if (typeof value !== 'boolean' || inFlight) return
       paused = value
@@ -279,7 +305,9 @@ export function createMpvSession(deps: {
     } else if (name === 'paused-for-cache') {
       if (typeof value === 'boolean' && restarted) {
         report({ type: 'stalled', stalled: value })
+        waiting = value
         shaderWatch.restart()
+        stallWatch.restart()
       }
     } else if (name === 'demuxer-cache-state') {
       if (now() - bufferedAt < BUFFERED_EVERY_MS) return
@@ -293,7 +321,7 @@ export function createMpvSession(deps: {
 
   function forgetFile(): void {
     open = 0
-    loaded = restarted = false
+    loaded = restarted = waiting = false
     wantPaused = true
     wantSeek = seeking = null
     lastSeek = 0
@@ -366,6 +394,24 @@ export function createMpvSession(deps: {
       }
       step()
     },
+    checkStall() {
+      if (!playing || waiting || seeking || wantSeek || wantPaused) return stallWatch.restart()
+      const { delivered, skipped } = player.stats()
+      const what = stallWatch.check({
+        time: number('time-pos'),
+        shown: delivered - failedFrames,
+        lost: skipped + failedFrames
+      })
+      // Nothing is drawn for a hidden page.
+      if (!what || (what === 'picture' && !visible)) return
+      stallWatch.restart()
+      const message =
+        what === 'clock' ? 'mpv stopped playing' : "mpv's picture no longer reaches the window"
+      report({ type: 'error', message })
+    },
+    frameFailed() {
+      failedFrames++
+    },
     shaderError() {
       if (closed) return
       shadersOff('failed')
@@ -374,10 +420,12 @@ export function createMpvSession(deps: {
     setVisible(value) {
       visible = value
       shaderWatch.restart()
+      stallWatch.restart()
     },
     close() {
       if (closed) return
       closed = true
+      tellPlaying()
       player.close()
     }
   }

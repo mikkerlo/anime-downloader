@@ -30,7 +30,8 @@ export type MpvReport = { open: number } & (
   | { type: 'duration'; duration: number }
   | { type: 'buffered'; ranges: [number, number][] }
   | { type: 'stalled'; stalled: boolean }
-  | { type: 'ended' }
+  /** `missing`: the seconds between the last frame and the length the file claims. */
+  | { type: 'ended'; missing: number }
   /** The shaders are off now: they don't compile, or are too much for the card. */
   | { type: 'shaders-off'; why: MpvShadersOff }
   | { type: 'error'; message: string }
@@ -40,7 +41,8 @@ export type MpvReport = { open: number } & (
 export type MpvSurfaceMessage =
   | { type: 'size'; width: number; height: number }
   | { type: 'visible'; visible: boolean }
-  | { type: 'release'; ring: number; slot: number }
+  /** `failed`: the page got no picture out of it. */
+  | { type: 'release'; ring: number; slot: number; failed?: boolean }
   | { type: 'ring-passed'; ring: number }
 
 export interface MpvFrameMessage {

@@ -8,7 +8,9 @@ import {
   safeStorage,
   session,
   MessageChannelMain,
-  utilityProcess
+  utilityProcess,
+  globalShortcut,
+  powerSaveBlocker
 } from 'electron'
 import { filenameAliases } from '@shared/filename'
 import { EVENT_CHANNELS } from '@shared/ipc/channels'
@@ -89,6 +91,7 @@ import skipMatchWorkerPath from './workers/skip-match.worker?modulePath'
 import mpvHostPath from './mpv-host/host?modulePath'
 import { createMpvService } from './mpv-host'
 import { createMpvPlayerService } from './services/mpv-player'
+import { createDisplayAwake, grabMediaKeys } from './services/mpv-player/desktop'
 import { chromiumAdapter } from './mpv-host/adapter'
 import { mpvFiles } from './lib/mpv-library'
 import { createColdStorageService } from './services/cold-storage'
@@ -226,9 +229,15 @@ const mpvPlayerService = createMpvPlayerService({
   ...mpvDeps,
   createChannel: () => new MessageChannelMain(),
   shaderCacheDir: path.join(app.getPath('userData'), 'mpv-shader-cache'),
+  keepAwake: createDisplayAwake(powerSaveBlocker),
+  grabMediaKeys: (onKey) => grabMediaKeys(globalShortcut, onKey),
+  mediaKeyChannel: EVENT_CHANNELS.MPV_MEDIA_KEY,
   lostChannel: EVENT_CHANNELS.MPV_LOST,
   portChannel: EVENT_CHANNELS.MPV_PORT,
   spawnPathFor: (abs) => attachedLibraryService.spawnPathFor(abs)
+})
+app.on('child-process-gone', (_event, { type }) => {
+  if (type === 'GPU') mpvPlayerService.graphicsLost()
 })
 const mp4StatsService = createMp4StatsService({ store })
 const playerLockService = createPlayerLockService()

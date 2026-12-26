@@ -22,6 +22,7 @@ export function createMpvMediaRig(
     /** How long an open takes through main, and an intent or report over the port. */
     mainMs?: number
     portMs?: number
+    isRealEnd?: (missing: number) => Promise<boolean>
     onShadersOff?: (why: MpvShadersOff) => void
   }
 ): MpvMediaRig {
@@ -35,7 +36,8 @@ export function createMpvMediaRig(
     },
     queueTask: (task) => void setTimeout(task, 0),
     now: () => Date.now(),
-    onShadersOff: options.onShadersOff
+    onShadersOff: options.onShadersOff,
+    isRealEnd: options.isRealEnd
   })
   const mpv = new FakeMpv({ ...options, onEvent: (event) => session.event(event) })
   const session: MpvSession = createMpvSession({

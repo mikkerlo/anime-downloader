@@ -224,6 +224,26 @@ test('every Anime4K preset compiles and draws', async () => {
   dispose()
 })
 
+test('a new graphics device does not end a file without sound', async () => {
+  const { player, media, load, reports, dispose } = rig()
+  player.setProperty('aid', 'no')
+  load(join(files, 'a.mkv'))
+  while (media.readyState < 4) await sleep(20)
+  await sleep(300)
+  for (let i = 0; i < 3; i++) {
+    player.rebuild(adapter)
+    await sleep(300)
+  }
+  assert(!reports.some((r) => r.type === 'ended' || r.type === 'error'), 'the file ended')
+  const { delivered } = player.stats()
+  const at = media.currentTime
+  await sleep(1000)
+  assert(player.stats().delivered > delivered + 10, 'no more frames')
+  assert(media.currentTime > at + 0.5, 'the clock stands still')
+  assert(!media.paused)
+  dispose()
+})
+
 test('the file is free as soon as mpv is closed', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mpv-free-'))
   const path = join(dir, 'a.mkv')

@@ -39,5 +39,7 @@ export type MpvHostReply =
   | MpvProbeReply
   | { type: 'started' }
   | { type: 'render-failed'; reason: string }
+  /** Playback has started or stopped, for whatever reason. */
+  | { type: 'playing'; playing: boolean }
   /** mpv has let go of its files. */
   | { type: 'closed' }

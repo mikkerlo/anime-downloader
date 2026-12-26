@@ -256,6 +256,63 @@ describe('errors', () => {
   })
 })
 
+describe('a file that ends early', () => {
+  async function cutOff(
+    seconds: number,
+    real: boolean
+  ): Promise<{ rig: MpvMediaRig; asked: number[]; seen: string[] }> {
+    const asked: number[] = []
+    const seen: string[] = []
+    const rig = createMpvMediaRig({
+      files: FILES,
+      isRealEnd: async (missing) => (asked.push(Math.round(missing)), real)
+    })
+    for (const type of ['pause', 'ended', 'error'] as const)
+      rig.media.addEventListener(type, () => seen.push(type))
+    rig.mpv.cutOff = seconds
+    rig.load('a')
+    await advance(500)
+    rig.media.currentTime = 30 - seconds - 1
+    await advance(2500)
+    rig.dispose()
+    return { rig, asked, seen }
+  }
+
+  it('by a few seconds is over, and nobody is asked', async () => {
+    const { rig, asked, seen } = await cutOff(3, false)
+    expect(asked).toEqual([])
+    expect(seen).toEqual(['pause', 'ended'])
+    expect(rig.media.currentTime).toBe(30)
+  })
+
+  it('by more is an error at the place where it stopped, unless it is really over', async () => {
+    const broken = await cutOff(15, false)
+    expect(broken.asked).toEqual([15])
+    expect(broken.seen).toEqual(['error'])
+    expect(broken.rig.media.ended).toBe(false)
+    expect(broken.rig.media.currentTime).toBeLessThan(15.1)
+    expect((await cutOff(15, true)).seen).toEqual(['pause', 'ended'])
+  })
+
+  it('and is seeked away from before the answer stays open', async () => {
+    let answer!: (real: boolean) => void
+    const rig = createMpvMediaRig({
+      files: FILES,
+      isRealEnd: () => new Promise((resolve) => (answer = resolve))
+    })
+    rig.mpv.cutOff = 15
+    rig.load('a')
+    await advance(500)
+    rig.media.currentTime = 14.5
+    await advance(1000)
+    rig.media.currentTime = 2
+    answer(false)
+    await advance(500)
+    expect(rig.media.error).toBeNull()
+    rig.dispose()
+  })
+})
+
 describe('volume', () => {
   it("is converted to mpv's cubic scale and reads back as it was set", async () => {
     const rig = createMpvMediaRig({ files: FILES })

@@ -24,6 +24,11 @@ export interface MpvPlayerDeps {
   /** The adapter Chromium draws with, if it is known. */
   getAdapter: () => Promise<MpvAdapter | undefined>
   createChannel: () => { port1: MessagePortMain; port2: MessagePortMain }
+  /** Keeps the display on while something plays. */
+  keepAwake: (on: boolean) => void
+  /** Takes the media keys until the returned function is called. */
+  grabMediaKeys: (onKey: (key: MpvMediaKey) => void) => () => void
+  mediaKeyChannel: string
   /** Tells the page that its player is gone, with the reason. */
   lostChannel: string
   /** Hands the page its port. */
@@ -40,6 +45,8 @@ export interface MpvPlayerService {
   open(page: MpvPage, request: unknown): Promise<MpvOpenResult>
   /** Resolves once mpv has let go of the file. */
   close(pageId: number): Promise<void>
+  /** Chromium's graphics process has restarted, perhaps on another adapter. */
+  graphicsLost(): void
   /** Resolves when no close is still under way. */
   settled(): Promise<void>
 }
@@ -51,6 +58,8 @@ interface Session {
   /** Set by `stop`: its exit is expected then. */
   stopping: boolean
   onClosed: () => void
+  /** Lets go of what was only taken for the time of the session. */
+  dispose: () => void
   rebuilds: number
 }
 
@@ -111,6 +120,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
   function lost(of: Session, reason: string): void {
     if (session !== of) return
     session = null
+    of.dispose()
     console.warn(`[mpv] player lost: ${reason}`)
     if (!of.page.isDestroyed()) of.page.send(deps.lostChannel, reason)
   }
@@ -149,6 +159,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
       exited: new Promise((resolve) => (onExit = resolve)),
       stopping: false,
       onClosed: () => {},
+      dispose: () => {},
       rebuilds: 0
     }
     const { port1, port2 } = deps.createChannel()
@@ -163,6 +174,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
         else if (reply.type === 'failed') reject(new Error(reply.reason))
         else if (reply.type === 'closed') started.onClosed()
         else if (reply.type === 'render-failed') rebuild(started, reply.reason)
+        else if (reply.type === 'playing' && session === started) deps.keepAwake(reply.playing)
       })
       child.postMessage(
         {
@@ -183,6 +195,13 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
       child.kill()
       throw err
     })
+    const releaseKeys = deps.grabMediaKeys((key) => {
+      if (!page.isDestroyed()) page.send(deps.mediaKeyChannel, key)
+    })
+    started.dispose = () => {
+      releaseKeys()
+      deps.keepAwake(false)
+    }
     return started
   }
 
@@ -191,6 +210,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
     if (!ending) return
     session = null
     ending.stopping = true
+    ending.dispose()
     const closed = new Promise<void>((resolve) => (ending.onClosed = resolve))
     ending.child.postMessage({ type: 'close' })
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -255,6 +275,9 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
       })
     },
     close,
+    graphicsLost() {
+      if (session) rebuild(session, 'the graphics process restarted')
+    },
     async settled() {
       await queue
     }

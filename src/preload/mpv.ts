@@ -29,7 +29,8 @@ function receive(from: MessagePort, frame: MpvFrameMessage): void {
     ring = frame.ring
     reply({ type: 'ring-passed', ring })
   }
-  const release = (): void => reply({ type: 'release', ring: frame.ring, slot: frame.slot })
+  const { ring: of, slot } = frame
+  const release = (): void => reply({ type: 'release', ring: of, slot })
   try {
     const ntHandle = Buffer.alloc(8)
     ntHandle.writeBigUInt64LE(frame.handle)
@@ -50,7 +51,7 @@ function receive(from: MessagePort, frame: MpvFrameMessage): void {
     }
   } catch (err) {
     console.warn('[mpv] could not take a frame:', err)
-    release()
+    reply({ type: 'release', ring: of, slot, failed: true })
   }
 }
 

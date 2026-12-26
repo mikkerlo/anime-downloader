@@ -39,6 +39,7 @@ let mpv: FakeMpv
 let session: MpvSession
 let report: (r: MpvReport) => void
 let lost: (reason: string) => void
+let mediaKey: (key: MpvMediaKey) => void
 let sendStatus: (status: { state: string }) => void
 let wrapper: VueWrapper | null
 let mseSessions: number
@@ -85,6 +86,10 @@ beforeEach(() => {
     mpvSetVisible: () => {},
     onMpvReport: ((cb: typeof report) => {
       report = cb
+      return () => {}
+    }) as Fn,
+    onMpvMediaKey: ((cb: typeof mediaKey) => {
+      mediaKey = cb
       return () => {}
     }) as Fn,
     onMpvLost: ((cb: typeof lost) => {
@@ -412,6 +417,100 @@ describe('PlayerView with mpv', () => {
     expect(calls.filter((c) => c === 'open /x/Show - 01.mkv')).toHaveLength(2)
     expect(position()).toBeGreaterThanOrEqual(700)
     expect(mpv.paused).toBe(false)
+  })
+
+  const button = (name: string) => wrapper!.find(`[data-testid="${name}"]`)
+
+  it('“Play in built-in player” goes on there, and Next stays there', async () => {
+    api.watchProgressGet = async () => ({ position: 700, duration: 1400, updatedAt: 1 })
+    api.ffmpegCheck = async () => ({ available: true })
+    api.playerFindLocalFile = (async (_name: string, ep: string) => ({
+      filePath: `/x/Show - 0${ep}.mkv`,
+      subtitleContent: null
+    })) as Fn
+    await open([11])
+    session.close()
+    lost('the mpv process stopped (exit code 5)')
+    await wait(4000)
+    expect(button('playback-error').text()).toContain('mpv couldn’t go on')
+    expect(button('playback-error').text()).toContain('exit code 5')
+    await button('playback-builtin').trigger('click')
+    await wait(1500)
+    expect(button('playback-error').exists()).toBe(false)
+    expect(surface()).toBe(false)
+    expect(mseSessions).toBe(1)
+    calls = []
+    await next()
+    expect(calls.filter((c) => c.startsWith('open'))).toEqual([])
+    expect(mseSessions).toBe(2)
+  })
+
+  it('offers no Built-in for an .mkv without ffmpeg, and says why', async () => {
+    api.ffmpegCheck = async () => ({ available: false })
+    await open()
+    lost('gone')
+    await wait(4000)
+    expect(button('playback-builtin').attributes('disabled')).toBeDefined()
+    expect(button('playback-builtin').attributes('title')).toContain('needs ffmpeg')
+    expect(button('playback-retry').attributes('disabled')).toBeUndefined()
+  })
+
+  it('a clock that stops is an error', async () => {
+    await open()
+    mpv.frozen = true
+    // The mpv process asks once a second.
+    for (let i = 0; i < 8; i++) {
+      session.checkStall()
+      await wait(1000)
+    }
+    await wait(4000)
+    expect(button('playback-error').text()).toContain('mpv stopped playing')
+    expect(mpv.paused).toBe(true)
+  })
+
+  it('a file that was cut off is an error: not watched, and no next episode', async () => {
+    const marked = vi.fn(async () => null)
+    api.trackerMarkEpisodeWatched = marked
+    api.watchProgressGet = async () => ({ position: 900, duration: 1400, updatedAt: 1 })
+    const saved: { watched?: boolean }[] = []
+    api.watchProgressSave = (async (_a: number, _e: string, entry: { watched?: boolean }) =>
+      void saved.push(entry)) as Fn
+    mpv.cutOff = 499
+    await open([11], { malId: 5 })
+    await wait(8000)
+    expect(button('playback-error').exists()).toBe(true)
+    expect(wrapper!.text()).not.toContain('Next episode in')
+    expect(marked).not.toHaveBeenCalled()
+    expect(saved.some((entry) => entry.watched)).toBe(false)
+  })
+
+  it('a file that ends 3 s before the length it claims goes on to the next episode', async () => {
+    api.watchProgressGet = async () => ({ position: 1300, duration: 1400, updatedAt: 1 })
+    mpv.cutOff = 3
+    await open([11])
+    const bar = wrapper!.get('.seek-container input[type=range]')
+    await bar.setValue('1396')
+    await bar.trigger('change')
+    await wait(3000)
+    expect(button('playback-error').exists()).toBe(false)
+    expect(wrapper!.text()).toContain('Next episode in')
+  })
+
+  it('takes the media keys', async () => {
+    api.playerFindLocalFile = async () => ({ filePath: '/x/Show - 02.mkv', subtitleContent: null })
+    await open([11])
+    mediaKey('play-pause')
+    await wait(200)
+    expect(mpv.paused).toBe(true)
+    mediaKey('play-pause')
+    await wait(200)
+    expect(mpv.paused).toBe(false)
+    mediaKey('stop')
+    await wait(200)
+    expect(mpv.paused).toBe(true)
+    mediaKey('next')
+    await wait(1500)
+    expect(calls).toContain('open /x/Show - 02.mkv')
   })
 
   it('closing the player closes mpv before the file is released', async () => {

@@ -23,6 +23,9 @@ export function useMpvEngine(deps: {
   getSize: () => { width: number; height: number }
   /** Subtitles from outside the file, as text, or ''. */
   subtitles: Ref<string>
+  /** Whether a file that ends this much too early is really over. */
+  isRealEnd: (missing: number) => Promise<boolean>
+  onMediaKey: (key: MpvMediaKey) => void
   onShadersOff: (why: MpvShadersOff) => void
 }): {
   media: MpvMedia
@@ -31,17 +34,22 @@ export function useMpvEngine(deps: {
   /** Whether a source plays through mpv. `''` is a stream, and Built-in's. */
   takes: (filePath: string) => boolean
   open: (filePath: string) => void
+  /** mpv has failed: Built-in plays everything from here on in this player. */
+  giveUp: () => void
   /** Hands the source over to Built-in, or ends it with the player. */
   close: () => void
 } {
   const active = ref(false)
+  let givenUp = false
   const media = new MpvMedia({
     send: (intent) => window.api.mpvSend(intent),
+    isRealEnd: deps.isRealEnd,
     onShadersOff: deps.onShadersOff
   })
   const unsubscribe = [
     window.api.onMpvReport((report) => media.onReport(report)),
-    window.api.onMpvLost((reason) => media.fail(reason))
+    window.api.onMpvLost((reason) => media.fail(reason)),
+    window.api.onMpvMediaKey((key) => active.value && deps.onMediaKey(key))
   ]
 
   let opened = { number: 0, subtitles: '' }
@@ -82,8 +90,10 @@ export function useMpvEngine(deps: {
   return {
     media,
     active: readonly(active),
-    takes: (filePath) => VIDEO_EXT_RE.test(filePath) && deps.isEnabled() && !deps.isInRoom(),
+    takes: (filePath) =>
+      VIDEO_EXT_RE.test(filePath) && deps.isEnabled() && !givenUp && !deps.isInRoom(),
     open,
+    giveUp: () => void (givenUp = true),
     close
   }
 }

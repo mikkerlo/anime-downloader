@@ -54,6 +54,7 @@ const api = {
   mpvOpenNotices: () => ipcRenderer.invoke(CHANNELS.MPV_OPEN_NOTICES) as Promise<boolean>,
   mpvClose: () => ipcRenderer.invoke(CHANNELS.MPV_CLOSE) as Promise<void>,
   onMpvLost: subscribe<string>(EVENT_CHANNELS.MPV_LOST),
+  onMpvMediaKey: subscribe<MpvMediaKey>(EVENT_CHANNELS.MPV_MEDIA_KEY),
   ...mpvPort,
   debugGetPlayerDiagLog: () =>
     ipcRenderer.invoke(CHANNELS.DEBUG_GET_PLAYER_DIAG_LOG) as Promise<{

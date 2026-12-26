@@ -4,13 +4,14 @@
 // everything itself — anime details, the episode-detail window around the
 // target (same PAGE_SIZE granularity the detail view paginates by, so
 // PlayerView's prev/next resolution behaves identically), downloaded-episode
-// metadata, and a CDN stream — then calls playerStore.openPlayer().
+// metadata, and a downloaded file or a CDN stream — then calls
+// playerStore.openPlayer().
 //
 // Used by WatchTogetherView's "Join & watch"; also the natural seam for
 // future deep links and the remote-episode-change mismatch case.
 
 import { PAGE_SIZE, filterEpisodes } from './use-episode-list'
-import { usePlayerStore } from '../stores/player'
+import { usePlayerStore, type PlayerPayload, type PlayerTranslation } from '../stores/player'
 // `toPlayerTranslations` used to live here as a private function. It moved to
 // `utils.ts` in #419 because the player needs the same mapper for its on-demand
 // page-window fetch, and a pure mapper is the wrong reason for one composable to
@@ -104,31 +105,16 @@ export function useOpenEpisode(): {
       return { ok: false, error: `No translations available for episode ${target.episodeInt}` }
     }
 
-    // Requested translation first, then the rest by quality — the first one
-    // that yields a stream wins, so an unavailable host translation degrades
-    // to the best available instead of failing the join.
-    const requested = targetEp.translations.find((t) => t.id === target.translationId)
-    const fallbacks = targetEp.translations
-      .filter((t) => t.id !== target.translationId)
-      .sort((a, b) => b.height - a.height)
-    const candidates = requested ? [requested, ...fallbacks] : fallbacks
-
-    for (const tr of candidates) {
-      let result: Awaited<ReturnType<typeof window.api.playerGetStreamUrl>>
-      try {
-        result = await window.api.playerGetStreamUrl(tr.id, tr.height)
-      } catch {
-        continue
-      }
-      if (!result) continue
+    const animeName = getAnimeName(anime)
+    const open = (
+      translationId: number,
+      source: Pick<PlayerPayload, 'filePath' | 'streamUrl' | 'subtitleContent' | 'availableStreams'>
+    ): OpenEpisodeResult => {
       playerStore.openPlayer({
-        filePath: '',
-        streamUrl: result.streamUrl,
-        subtitleContent: result.subtitleContent || '',
-        animeName: getAnimeName(anime),
+        ...source,
+        animeName,
         episodeLabel: target.episodeInt,
-        availableStreams: result.availableStreams,
-        translationId: tr.id,
+        translationId,
         translations: targetEp.translations,
         downloadedTrIds: [...targetEp.downloadedTrIds],
         allEpisodes,
@@ -138,6 +124,63 @@ export function useOpenEpisode(): {
       })
       return { ok: true }
     }
+
+    // A finished file only: the room can be past the end of a growing `.part`.
+    // Without ffmpeg an `.mkv` can't play here, and the stream can.
+    async function openLocal(translationId: number): Promise<OpenEpisodeResult | null> {
+      try {
+        const local = await window.api.playerFindLocalFile(
+          animeName,
+          target.episodeInt,
+          translationId,
+          targetEp.episodeFull,
+          target.animeId
+        )
+        if (!local || local.isPartial) return null
+        const isMkv = local.filePath.toLowerCase().endsWith('.mkv')
+        if (isMkv && !(await window.api.ffmpegCheck()).available) return null
+        return open(translationId, {
+          filePath: local.filePath,
+          streamUrl: '',
+          subtitleContent: local.subtitleContent || '',
+          availableStreams: []
+        })
+      } catch (err) {
+        console.warn('[open-episode] local file lookup failed:', err)
+        return null
+      }
+    }
+
+    async function openStream(tr: PlayerTranslation): Promise<OpenEpisodeResult | null> {
+      try {
+        const result = await window.api.playerGetStreamUrl(tr.id, tr.height)
+        if (!result) return null
+        return open(tr.id, {
+          filePath: '',
+          streamUrl: result.streamUrl,
+          subtitleContent: result.subtitleContent || '',
+          availableStreams: result.availableStreams
+        })
+      } catch {
+        return null
+      }
+    }
+
+    // The requested translation wins, from disk before the network: another
+    // one that happens to be downloaded can have other subtitles or timing
+    // than the host's. Only when it can't be played at all come the other
+    // downloaded ones and then the other streams, best quality first.
+    const requested = targetEp.translations.find((t) => t.id === target.translationId)
+    const others = targetEp.translations
+      .filter((t) => t.id !== target.translationId)
+      .sort((a, b) => b.height - a.height)
+    const downloaded = others.filter((t) => targetEp.downloadedTrIds.includes(t.id))
+
+    let opened: OpenEpisodeResult | null = null
+    if (requested) opened = (await openLocal(requested.id)) ?? (await openStream(requested))
+    for (const tr of downloaded) opened ??= await openLocal(tr.id)
+    for (const tr of others) opened ??= await openStream(tr)
+    if (opened) return opened
     return { ok: false, error: `No playable stream for episode ${target.episodeInt}` }
   }
 

@@ -76,13 +76,19 @@ export function acceptMpvPort(event: IpcRendererEvent): void {
   if (!visible) send({ type: 'visible', visible })
 }
 
+/** The page goes away without a word to Vue: a frame that arrives now would be
+ *  imported and never given back (#835). */
+export function leaveMpvPort(): void {
+  port?.close()
+  port = null
+}
+
 /**
  * Lets go of the port, then has the process closed. The process closes its
  * handles in this page, so a frame still waiting in the port must not be imported.
  */
 export function closeMpvPort<T>(closeProcess: () => T): T {
-  port?.close()
-  port = null
+  leaveMpvPort()
   return closeProcess()
 }
 

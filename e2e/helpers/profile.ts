@@ -39,6 +39,10 @@ export interface ProfileOpts {
   /** `'stub'` (default) puts a placeholder fpcalc in place, which nothing in
    *  e2e runs; `'none'` leaves the first-launch download on. */
   fpcalc?: 'stub' | 'none'
+  /** For Windows, where nothing can be linked: files under the binaries' names
+   *  that do nothing, so the first-launch download never starts. For specs that
+   *  need no ffmpeg. */
+  windowsPlaceholders?: boolean
 }
 
 export interface Profile {
@@ -74,6 +78,7 @@ function findOnPath(bin: string): string | null {
 }
 
 export function makeProfile(opts: ProfileOpts = {}): Profile {
+  if (opts.windowsPlaceholders) opts = { ...opts, ffmpeg: 'none', fpcalc: 'none' }
   const seeds = (opts.ffmpeg ?? 'path') === 'path' || (opts.fpcalc ?? 'stub') === 'stub'
   if (seeds && process.platform === 'win32') {
     throw new Error(
@@ -118,6 +123,14 @@ export function makeProfile(opts: ProfileOpts = {}): Profile {
     }
     link('ffmpeg', 'ffmpeg', ffmpeg)
     link('ffmpeg', 'ffprobe', ffprobe)
+  }
+  if (opts.windowsPlaceholders) {
+    // Any harmless program: the app asks each for its version once.
+    const program = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe')
+    for (const file of ['ffmpeg/ffmpeg.exe', 'ffmpeg/ffprobe.exe', 'fpcalc/fpcalc.exe']) {
+      fs.mkdirSync(path.join(userData, path.dirname(file)), { recursive: true })
+      fs.copyFileSync(program, path.join(userData, file))
+    }
   }
   if ((opts.fpcalc ?? 'stub') === 'stub') link('fpcalc', 'fpcalc', FPCALC_STUB)
 

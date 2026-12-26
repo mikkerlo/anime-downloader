@@ -71,3 +71,13 @@ it('sends its size in physical pixels: at once at first, then a few times a seco
   expect(api.mpvSetSize).toHaveBeenCalledTimes(2)
   wrapper.unmount()
 })
+
+it('closes the frame it still holds when the page goes away without unmounting', () => {
+  const wrapper = mount(MpvSurface)
+  const frame = { close: vi.fn() }
+  deliver(frame, 800, 450)
+  window.dispatchEvent(new Event('pagehide'))
+  expect(frame.close).toHaveBeenCalledTimes(1)
+  wrapper.unmount()
+  expect(frame.close).toHaveBeenCalledTimes(1)
+})

@@ -54,3 +54,67 @@ describe('the native tests', () => {
     expect(read('native', 'mpv', '.cargo', 'config.toml')).toContain('+crt-static')
   })
 })
+
+describe('mpv-e2e.yml', () => {
+  const yml = read('.github', 'workflows', 'mpv-e2e.yml')
+  const steps = yml.split('\n      - ').slice(1)
+  const pattern = new RegExp(/grep -E '(.+)' \|\| true/.exec(yml)![1])
+
+  it('starts on every pull request, so that it always has a result', () => {
+    expect(yml).toMatch(/pull_request:\n {2}workflow_dispatch:/)
+    expect(yml).toMatch(/schedule:\n(?: {4}#.*\n)* {4}- cron: /)
+    // Everything after the question asks for its answer.
+    for (const step of steps.slice(2).filter((s) => !s.includes('if: failure()')))
+      expect(step).toContain("if: steps.relevant.outputs.run == 'true'")
+  })
+
+  it('runs for a change of every file that uses mpv’s own', () => {
+    const root = join(import.meta.dirname, '..')
+    const uses =
+      /from '[^']*(?:mpv-host|services\/mpv-player|mpv-media|use-mpv-engine|mpv-library|mpv-protocol|native\/mpv)[^']*'|MpvSurface\.vue'/
+    const users = (fs.readdirSync(join(root, 'src'), { recursive: true }) as string[])
+      .map((f) => `src/${f.replaceAll('\\', '/')}`)
+      .filter((f) => /\.(ts|vue)$/.test(f) && uses.test(read(f)))
+    expect(users.length).toBeGreaterThan(10)
+    for (const file of users) expect(file).toMatch(pattern)
+  })
+
+  it('runs for another version of Electron', () => {
+    const step = steps.find((s) => s.includes('id: relevant'))!
+    expect(step).toContain(`git show "$1:package-lock.json"`)
+    expect(step).toContain(`.packages['node_modules/electron'].version`)
+    expect(step).toContain(`[ "$(electron "$BASE")" != "$(electron HEAD)" ]`)
+  })
+
+  it.each([
+    'native/mpv/src/lib.rs',
+    'e2e-mpv/mpv.spec.ts',
+    'e2e/helpers/profile.ts',
+    'src/main/ipc/mpv.ipc.ts',
+    'src/main/lib/mpv-library.ts',
+    'src/shared/types/mpv.d.ts',
+    'src/renderer/src/composables/use-playback-error.ts',
+    'scripts/fetch-libmpv.mjs',
+    'src/main/mpv-host/session.ts',
+    'src/main/services/mpv-player/options.ts',
+    'src/preload/mpv.ts',
+    'src/renderer/src/lib/mpv-media.ts',
+    'src/renderer/src/lib/player-media.ts',
+    'src/renderer/src/composables/use-mpv-engine.ts',
+    'src/renderer/src/components/player/MpvSurface.vue',
+    'src/renderer/src/components/views/PlayerView.vue'
+  ])('runs for a change of %s, which exists', (file) => {
+    expect(file).toMatch(pattern)
+    expect(fs.existsSync(join(import.meta.dirname, '..', file))).toBe(true)
+  })
+
+  it.each(['README.md', 'docs/mpv.md', 'package.json', 'src/main/syncplay.ts'])(
+    'does not for %s alone',
+    (file) => expect(file).not.toMatch(pattern)
+  )
+
+  it('plays on the software device', () => {
+    const step = steps.find((s) => s.includes('npm run test:e2e:mpv'))!
+    expect(step).toContain('MPV_TEST_ADAPTER: software')
+  })
+})

@@ -1,9 +1,10 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { CHANNELS, EVENT_CHANNELS, type Unsubscribe } from '@shared/ipc/channels'
 import { subscribe } from './subscribe'
-import { acceptMpvPort, closeMpvPort, mpvPort } from './mpv'
+import { acceptMpvPort, closeMpvPort, leaveMpvPort, mpvPort } from './mpv'
 
 ipcRenderer.on(EVENT_CHANNELS.MPV_PORT, acceptMpvPort)
+window.addEventListener('pagehide', leaveMpvPort)
 
 const api = {
   validateToken: () => ipcRenderer.invoke(CHANNELS.VALIDATE_TOKEN),

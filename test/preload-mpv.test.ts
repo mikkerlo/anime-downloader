@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const electron = vi.hoisted(() => ({ importSharedTexture: vi.fn() }))
 vi.mock('electron', () => ({ sharedTexture: { subtle: electron } }))
 
-import { acceptMpvPort, closeMpvPort, mpvPort } from '../src/preload/mpv'
+import { acceptMpvPort, closeMpvPort, leaveMpvPort, mpvPort } from '../src/preload/mpv'
 
 const connect = (): {
   sent: unknown[]
@@ -113,6 +113,16 @@ describe('the mpv port in the preload', () => {
     // The next process is a new port.
     connect().receive(frame(1, 0))
     expect(electron.importSharedTexture).toHaveBeenCalledOnce()
+  })
+
+  it('imports nothing more once the page goes away', () => {
+    const { receive, closed } = connect()
+    leaveMpvPort()
+    expect(closed()).toBe(true)
+    receive(frame(1, 0))
+    expect(electron.importSharedTexture).not.toHaveBeenCalled()
+    const bridge = readFileSync(join(import.meta.dirname, '../src/preload/index.ts'), 'utf8')
+    expect(bridge).toContain("window.addEventListener('pagehide', leaveMpvPort)")
   })
 
   it('is let go before main hears of the close, in the bridge itself', () => {

@@ -50,6 +50,13 @@ export class FakeMpv implements Player {
   fps = 24
   /** Frames drawn a second while playing. mpv drops the rest. */
   drawnFps = Infinity
+  /** The clock stands still without a word. */
+  frozen = false
+  /** Frames without a texture: the page gives none back. */
+  skippedFps = 0
+  private skipped = 0
+  /** Seconds of a file that are missing at its end. */
+  cutOff = 0
   private drawn = 0
   private dropped = 0
 
@@ -70,7 +77,12 @@ export class FakeMpv implements Player {
   }
 
   get atEnd(): boolean {
-    return !!this.file?.ready && this.position >= this.file.duration - FRAME_S - 1e-6
+    return !!this.file?.ready && this.position >= this.last - 1e-6
+  }
+
+  /** Where the last frame is. */
+  private get last(): number {
+    return this.file!.duration - this.cutOff - FRAME_S
   }
 
   private value(name: string): unknown {
@@ -102,8 +114,9 @@ export class FakeMpv implements Player {
 
   private tick(): void {
     if (this.closed) return
-    if (this.file?.ready && !this.paused && !this.stalled && this.seekTo === null) {
-      this.position = Math.min(this.position + TICK_MS / 1000, this.file.duration - FRAME_S)
+    if (this.file?.ready && !this.paused && !this.stalled && !this.frozen && this.seekTo === null) {
+      this.skipped += (TICK_MS / 1000) * this.skippedFps
+      this.position = Math.min(this.position + TICK_MS / 1000, this.last)
       const drawnFps = Math.min(this.drawnFps, this.fps)
       this.drawn += (TICK_MS / 1000) * drawnFps
       this.dropped += (TICK_MS / 1000) * (this.fps - drawnFps)
@@ -162,7 +175,7 @@ export class FakeMpv implements Player {
       () => {
         this.emit({ type: 'seek' })
         this.seekTimer = setTimeout(() => {
-          this.position = Math.min(time, this.file!.duration - FRAME_S)
+          this.position = Math.min(time, this.last)
           this.seekTo = null
           if (this.atEnd) this.paused = true
           this.publish()
@@ -185,7 +198,11 @@ export class FakeMpv implements Player {
   }
 
   stats(): { delivered: number; skipped: number; remoteHandles: number } {
-    return { delivered: Math.round(this.drawn), skipped: 0, remoteHandles: 0 }
+    return {
+      delivered: Math.round(this.drawn),
+      skipped: Math.round(this.skipped),
+      remoteHandles: 0
+    }
   }
 
   observe(name: string): void {

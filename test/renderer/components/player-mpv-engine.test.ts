@@ -39,6 +39,7 @@ let mpv: FakeMpv
 let session: MpvSession
 let report: (r: MpvReport) => void
 let lost: (reason: string) => void
+let mediaKey: (key: MpvMediaKey) => void
 let sendStatus: (status: { state: string }) => void
 let wrapper: VueWrapper | null
 let mseSessions: number
@@ -85,6 +86,10 @@ beforeEach(() => {
     mpvSetVisible: () => {},
     onMpvReport: ((cb: typeof report) => {
       report = cb
+      return () => {}
+    }) as Fn,
+    onMpvMediaKey: ((cb: typeof mediaKey) => {
+      mediaKey = cb
       return () => {}
     }) as Fn,
     onMpvLost: ((cb: typeof lost) => {
@@ -559,6 +564,177 @@ describe('PlayerView with mpv', () => {
     wrapper!.unmount()
     await open()
     expect(numbers[1]).toBeGreaterThan(numbers[0])
+  })
+
+  const button = (name: string) => wrapper!.find(`[data-testid="${name}"]`)
+
+  it('“Play in built-in player” goes on there, and Next stays there', async () => {
+    api.watchProgressGet = async () => ({ position: 700, duration: 1400, updatedAt: 1 })
+    api.ffmpegCheck = async () => ({ available: true })
+    api.playerFindLocalFile = (async (_name: string, ep: string) => ({
+      filePath: `/x/Show - 0${ep}.mkv`,
+      subtitleContent: null
+    })) as Fn
+    await open([11])
+    session.close()
+    lost('the mpv process stopped (exit code 5)')
+    await wait(4000)
+    expect(button('playback-error').text()).toContain('mpv couldn’t go on')
+    expect(button('playback-error').text()).toContain('exit code 5')
+    await button('playback-builtin').trigger('click')
+    await wait(1500)
+    expect(button('playback-error').exists()).toBe(false)
+    expect(surface()).toBe(false)
+    expect(mseSessions).toBe(1)
+    calls = []
+    await next()
+    expect(calls.filter((c) => c.startsWith('open'))).toEqual([])
+    expect(mseSessions).toBe(2)
+  })
+
+  it('offers no Built-in for an .mkv without ffmpeg, and says why', async () => {
+    api.ffmpegCheck = async () => ({ available: false })
+    await open()
+    lost('gone')
+    await wait(4000)
+    expect(button('playback-builtin').attributes('disabled')).toBeDefined()
+    expect(button('playback-error').text()).toContain('needs ffmpeg for MKV')
+    expect(button('playback-retry').attributes('disabled')).toBeUndefined()
+  })
+
+  it('a clock that stops is an error', async () => {
+    await open()
+    mpv.frozen = true
+    // The mpv process asks once a second.
+    for (let i = 0; i < 8; i++) {
+      session.checkStall()
+      await wait(1000)
+    }
+    await wait(4000)
+    expect(button('playback-error').text()).toContain('mpv stopped playing')
+    expect(mpv.paused).toBe(true)
+  })
+
+  it('a file that was cut off is an error: not watched, and no next episode', async () => {
+    const marked = vi.fn(async () => null)
+    api.trackerMarkEpisodeWatched = marked
+    api.watchProgressGet = async () => ({ position: 900, duration: 1400, updatedAt: 1 })
+    const completed: boolean[] = []
+    api.watchProgressSave = (async (...a: unknown[]) => void completed.push(a[4] as boolean)) as Fn
+    mpv.cutOff = 499
+    await open([11], { malId: 5 })
+    await wait(8000)
+    expect(button('playback-error').exists()).toBe(true)
+    expect(wrapper!.text()).not.toContain('Next episode in')
+    expect(marked).not.toHaveBeenCalled()
+    expect(completed.length).toBeGreaterThan(0)
+    expect(completed).not.toContain(true)
+  })
+
+  it.each([
+    ['gone', { exists: false }, false],
+    ['on a drive that went away', { exists: false, reason: 'drive-disconnected' }, false],
+    ['still there', { exists: true }, true]
+  ])('a file that ends a minute early and is %s', async (_what, answer, isEnd) => {
+    const marked = vi.fn(async () => null)
+    api.trackerMarkEpisodeWatched = marked
+    api.playerCheckFile = async () => answer
+    api.watchProgressGet = async () => ({ position: 1300, duration: 1400, updatedAt: 1 })
+    mpv.cutOff = 60
+    await open([11], { malId: 5 })
+    const bar = wrapper!.get('.seek-container input[type=range]')
+    await bar.setValue('1338')
+    await bar.trigger('change')
+    marked.mockClear()
+    await wait(6000)
+    expect(wrapper!.text().includes('Next episode in')).toBe(isEnd)
+    expect(button('playback-error').exists() || wrapper!.text().includes('drive')).toBe(!isEnd)
+    if (!isEnd) expect(marked).not.toHaveBeenCalled()
+  })
+
+  it('goes on in Built-in where mpv was lost, not where the player began', async () => {
+    let entry: { position: number; duration: number } = { position: 700, duration: 1400 }
+    api.watchProgressGet = async () => ({ ...entry, updatedAt: 1 })
+    api.watchProgressSave = (async (_a: number, _e: string, position: number, duration: number) =>
+      void (entry = { position, duration })) as Fn
+    api.ffmpegCheck = async () => ({ available: true })
+    api.playerFindLocalFile = async () => ({ filePath: '/x/Show - 01.mkv', subtitleContent: null })
+    const starts: number[] = []
+    const remux = api.playerRemuxMkvStream as unknown as () => Promise<unknown>
+    api.playerRemuxMkvStream = ((_path: string, at: number) => (starts.push(at), remux())) as Fn
+    await open()
+    const bar = wrapper!.get('.seek-container input[type=range]')
+    await bar.setValue('1000')
+    await bar.trigger('change')
+    await wait(2000)
+    lost('gone')
+    await wait(4000)
+    await button('playback-builtin').trigger('click')
+    await wait(1500)
+    expect(starts).toHaveLength(1)
+    expect(starts[0]).toBeGreaterThan(990)
+    expect(starts[0]).toBeLessThan(1005)
+  })
+
+  it('a media key does nothing once Built-in plays', async () => {
+    api.playerFindLocalFile = async () => ({ filePath: '/x/Show - 01.mkv', subtitleContent: null })
+    await open()
+    sendStatus({ state: 'connecting' })
+    await wait(500)
+    expect(surface()).toBe(false)
+    calls = []
+    const pause = vi.spyOn(video(), 'pause')
+    const play = vi.mocked(HTMLMediaElement.prototype.play)
+    play.mockClear()
+    mediaKey('play-pause')
+    mediaKey('stop')
+    await wait(200)
+    expect(pause).not.toHaveBeenCalled()
+    expect(play).not.toHaveBeenCalled()
+  })
+
+  it('a wait for data in an .mkv asks whether the drive is still there', async () => {
+    const check = vi.fn(async () => ({ exists: false, reason: 'drive-disconnected' }))
+    api.playerCheckFile = check
+    api.sharedLibraryList = async () => []
+    await open([], { attachedLibraryId: 'lib-1' })
+    const { setupState } = wrapper!.vm.$ as unknown as {
+      setupState: { driveDisconnect: { onVideoError: () => Promise<unknown> } }
+    }
+    const asked = vi.spyOn(setupState.driveDisconnect, 'onVideoError').mockResolvedValue('ignored')
+    mpv.stalled = true
+    session.event({ type: 'property', name: 'paused-for-cache', json: 'true' })
+    await wait(300)
+    expect(asked).toHaveBeenCalled()
+  })
+
+  it('a file that ends 3 s before the length it claims goes on to the next episode', async () => {
+    api.watchProgressGet = async () => ({ position: 1300, duration: 1400, updatedAt: 1 })
+    mpv.cutOff = 3
+    await open([11])
+    const bar = wrapper!.get('.seek-container input[type=range]')
+    await bar.setValue('1396')
+    await bar.trigger('change')
+    await wait(3000)
+    expect(button('playback-error').exists()).toBe(false)
+    expect(wrapper!.text()).toContain('Next episode in')
+  })
+
+  it('takes the media keys', async () => {
+    api.playerFindLocalFile = async () => ({ filePath: '/x/Show - 02.mkv', subtitleContent: null })
+    await open([11])
+    mediaKey('play-pause')
+    await wait(200)
+    expect(mpv.paused).toBe(true)
+    mediaKey('play-pause')
+    await wait(200)
+    expect(mpv.paused).toBe(false)
+    mediaKey('stop')
+    await wait(200)
+    expect(mpv.paused).toBe(true)
+    mediaKey('next')
+    await wait(1500)
+    expect(calls).toContain('open /x/Show - 02.mkv')
   })
 
   it('closing the player closes mpv before the file is released', async () => {

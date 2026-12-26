@@ -14,10 +14,14 @@ let entry: number
 let clock: number
 let delivered: number
 let dropped: number
+let skipped: number
+let playing: boolean[]
 
 const event = (e: MpvEvent): void => session.event(e)
-const property = (name: string, value: unknown): void =>
+const property = (name: string, value: unknown): void => {
+  values[name] = value
   event({ type: 'property', name, json: JSON.stringify(value) })
+}
 /** Answers the request in flight. */
 const reply = (error?: string): void =>
   event({ type: 'reply', id: waiting.shift()!, ...(error ? { error } : {}) })
@@ -32,8 +36,8 @@ beforeEach(() => {
   reports = []
   entry = 0
   clock = 0
-  delivered = 0
-  dropped = 0
+  delivered = dropped = skipped = 0
+  playing = []
   values = {
     'time-pos': 0,
     duration: 100,
@@ -62,11 +66,12 @@ beforeEach(() => {
               : values[name]
         ),
       observe: () => {},
-      stats: () => ({ delivered, skipped: 0, remoteHandles: 0 }),
+      stats: () => ({ delivered, skipped, remoteHandles: 0 }),
       close: () => log.push('close')
     },
     report: (r) => reports.push(r),
     shaders: { off: [], 'mode-a': ['x;y.glsl', 'z.glsl'], 'mode-b': [], 'mode-c': [] },
+    onPlaying: (value) => playing.push(value),
     now: () => clock
   })
 })
@@ -161,6 +166,18 @@ describe('createMpvSession', () => {
     property('pause', true)
     expect(types()).toEqual(['ended'])
     expect(log).toEqual([])
+  })
+
+  it('does not take an end for one that mpv has already taken back', () => {
+    // As during a change of the graphics device, for a file without sound.
+    play()
+    for (const json of ['true', 'false']) {
+      event({ type: 'property', name: 'eof-reached', json })
+      event({ type: 'property', name: 'pause', json })
+      settle()
+    }
+    expect(reports).toEqual([])
+    expect(log.at(-1)).toBe('pause=no')
   })
 
   it('ignores the end, the clock and the errors of a file that is being replaced', () => {
@@ -262,6 +279,80 @@ describe('createMpvSession', () => {
     settle()
     expect(log).toEqual(['sub-add memory://BAD select', 'sid=1'])
     warn.mockRestore()
+  })
+
+  describe('a playback that stops without a word', () => {
+    /** `seconds` checks, with `move` between them. */
+    const pass = (seconds: number, move: () => void): void => {
+      for (let i = 0; i < seconds; i++) {
+        clock += 1000
+        move()
+        session.checkStall()
+      }
+    }
+    const clockRuns = (): void => void (values['time-pos'] = (values['time-pos'] as number) + 1)
+    const errors = (): string[] => reports.flatMap((r) => (r.type === 'error' ? [r.message] : []))
+
+    it('is an error when the clock stands still', () => {
+      play()
+      pass(5, () => {})
+      expect(errors()).toEqual([])
+      pass(2, () => {})
+      expect(errors()).toEqual(['mpv stopped playing'])
+    })
+
+    it('is an error when no frame reaches the page any more', () => {
+      play()
+      pass(8, () => (clockRuns(), (skipped += 24)))
+      expect(errors()).toEqual(["mpv's picture no longer reaches the window"])
+    })
+
+    it('is an error when the page can use none of its frames', () => {
+      play()
+      pass(8, () => {
+        clockRuns()
+        delivered += 24
+        for (let i = 0; i < 24; i++) session.frameFailed()
+      })
+      expect(errors()).toHaveLength(1)
+    })
+
+    it.each<[string, () => void, () => void]>([
+      ['a pause', () => session.intent({ type: 'pause', open: 1 }), () => {}],
+      ['a hidden window', () => session.setVisible(false), () => (clockRuns(), (skipped += 24))],
+      ['waiting for data', () => property('paused-for-cache', true), () => {}],
+      ['a slow seek', () => session.intent({ type: 'seek', open: 1, id: 1, time: 9 }), () => {}]
+    ])('%s is none', (_what, before, meanwhile) => {
+      play()
+      before()
+      settle()
+      pass(60, meanwhile)
+      expect(errors()).toEqual([])
+    })
+  })
+
+  it('says when it plays and when it does not, once each', () => {
+    play()
+    expect(playing).toEqual([true])
+    session.intent({ type: 'pause', open: 1 })
+    settle()
+    session.intent({ type: 'play', open: 1 })
+    settle()
+    values['time-pos'] = 99.96
+    property('eof-reached', true)
+    settle()
+    expect(playing).toEqual([true, false, true, false])
+    session.intent({ type: 'play', open: 1 })
+    settle()
+    session.close()
+    expect(playing.at(-1)).toBe(false)
+  })
+
+  it('says how much of the file was missing at its end', () => {
+    play()
+    values['time-pos'] = 60
+    property('eof-reached', true)
+    expect(reports).toEqual([{ type: 'ended', open: 1, missing: 40 }])
   })
 
   describe('Anime4K', () => {

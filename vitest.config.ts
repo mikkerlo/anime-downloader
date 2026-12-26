@@ -64,6 +64,10 @@ export default defineConfig({
         // with no code yet matches nothing, and an empty glob passes (see
         // docs/testing.md § Coverage thresholds for the re-check).
         'src/main/trackers/**': { statements: 92, lines: 92 },
+        // The mpv engine (#825). Measured 98 and 100 at #825.
+        'src/main/services/mpv-player/**': { statements: 88, lines: 88 },
+        'src/main/mpv-host/{session,player-host}.ts': { statements: 90, lines: 90 },
+        'src/renderer/src/lib/mpv-media.ts': { statements: 90, lines: 90 },
         'src/main/services/cold-storage/**': { statements: 65, lines: 65 },
         // Measured 96.25 at #659.
         'src/main/services/prepare-offline/**': { statements: 85, lines: 85 },

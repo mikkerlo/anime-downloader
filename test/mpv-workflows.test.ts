@@ -52,6 +52,7 @@ describe('the native tests', () => {
     expect(step).toContain('MPV_TEST_ADAPTER: software')
     expect(step).toContain('clippy')
     expect(step).toContain('addon.test.mjs')
+    expect(step).toContain('npm run test:mpv-player')
   })
 
   it('build with the Rust version the repository names', () => {

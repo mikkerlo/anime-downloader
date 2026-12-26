@@ -16,6 +16,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import App from '../../../src/renderer/src/App.vue'
 import { usePlayerStore, type PlayerPayload } from '../../../src/renderer/src/stores/player'
 import { useSettingsStore } from '../../../src/renderer/src/stores/settings'
+import { useSyncplayStore } from '../../../src/renderer/src/stores/syncplay'
 import { useLibraryStore } from '../../../src/renderer/src/stores/library'
 import { playerAuxMouseUp } from '../../../src/renderer/src/lib/player-aux-mouse'
 import { trackerAccounts } from '../../helpers/tracker-accounts'
@@ -171,6 +172,19 @@ describe('App.vue — one PlayerView per open request (#790)', () => {
 
     expect(mounts).toEqual([7201, 7201])
     expect(unmounts).toEqual([7201])
+    wrapper.unmount()
+  })
+})
+
+describe('App.vue — a room joined before any player opens (#825)', () => {
+  it('knows the room before the first player asks, so that mpv isn’t started in it', async () => {
+    ;(window.api as unknown as Record<string, unknown>).syncplayGetStatus = async () => ({
+      state: 'ready'
+    })
+    const wrapper = await mountApp()
+    // Read as it is: `useSyncplayStore()` would create it here.
+    expect(pinia.state.value.syncplay?.status).toEqual({ state: 'ready' })
+    expect(useSyncplayStore().isActive).toBe(true)
     wrapper.unmount()
   })
 })

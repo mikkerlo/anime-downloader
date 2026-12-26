@@ -15,6 +15,7 @@
   },
   "include": [
     "test/**/*",
+    "native/mpv/tests/*.ts",
     "conformance/**/*",
     "e2e/**/*",
     "e2e-syncplay/**/*",

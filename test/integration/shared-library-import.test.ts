@@ -125,6 +125,7 @@ beforeEach(() => {
       getPartialVideoPath: vi.fn().mockReturnValue(null)
     },
     subtitleCache: noSubtitleCache,
+    mpvPlayerService: { settled: async () => {} },
     playerLockService: { open: vi.fn(), close: vi.fn() },
     playerPresenceService: { open: vi.fn(), close: vi.fn() },
     getFfmpegPath: () => '',

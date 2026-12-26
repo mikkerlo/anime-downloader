@@ -1,0 +1,36 @@
+[package]
+name = "anime-dl-mpv"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "libmpv for Anime DL: renders into textures shared with the page's process (#824)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+napi = { version = "3.18.0", default-features = false, features = ["dyn-symbols", "napi6"] }
+napi-derive = "3.9.0"
+
+[dependencies.windows]
+version = "0.62.2"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Security",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+]
+
+[build-dependencies]
+napi-build = "2.8.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+# Every C callback catches its panics, which needs unwinding.
+panic = "unwind"
+strip = true

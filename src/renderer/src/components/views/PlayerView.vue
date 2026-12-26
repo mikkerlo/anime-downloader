@@ -11,7 +11,9 @@ import {
   PLAYBACK_GONE_TEXT
 } from '../../composables/use-playback-error';
 import { useSharedLibrariesStore } from '../../stores/shared-libraries';
+import { useSettingsStore } from '../../stores/settings';
 import { useAnime4K } from '../../composables/use-anime4k';
+import { useMpvEngine } from '../../composables/use-mpv-engine';
 import { usePlayerKeyboard, type PlayerAction } from '../../composables/use-player-keyboard';
 import { useSubtitles } from '../../composables/use-subtitles';
 import { useRemux } from '../../composables/use-remux';
@@ -28,6 +30,7 @@ import TranslationMenu from '../player/TranslationMenu.vue';
 import QualityMenu from '../player/QualityMenu.vue';
 import Anime4KMenu from '../player/Anime4KMenu.vue';
 import SyncplayMenu from '../player/SyncplayMenu.vue';
+import MpvSurface from '../player/MpvSurface.vue';
 import {
   previewSeek,
   resolveSeekTarget,
@@ -82,7 +85,7 @@ const videoRef = ref<HTMLVideoElement | null>(null);
 // What is playing. Everything the engines share reads this, and only Built-in's
 // own parts (MSE, SubtitlesOctopus, Anime4K, `load()`) read `videoRef` (#823).
 // Its identity may change only at a source change; the rule is in `PlayerMedia`.
-const media = (): PlayerMedia | null => videoRef.value;
+const media = (): PlayerMedia | null => (mpv.active.value ? mpv.media : videoRef.value);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const containerRef = ref<HTMLElement | null>(null);
 
@@ -214,6 +217,22 @@ const {
   mseInitialSeek
 } = msePlayer;
 
+// What the overlay says and offers when it was mpv that failed (#836).
+const mpvFailure = ref('');
+const fallbackBlocked = ref('');
+watch(playbackErrorKind, async (kind) => {
+  mpvFailure.value = kind === 'decode' && mpv.active.value ? (mpv.media.error?.message ?? '') : '';
+  fallbackBlocked.value = '';
+  if (!mpvFailure.value || !isMkv.value) return;
+  const ffmpeg = await window.api.ffmpegCheck().catch(() => null);
+  if (!ffmpeg?.available) fallbackBlocked.value = 'The built-in player needs ffmpeg for MKV files';
+});
+// For the rest of this player: Next must not go back to an mpv that fails.
+function playInBuiltIn(): void {
+  mpv.giveUp();
+  void playbackError.retry();
+}
+
 // Quality selector state
 const activeStreamUrl = ref(props.streamUrl);
 const selectedHeight = ref(0);
@@ -249,7 +268,58 @@ const subs = useSubtitles({
   getVideoEl: () => videoRef.value,
   getStreamSessionId: () => streamSessionId.value
 });
-const { activeSubtitleContent, initSubtitles, destroySubtitles, waitingForSubtitles } = subs;
+const { activeSubtitleContent, destroySubtitles, waitingForSubtitles } = subs;
+// mpv beside Built-in (#825), behind Settings > Debug. `openInEngine` decides at
+// every source change which of the two plays.
+const SHADERS_OFF_MESSAGE = {
+  'too-slow': 'Anime4K is off for now: the graphics card can’t keep up with it.',
+  failed: 'Anime4K is off for now: its shaders don’t run on this graphics card.'
+};
+const EARLY_END_RATIO = 0.1;
+const settingsStore = useSettingsStore();
+const mpv = useMpvEngine({
+  isEnabled: () => settingsStore.mpvPreview,
+  isInRoom: () => syncplaySessionLive(),
+  getSize: () => {
+    const box = containerRef.value?.getBoundingClientRect();
+    const px = (css: number): number => Math.max(1, Math.round(css * window.devicePixelRatio));
+    return {
+      width: px(box?.width || window.innerWidth),
+      height: px(box?.height || window.innerHeight)
+    };
+  },
+  subtitles: activeSubtitleContent,
+  // A header can claim a few seconds too many. More than that is a file that was
+  // cut off or a drive that went away, and must not count as watched.
+  isRealEnd: async (missing) => {
+    if (missing > duration.value * EARLY_END_RATIO) return false;
+    const check = await window.api.playerCheckFile(activeFilePath.value);
+    return check.exists && !check.reason;
+  },
+  onMediaKey: (key) => {
+    if (key === 'play-pause') togglePlay();
+    else if (key === 'next') onPlayerAction('next-episode');
+    else if (key === 'previous') onPlayerAction('prev-episode');
+    else media()?.pause();
+  },
+  onShadersOff: (why) => {
+    mpvShadersOff.value = true;
+    showNavToast(SHADERS_OFF_MESSAGE[why], 8000);
+  }
+});
+// Anime4K (#829): one setting for both engines. mpv runs the original shaders
+// itself, and where they are too slow they are off for this player only.
+const mpvShadersOff = ref(false);
+const enginePreset = computed(() =>
+  mpv.active.value && mpvShadersOff.value ? 'off' : anime4kPreset.value
+);
+const canUseShaders = computed(() => webgpuAvailable.value || mpv.active.value);
+watch(enginePreset, (preset) => mpv.media.setShaders(preset));
+
+// mpv draws the subtitles into its own picture.
+const initSubtitles = (video: HTMLVideoElement): void => {
+  if (!mpv.active.value) subs.initSubtitles(video);
+};
 activeSubtitleContent.value = props.subtitleContent;
 
 // Translation selector state
@@ -1331,6 +1401,7 @@ function maybeMarkPendingPrevWatched(): void {
 }
 
 const videoSrc = computed(() => {
+  if (mpv.active.value) return '';
   if (activeFilePath.value) {
     // For MKV files, prefer the MSE stream URL; fall back to legacy full remux.
     if (isMkv.value) {
@@ -1418,6 +1489,8 @@ async function prepareMkvForPlayback(filePath: string): Promise<{ ok: true } | P
   msePlayer.resetMseState();
   clearRemux();
   remuxError.value = '';
+  // mpv plays the file as it is, and `openInEngine` has opened it already.
+  if (mpv.active.value) return { ok: true };
 
   // The `finally` must wrap the WHOLE body, not just the spawn: there are ten
   // early returns below (two `emit('close')` pairs, the external-open failure,
@@ -1792,9 +1865,16 @@ async function reopenAfterDisconnect(): Promise<boolean> {
   if (unmounted || !localResult) return false;
   noteFileLibrary(localResult);
   activeStreamUrl.value = '';
-  activeFilePath.value = localResult.filePath;
+  // Usually the same path, which no watcher sees, and always a new source: an
+  // operation still waiting for the old one must not take its events.
+  if (activeFilePath.value === localResult.filePath) openInEngine(localResult.filePath);
+  else activeFilePath.value = localResult.filePath;
+  syncplay.bumpPlaybackSourceGeneration();
   activeSubtitleContent.value = localResult.subtitleContent || '';
-  if (localResult.filePath.toLowerCase().endsWith('.mkv')) {
+  if (mpv.active.value) {
+    remuxError.value = '';
+    media()?.addEventListener('loadedmetadata', () => resumeFromSavedPosition(), { once: true });
+  } else if (localResult.filePath.toLowerCase().endsWith('.mkv')) {
     // A failed open keeps the overlay up, with Retry's own message.
     const prep = await prepareMkvForPlayback(localResult.filePath);
     if (!prep.ok) return false;
@@ -1934,6 +2014,69 @@ function seekProgrammatically(v: PlayerMedia, target: number): void {
     throw err;
   }
 }
+
+// Which engine plays `activeFilePath`, decided in the same task as the source
+// change, so that `media()` is the right one for whatever seeks or plays next.
+function openInEngine(filePath: string): void {
+  const wasMpv = mpv.active.value;
+  if (!mpv.takes(filePath)) {
+    if (!wasMpv) return;
+    mpv.close();
+    syncplay.bumpPlaybackSourceGeneration();
+    const video = videoRef.value;
+    if (!video) return;
+    applyVolume(video);
+    video.addEventListener(
+      'loadedmetadata',
+      () => {
+        if (!mpv.active.value) void a4k.startPipeline();
+      },
+      { once: true }
+    );
+    return;
+  }
+  mpv.open(filePath);
+  syncplay.bumpPlaybackSourceGeneration();
+  applyVolume(mpv.media);
+  if (wasMpv) return;
+  // Without its source removed, the `<video>` would play on under mpv's picture.
+  a4k.stopPipeline();
+  videoRef.value?.removeAttribute('src');
+  videoRef.value?.load();
+}
+function applyVolume(to: PlayerMedia): void {
+  to.volume = volume.value;
+  to.muted = muted.value;
+}
+watch(activeFilePath, openInEngine, { flush: 'sync' });
+openInEngine(activeFilePath.value);
+
+// Watch Together plays through Built-in until #830. The same file and position,
+// so nothing else in here notices the change.
+async function leaveMpvForRoom(): Promise<void> {
+  if (!mpv.active.value) return;
+  const filePath = activeFilePath.value;
+  const savedTime = mpv.media.currentTime;
+  const wasPlaying = !mpv.media.paused;
+  openInEngine(filePath);
+  if (isMkv.value) {
+    const prep = await prepareMkvForPlayback(filePath);
+    if (unmounted || activeFilePath.value !== filePath) return;
+    if (!prep.ok) return reportPrepareError(prep);
+  }
+  const video = videoRef.value;
+  if (video && activeSubtitleContent.value) initSubtitles(video);
+  await nextTick();
+  if (unmounted || activeFilePath.value !== filePath) return;
+  const v = media();
+  if (!v) return;
+  seekProgrammatically(v, savedTime);
+  if (wasPlaying) playProgrammatically(v, 'restore');
+  else v.pause();
+}
+watch(syncplaySessionLive, (live) => {
+  if (live) void leaveMpvForRoom();
+});
 
 function seek(time: number): void {
   const video = media();
@@ -2240,7 +2383,7 @@ function onPlayerAction(action: PlayerAction): void {
 }
 usePlayerKeyboard({
   shortcuts: playerShortcuts,
-  webgpuAvailable,
+  shadersAvailable: canUseShaders,
   onAction: onPlayerAction
 });
 
@@ -2251,12 +2394,17 @@ watch(anime4kPreset, async (newPreset) => {
   await window.api.setSetting('anime4kPreset', newPreset);
   if (newPreset === 'off') {
     a4k.stopPipeline();
+  } else if (mpv.active.value) {
+    // Built-in's pipeline. mpv has the preset from the watch on `enginePreset`.
+    return;
   } else if (webgpuAvailable.value && videoRef.value?.videoWidth) {
     await a4k.startPipeline();
   }
 });
 
 function selectPreset(preset: 'off' | 'mode-a' | 'mode-b' | 'mode-c'): void {
+  // Picking one again is asking for another try.
+  mpvShadersOff.value = false;
   anime4kPreset.value = preset;
   showPresetMenu.value = false;
 }
@@ -3312,7 +3460,7 @@ onMounted(async () => {
     };
 
     if (video.readyState >= 1) {
-      onVideoReady();
+      void onVideoReady();
     } else {
       video.addEventListener('loadedmetadata', onVideoReady, { once: true });
     }
@@ -3406,6 +3554,8 @@ onBeforeUnmount(() => {
     video.removeAttribute('src');
     video.load();
   }
+  // Ahead of the lock's release below: main lets go of the file first.
+  mpv.close();
   // Release the player lock (#63) — lets a deferred .part rename + merge run.
   if (activeFilePath.value) {
     void window.api.playerClosed(activeFilePath.value);
@@ -3557,10 +3707,24 @@ const bufferedProgress = computed(() => {
     <div v-if="playbackErrorKind" class="remux-overlay" data-testid="playback-error">
       <div class="remux-modal">
         <p class="remux-title remux-error-title">
-          {{ playbackErrorKind === 'gone' ? PLAYBACK_GONE_TEXT : PLAYBACK_DECODE_TEXT }}
+          <span v-if="mpvFailure">Playback stopped: mpv couldn’t go on with this file.</span>
+          <span v-else>
+            {{ playbackErrorKind === 'gone' ? PLAYBACK_GONE_TEXT : PLAYBACK_DECODE_TEXT }}
+          </span>
         </p>
+        <p v-if="mpvFailure" class="remux-hint">{{ mpvFailure }}</p>
         <p v-if="playbackRetryError" class="remux-hint">{{ playbackRetryError }}</p>
         <div class="hevc-prompt-buttons">
+          <button
+            v-if="mpvFailure"
+            class="remux-close-btn"
+            data-testid="playback-builtin"
+            :disabled="playbackRetrying || !!fallbackBlocked"
+            :title="fallbackBlocked || undefined"
+            @click="playInBuiltIn"
+          >
+            Play in built-in player
+          </button>
           <button
             class="remux-close-btn"
             data-testid="playback-retry"
@@ -3636,19 +3800,20 @@ const bufferedProgress = computed(() => {
       <video
         ref="videoRef"
         :src="videoSrc || undefined"
-        :class="{ hidden: anime4kActive }"
+        :class="{ hidden: anime4kActive || mpv.active.value }"
         class="player-video"
         crossorigin="anonymous"
         @click="togglePlay"
         @dblclick="toggleFullscreen"
         autoplay
       ></video>
+      <MpvSurface v-if="mpv.active.value" @click="togglePlay" @dblclick="toggleFullscreen" />
     </div>
 
     <!-- Canvas for Anime4K rendering -->
     <canvas
       ref="canvasRef"
-      v-show="anime4kActive"
+      v-show="anime4kActive && !mpv.active.value"
       class="player-canvas"
       @click="togglePlay"
       @dblclick="toggleFullscreen"
@@ -3837,10 +4002,10 @@ const bufferedProgress = computed(() => {
 
           <!-- Anime4K preset -->
           <Anime4KMenu
-            v-if="webgpuAvailable"
+            v-if="canUseShaders"
             :open="showPresetMenu"
-            :preset="anime4kPreset"
-            :preset-label="presetLabel"
+            :preset="enginePreset"
+            :preset-label="enginePreset === 'off' ? 'A4K Off' : presetLabel"
             :gpu-name="gpuName"
             @toggle-menu="showPresetMenu = !showPresetMenu"
             @select="selectPreset($event)"

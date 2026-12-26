@@ -1,0 +1,162 @@
+# libmpv
+
+The app's own player will be able to play through libmpv (epic #821). This page covers the native module, the process it runs in, how it is built and packaged (#824), and how the player uses it (#825).
+
+**In the player it is a test switch** (#825): Settings > Debug > "Play downloaded files with mpv" (`playerMpvPreview`, off by default). It takes finished downloads, `.mp4` and `.mkv`. Streams, growing `.part` files and Watch Together stay with Built-in. Windows x64 only.
+
+## The process
+
+libmpv runs in a utility process of its own (`src/main/mpv-host/host.ts`, started from `src/main/index.ts` through `createMpvService`). A crash in mpv, a decoder or the graphics driver ends that process and not the app.
+
+- **Main never loads the module or the library.** `src/main/lib/mpv-library.ts` only looks whether the files are there. `test/mpv-host-isolation.test.ts` checks that `host.ts` is the only file that can load native code.
+- **Nothing is loaded until it is needed.** Settings > Debug > mpv shows "Included, not loaded" until "Load and test" is pressed. The button calls `mpv:get-status` with `load: true`. That starts the process, reads the versions, draws a few generated frames, reads them back through a second graphics device, and ends the process.
+- **An uncaught error ends the process.** Electron keeps a utility process after one, and it then answers nothing any more. `host.ts` exits instead, and main reports the exit.
+
+## Frames
+
+mpv draws into Direct3D 11 textures. The module duplicates a handle to each texture into **the page's process**, and the page imports it with Electron's `sharedTexture.subtle.importSharedTexture`. Frames don't pass through main, so a busy main process doesn't disturb the picture (#822 has the measurements).
+
+This needs `sandbox: false` on the window, as the app has today: the preload builds the handle's `Buffer` and holds the port, and the mpv process opens the page's process.
+
+`sharedTexture` is marked experimental in Electron.
+
+### Rules for the handles
+
+`native/mpv/src/share.rs` keeps them, and `native/mpv/tests/page.rs` tests them against a real second process, whose handle count has to be back where it started.
+
+- **Only the mpv process closes a handle it made**, and each one once. Electron's import makes a copy of its own.
+- **Textures come in numbered rings.** A change of size or device starts a new ring. The old ring's handles stay open until the page calls `ringPassed` with a newer number, because a frame that names one may still be waiting in the port, and Windows reuses handle values quickly.
+- **At most two old rings wait.** After that, the size stays as it is until the page catches up. Dragging a window edge can't fill the memory.
+- **`detachPage`** (the port closed: a reload, a crash, a close) closes every handle still open in the page's process, imported or not. A reload can keep the same process.
+- **A texture is never taken back from a page that is still there.** With all six in use, or while the page is hidden, frames are skipped. mpv's timing and the sound go on, and the newest picture follows as soon as a texture is free.
+- **A new page starts as visible.** A page that reloads reports itself as hidden on its way out.
+- **If the mpv process crashes**, its handles stay until the page's process ends: at most one ring for each crash.
+
+A frame is handed over only after a Direct3D fence says that the graphics card has finished it. Chromium reads the texture without a lock.
+
+### The graphics adapter
+
+mpv has to draw on the adapter Chromium uses, or the page can't import the textures. Electron doesn't report the adapter's LUID, so `src/main/mpv-host/adapter.ts` takes the ids of the active device from `app.getGPUInfo('complete')`, and the module uses the first adapter with those ids. A PC with two identical cards, or a virtual display that lists the card twice, relies on the first one being the right one.
+
+`rebuild` moves to another device while a file is open. It switches the video track off first: when a render context is freed under a playing track, mpv ends a file that has no sound.
+
+Each render context leaves about four handles behind in the mpv process. They come from libmpv: creating and freeing only the device leaves none. Memory doesn't grow with the number of opens.
+
+## The module
+
+`native/mpv/`, Rust with N-API. `index.d.ts` describes it for TypeScript and is kept in step by hand.
+
+- libmpv is loaded at run time by full path (`LoadLibraryExW`, searching only its own folder and System32). A missing or broken file becomes a reason the app can show, and the user can put another build in its place, as the LGPL requires. For that reason the app doesn't compare the library's size or hash.
+- It is linked with `+crt-static` and needs no Visual C++ runtime.
+- Every C callback catches its panics.
+- Property values cross into JavaScript as JSON text.
+
+## Building
+
+```bash
+npm run fetch:mpv    # the pinned libmpv, checked by SHA-256
+npm run build:mpv    # the module; does nothing except on Windows x64
+```
+
+Both put their files in `native/mpv/dist/win32-x64`. In a checkout the app reads them from there, and `build.win.extraResources` puts them in `resources/mpv` of the Windows package. Without them the app works, and reports what is missing. Linux and macOS need no Rust.
+
+Building needs `rustup` and Microsoft's C++ build tools. `rust-toolchain.toml` names the Rust version, and `rustup` installs it on the first call.
+
+**What it costs everybody on Windows** (measured with 7.11.11, packed like a release): the installer grows from 118.9 to 126.7 MB. The portable version unpacks itself on every start and took 5.6 s to its first page instead of 5.2 s.
+
+**The library** is the app's own build, from [anime-dl-libmpv](https://github.com/mikkerlo/anime-dl-libmpv) (#841): LGPL version 3 as a whole, and only what the player needs. `scripts/fetch-libmpv.mjs` pins the release by SHA-256. mpv's official `-lgpl` build can't ship, because it contains GPL code (libzvbi). The library has its own repository because `electron-updater` reads this one's latest release.
+
+**The notices** (#834) are `native/mpv/THIRD-PARTY-NOTICES.txt`, shipped as `resources/mpv/THIRD-PARTY-NOTICES.txt` and opened by Settings > General > Current version > Licences. `npm run notices:mpv` writes the file from the library's release, `cargo metadata`, the font and the shaders. The Windows leg of `check.yml` runs it with `--check` and fails when the file is out of date.
+
+### Updating mpv or FFmpeg
+
+The library opens files from the internet, so security fixes matter. **The owner of this repository** follows [mpv's releases](https://github.com/mpv-player/mpv/releases) and [FFmpeg's security page](https://ffmpeg.org/security.html).
+
+1. In `anime-dl-libmpv`: change the commits in `manifest.json`, raise `version`, and tag it. Its workflow builds, checks every licence, plays every format on Windows and publishes.
+2. Here: put the release and its SHA-256 (from `SHA256SUMS`) into `scripts/fetch-libmpv.mjs`, and run `npm run fetch:mpv` and `npm run notices:mpv`.
+3. `npm run test:mpv-player` on Windows, and CI.
+
+A release there is never deleted or changed: the licence wants the source available for as long as an app with the library is.
+
+## Playing a file (#825)
+
+```
+PlayerView ── media() ── MpvMedia ── port ── session ── native module ── mpv
+     │                                          ▲
+     └─ mpv:open, mpv:close ── main ────────────┘
+```
+
+- **`MpvMedia`** (`src/renderer/src/lib/mpv-media.ts`) is a `PlayerMedia`, so the resume logic, progress, skip buttons, auto-advance and the Watch Together client need no code for mpv. It is ahead of mpv: `play()`, `pause()` and a seek count at once and go out as intents. mpv decides only the clock, the end of the file, stalls and errors.
+- **The session** (`src/main/mpv-host/session.ts`) runs in the mpv process and moves mpv to whatever the page wanted last. mpv merges property changes and may reorder asynchronous calls. So one request is in flight at a time, and after each reply the newest wish decides the next one. A seek ends at the first `playback-restart` after mpv has replied to it and started it.
+- **Main** (`src/main/services/mpv-player/`) starts the process, one for each player, and hands it the page's port. It accepts only an absolute path of an existing `.mp4` or `.mkv`. `close()` resolves once mpv has let go of the file, and `player:closed` waits for that before it releases the player lock. A reload, a crash or the end of the page closes the session too.
+- **The numbers.** An open goes through main and everything else over the port, so either can arrive first. The page numbers its opens, every intent and report carries the number (`src/shared/mpv-protocol.ts`), and both sides ignore one that belongs to another open. Without it, a late clock of episode 3 is saved under episode 4 (#371).
+- **mpv keeps `pause` from one file to the next**, so the session sets it before every `loadfile`. The page starts playback at the first frame if autoplay is still armed.
+- **Volume** is cubic in mpv and linear in a `<video>`: `MpvMedia` sends `100 * cbrt(v)`.
+- **A lost graphics device**, or a restart of Chromium's graphics process: main asks Chromium for its adapter again and has mpv move there. After five failures in a row the page gets `mpv:lost`, as it does when the process ends.
+
+**mpv's options** are one list, `options.ts`, set before `mpv_initialize`: no configuration, no scripts, no keys, no files besides the one opened, no saved positions. `access-references=no` and the `file` protocol list both have to stay. Without either, an `.mp4` that is really a playlist makes mpv connect to whatever it names.
+
+### Subtitles (#826)
+
+- **A track in the file** shows from the first frame, with no extraction and no waiting: `sid=1`, the first one, as in Built-in. **It is set after each file has loaded**, before playback starts. Set before `loadfile` it can be lost: when a file with an added track is unloaded, mpv turns `sid` to none.
+- **Text from outside** (`subtitleContent`: an `.ass` next to an `.mp4`, or smotret's) wins over that. It goes along with `mpv:open`, and the session adds it as `memory://<text>` before playback may start. mpv has read it as ASS or SRT by itself, so there is no temporary file and no path.
+- **Replacing it** while the file plays removes the added track first. `''` goes back to the file's own.
+- **Fonts**: those attached to an MKV, then the system's. For a font nobody has, `resources/mpv/fonts` holds Liberation Sans 2.1.5, which covers Cyrillic (Built-in's `default.woff2` is the same family). mpv reads every file in that folder as a font, so its licence is outside.
+- **`sub-ass-override=no`**: the author's styles stay as they are.
+- Picture subtitles (PGS, VobSub) and text tracks inside an `.mp4` show as well. Built-in has neither.
+
+### Anime4K (#829)
+
+`anime4kPreset` drives both engines. mpv runs the original shaders, **Anime4K v4.0.1** (MIT, `native/mpv/shaders`, shipped in `resources/mpv/shaders`). `shaders.ts` has the lists: its "HQ" presets, which are the ones Built-in's `anime4k-webgpu` modes were ported from.
+
+- **The page sends only the preset's name.** The session clears mpv's list and appends one file at a time, so a `;` in the install path can't split it.
+- **The menu needs no WebGPU** while mpv plays. A change applies without reopening the file.
+- **Too slow** means that less than 95% of the frames were drawn in ten seconds of undisturbed playback (`shader-watch.ts`). The first three seconds don't count, because the shaders compile then, and a pause, a seek, a stall or a hidden window starts the count again. The session then switches the shaders off **for this player** and the page says so. The saved setting stays, and picking a preset again is another try.
+- **A shader that doesn't compile** is an error in mpv's log, and mpv draws on without it. The player then switches all of them off in the same way.
+- **Compiled shaders** are kept in `userData/mpv-shader-cache`.
+- `blend-subtitles` is never set: it would sharpen the text with the picture.
+
+### When mpv fails (#836)
+
+Whatever goes wrong becomes an `error` of `MpvMedia`, and the player's own overlay shows it with the reason, after saving the position.
+
+- **"Play in built-in player"** reopens the file there. Built-in then plays everything for the rest of this player, so Next doesn't go back to an mpv that fails. The setting stays. For an `.mkv` without ffmpeg the button is disabled and says so.
+- **A playback that stops without a word** is found by the mpv process, once a second (`stall-watch.ts`): the clock hasn't moved for five seconds, or for five seconds no frame has reached the page while frames were lost. The page only says which frames it couldn't use. Pauses, seeks, waiting for data, a hidden window and a PC that slept don't count, and neither does one picture held for long.
+- **A file that ends early.** mpv, like ffmpeg, can take a read error for the end of the file. Up to 10 s before the claimed length is an end. More than 10% of the length missing is an error, and in between `player:check-file` decides. So a drive that was unplugged doesn't mark the episode watched or start the next one.
+- **While a session is open**, and no longer, main keeps the display on during playback and takes the media keys (`desktop.ts`). Chromium does both for a `<video>` by itself. The keys are global shortcuts, so no other app gets them meanwhile.
+
+### Which engine plays
+
+`openInEngine` in `PlayerView` decides at every change of `activeFilePath`, in the same task, so `media()` is already the right one for the code that seeks or plays next.
+
+- **To mpv**: the `<video>` loses its `src` and gets a `load()`, or its sound would go on. MSE, SubtitlesOctopus and the WebGPU pipeline stay off: `prepareMkvForPlayback` returns at once and `initSubtitles` does nothing.
+- **To Built-in**: the mpv session closes, and late reports of it are dropped.
+- **Joining a room** reopens the file in Built-in at the same position, until #830.
+- **Both directions** bump the playback source generation, because an operation waiting for the old source must not take an event of the new one.
+
+`MpvSurface.vue` draws the frames on a canvas of the same size in physical pixels. During a resize the last picture stays, stretched, and mpv gets at most ten new sizes a second.
+
+**Not there yet**: growing files and streams (#828, #837).
+
+## Tests
+
+On Windows, after the two commands above:
+
+```bash
+cd native/mpv
+set LIBMPV_PATH=%CD%\dist\win32-x64\libmpv-2.dll
+cargo test --release
+node --test tests/addon.test.mjs
+cd ..\..
+npm run test:mpv-player
+```
+
+**`tests/player.ts` runs `PlayerMedia`'s timing contract on the real mpv**, through the same session and `MpvMedia` as the app. It also reads every option back from mpv, and opens playlists named `.mp4` and `.mkv` that point at a local server, which must never see a connection.
+
+**`npm run test:e2e:mpv` drives the built app on Windows** (#835, `e2e-mpv/`). Every frame of its two episodes carries its number, in the picture and in the subtitles, so a test reads off the screen what was really shown. It plays, pauses, seeks, goes to the next episode and back, compares Anime4K's picture, kills mpv and Chromium's graphics process, and counts handles over 25 opens. `mpv-e2e.yml` runs it on the software device when the mpv code or the Electron version changes. It says nothing about smoothness.
+
+Without Windows, `test/helpers/fake-mpv.ts` stands in for mpv, with the habits listed at its top. `mpv-media.test.ts` runs the contract against it at four speeds, `session.test.ts` sends every reply by hand, and `player-mpv-engine.test.ts` mounts the real `PlayerView` over it.
+
+`MPV_TEST_ADAPTER=software` runs them on Windows' software graphics device. The Windows leg of `check.yml` does that, because its runner has no graphics card.
+
+`scripts/check-packaged-mpv.mjs` runs on every packaged app: libmpv is in the Windows package only, both files need nothing but Windows itself, and the packaged app loads the library and draws with it.

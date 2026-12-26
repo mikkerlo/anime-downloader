@@ -24,3 +24,5 @@ test/fixtures/golden-6.0.21/
 test/fixtures/t4b-golden/
 # Command outputs the export preflight parses (#575), kept as the tools print them.
 test/fixtures/fs-type-probe/
+native/mpv/target/
+native/mpv/dist/

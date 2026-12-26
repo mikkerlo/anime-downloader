@@ -1,0 +1,93 @@
+// The page's end of the mpv process's port (#825). The textures stay in here:
+// the page gets `VideoFrame`s and closes each one once.
+
+import { sharedTexture, type IpcRendererEvent } from 'electron'
+import type { Unsubscribe } from '@shared/ipc/channels'
+import type {
+  MpvFrameMessage,
+  MpvIntent,
+  MpvPageMessage,
+  MpvPortMessage,
+  MpvReport
+} from '@shared/mpv-protocol'
+
+type FrameListener = (frame: VideoFrame, width: number, height: number) => void
+
+let port: MessagePort | null = null
+let ring = 0
+let onFrame: FrameListener | null = null
+const reportListeners = new Set<(report: MpvReport) => void>()
+/** What a process that starts later has to hear first. */
+let size: { width: number; height: number } | null = null
+let visible = true
+
+const send = (message: MpvPageMessage): void => port?.postMessage(message)
+
+function receive(from: MessagePort, frame: MpvFrameMessage): void {
+  const reply = (message: MpvPageMessage): void => from.postMessage(message)
+  if (frame.ring !== ring) {
+    ring = frame.ring
+    reply({ type: 'ring-passed', ring })
+  }
+  const { ring: of, slot } = frame
+  const release = (): void => reply({ type: 'release', ring: of, slot })
+  try {
+    const ntHandle = Buffer.alloc(8)
+    ntHandle.writeBigUInt64LE(frame.handle)
+    const texture = sharedTexture.subtle.importSharedTexture({
+      pixelFormat: 'bgra',
+      codedSize: { width: frame.width, height: frame.height },
+      timestamp: frame.seq,
+      handle: { ntHandle }
+    })
+    try {
+      const picture = texture.getVideoFrame()
+      if (onFrame) onFrame(picture, frame.width, frame.height)
+      else picture.close()
+    } finally {
+      // Called once the graphics process has finished with it, which is after
+      // the page has closed the frame.
+      texture.release(release)
+    }
+  } catch (err) {
+    console.warn('[mpv] could not take a frame:', err)
+    reply({ type: 'release', ring: of, slot, failed: true })
+  }
+}
+
+/** A new mpv process: `mpv:port` brings the page's end of its channel. */
+export function acceptMpvPort(event: IpcRendererEvent): void {
+  port?.close()
+  const mine = event.ports[0]
+  port = mine
+  ring = 0
+  mine.onmessage = ({ data }: MessageEvent<MpvPortMessage>) => {
+    if (data.type === 'frame') receive(mine, data)
+    else for (const listener of [...reportListeners]) listener(data.report)
+  }
+  if (size) send({ type: 'size', ...size })
+  if (!visible) send({ type: 'visible', visible })
+}
+
+export const mpvPort = {
+  mpvSend: (intent: MpvIntent): void => send(intent),
+  mpvSetSize: (width: number, height: number): void => {
+    size = { width, height }
+    send({ type: 'size', width, height })
+  },
+  mpvSetVisible: (value: boolean): void => {
+    visible = value
+    send({ type: 'visible', visible })
+  },
+  onMpvReport: (listener: (report: MpvReport) => void): Unsubscribe => {
+    reportListeners.add(listener)
+    return () => reportListeners.delete(listener)
+  },
+  /** One listener: whoever gets a frame closes it. */
+  onMpvFrame: (listener: FrameListener): Unsubscribe => {
+    onFrame = listener
+    return () => {
+      if (onFrame === listener) onFrame = null
+    }
+  }
+}

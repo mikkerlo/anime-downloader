@@ -26,6 +26,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      mpv: ${{ steps.filter.outputs.mpv }}
     steps:
       - uses: dorny/paths-filter@v3
         id: filter
@@ -44,6 +45,11 @@ jobs:
               - 'electron.vite.config.*'
               - 'tsconfig*.json'
               - 'scripts/check-packaged-icon.mjs'
+              - 'native/**'
+              - 'scripts/*mpv.mjs'
+            mpv:
+              - 'native/**'
+              - 'scripts/*mpv.mjs'
 
   build:
     needs: changes
@@ -95,6 +101,42 @@ jobs:
           PR_VERSION="${VERSION}-pr${PR_NUMBER}-$(date +%Y%m%d%H%M%S)"
           npm version "$PR_VERSION" --no-git-tag-version --allow-same-version
 
+      # libmpv for the app's own player (#824): Windows only. The Rust version is
+      # native/mpv/rust-toolchain.toml's; rustup installs it on the first call.
+      - name: Cache the mpv module's build
+        if: matrix.platform == 'win'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            native/mpv/target
+          key: mpv-${{ hashFiles('native/mpv/Cargo.lock', 'native/mpv/rust-toolchain.toml') }}
+
+      - name: Fetch libmpv and build the mpv module
+        if: matrix.platform == 'win'
+        shell: bash
+        run: |
+          npm run fetch:mpv
+          npm run build:mpv
+          npm run notices:mpv -- --check
+
+      # On the software graphics device: the runner has no graphics card.
+      - name: Test the mpv module
+        if: matrix.platform == 'win'
+        shell: bash
+        timeout-minutes: 15
+        env:
+          MPV_TEST_ADAPTER: software
+        run: |
+          export LIBMPV_PATH="$(cygpath -w "$PWD/native/mpv/dist/win32-x64/libmpv-2.dll")"
+          cd native/mpv
+          cargo fmt --check
+          cargo clippy --release --all-targets --locked -- -D warnings
+          cargo test --release --locked -- --test-threads=2
+          node --test tests/addon.test.mjs
+          cd ../..
+          npm run test:mpv-player
+
       - run: npx electron-vite build
 
       # Build as zip so artifacts have no bundled auto-updater / installer,
@@ -104,8 +146,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Otherwise only a release builds the installer (#824).
+      - name: Build the installer when the mpv files change
+        if: matrix.platform == 'win' && needs.changes.outputs.mpv == 'true'
+        run: npx electron-builder --win nsis --prepackaged dist/win-unpacked --publish never
+
       # The window icon is loaded from inside app.asar at runtime (#686).
       - run: node scripts/check-packaged-icon.mjs
+
+      # libmpv is in the Windows package only, and draws there (#824).
+      - run: node scripts/check-packaged-mpv.mjs
+        timeout-minutes: 5
+        env:
+          MPV_CHECK_SOFTWARE: '1'
 
       - name: Extract zip for single-layer artifact
         if: runner.os != 'Windows'

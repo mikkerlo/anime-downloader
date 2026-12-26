@@ -52,6 +52,7 @@ export const STORE_DEFAULTS = {
   playerMode: 'system' as 'system' | 'builtin',
   playerVolume: 1 as number,
   playerMuted: false,
+  playerMpvPreview: false as boolean,
   anime4kPreset: 'off' as 'off' | 'mode-a' | 'mode-b' | 'mode-c',
   hevcTranscodeOnPlay: 'ask' as 'ask' | 'always' | 'never',
   prefetchNextEpisode: 'progress-50' as 'off' | 'open' | 'time-5min' | 'progress-50',

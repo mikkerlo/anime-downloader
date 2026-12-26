@@ -1,0 +1,129 @@
+// The mpv process's side of a player (#825): the port, the frames, and the end.
+import { EventEmitter } from 'events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MpvConfig, MpvEvent, MpvFrame } from '../../native/mpv/index'
+import { createPlayerHost, type HostPort } from '../../src/main/mpv-host/player-host'
+import type { MpvHostReply, MpvStartRequest } from '../../src/main/mpv-host/protocol'
+import type { MpvPortMessage } from '../../src/shared/mpv-protocol'
+import { FakeMpv } from '../helpers/fake-mpv'
+
+class Player extends FakeMpv {
+  static last: Player
+  static refuse = ''
+  calls: unknown[][] = []
+  constructor(
+    readonly config: MpvConfig,
+    readonly onFrame: (frame: MpvFrame) => void,
+    readonly onEvent: (event: MpvEvent) => void
+  ) {
+    if (Player.refuse) throw new Error(Player.refuse)
+    super({ files: { 'a.mkv': 100 }, onEvent })
+    Player.last = this
+  }
+  attachPage = (pid: number): void => void this.calls.push(['attach', pid])
+  release = (...a: number[]): void => void this.calls.push(['release', ...a])
+  ringPassed = (ring: number): void => void this.calls.push(['ringPassed', ring])
+  resize = (...a: number[]): void => void this.calls.push(['resize', ...a])
+  setVisible = (v: boolean): void => void this.calls.push(['visible', v])
+  rebuild = (): void => {
+    if (Player.refuse) throw new Error(Player.refuse)
+    this.calls.push(['rebuild'])
+  }
+}
+
+class Port extends EventEmitter {
+  sent: MpvPortMessage[] = []
+  postMessage = (m: MpvPortMessage): void => void this.sent.push(m)
+  start = vi.fn()
+  close = vi.fn()
+}
+
+const START: MpvStartRequest = {
+  type: 'start',
+  files: { addon: 'a.node', library: 'l.dll' },
+  options: [['config', 'no']],
+  width: 800,
+  height: 450,
+  pagePid: 77
+}
+
+let posted: MpvHostReply[]
+let port: Port
+let host: ReturnType<typeof createPlayerHost>
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  Player.refuse = ''
+  posted = []
+  port = new Port()
+  host = createPlayerHost({
+    load: () => ({ MpvPlayer: Player }) as never,
+    post: (reply) => posted.push(reply)
+  })
+})
+afterEach(() => void vi.useRealTimers())
+
+const start = (): void => host.handle(START, port as unknown as HostPort)
+
+describe('createPlayerHost', () => {
+  it('starts mpv for the page and passes frames, reports and intents over the port', async () => {
+    start()
+    expect(posted).toEqual([{ type: 'started' }])
+    expect(Player.last.config).toMatchObject({ library: 'l.dll', options: [['config', 'no']] })
+    expect(Player.last.calls).toEqual([['attach', 77]])
+    Player.last.onFrame({ ring: 1, slot: 2, handle: 9n, width: 8, height: 4, seq: 1 })
+    expect(port.sent).toEqual([
+      { type: 'frame', ring: 1, slot: 2, handle: 9n, width: 8, height: 4, seq: 1 }
+    ])
+    port.emit('message', { data: { type: 'release', ring: 1, slot: 2 } })
+    port.emit('message', { data: { type: 'ring-passed', ring: 2 } })
+    port.emit('message', { data: { type: 'size', width: 5, height: 6 } })
+    port.emit('message', { data: { type: 'visible', visible: false } })
+    expect(Player.last.calls.slice(1)).toEqual([
+      ['release', 1, 2],
+      ['ringPassed', 2],
+      ['resize', 5, 6],
+      ['visible', false]
+    ])
+    host.handle({ type: 'open', open: 3, path: 'a.mkv' })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(port.sent.filter((m) => m.type === 'report').map((m) => m.report)).toContainEqual({
+      type: 'loaded',
+      open: 3,
+      duration: 100
+    })
+    port.emit('message', { data: { type: 'play', open: 3 } })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(Player.last.paused).toBe(false)
+  })
+
+  it('reports a start that fails', () => {
+    Player.refuse = 'no such library'
+    start()
+    expect(posted).toEqual([{ type: 'failed', reason: 'no such library' }])
+  })
+
+  it('tells main about a lost device, and again when the new one fails', () => {
+    start()
+    Player.last.onEvent({ type: 'render-failed', error: 'removed' })
+    host.handle({ type: 'rebuild' })
+    Player.refuse = 'still gone'
+    host.handle({ type: 'rebuild' })
+    expect(posted.slice(1)).toEqual([
+      { type: 'render-failed', reason: 'removed' },
+      { type: 'render-failed', reason: 'still gone' }
+    ])
+  })
+
+  it('closes mpv before it answers, and ignores what the page still sends', () => {
+    start()
+    host.handle({ type: 'close' })
+    expect(Player.last.closed).toBe(true)
+    expect(port.close).toHaveBeenCalled()
+    expect(posted.at(-1)).toEqual({ type: 'closed' })
+    const calls = Player.last.calls.length
+    port.emit('message', { data: { type: 'release', ring: 1, slot: 1 } })
+    port.emit('message', { data: { type: 'pause', open: 1 } })
+    expect(Player.last.calls).toHaveLength(calls)
+  })
+})

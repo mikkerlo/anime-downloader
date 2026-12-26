@@ -243,26 +243,27 @@ describe('PlayerView — a refused open does not resume through the generic bran
 describe('PlayerView — programmatic plays carry an operation kind (#306)', () => {
   const FLAT_NO_COMMENTS = SOURCE.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ')
 
-  it('registers exactly the five programmatic plays and leaves togglePlay alone', () => {
+  it('registers exactly the six programmatic plays and leaves togglePlay alone', () => {
     // Every `.play()` on the element, comments stripped so the prose above the
     // helper cannot pad the count.
     const plays = FLAT_NO_COMMENTS.match(/\bv(?:ideo)?\.play\(\)/g) ?? []
-    // One inside `playProgrammatically`, one inside `togglePlay`. The other five
+    // One inside `playProgrammatically`, one inside `togglePlay`. The other six
     // go through the helper.
     expect(plays).toHaveLength(2)
     const helpers = FLAT_NO_COMMENTS.match(
       /playProgrammatically\(v, '(restore|episode-start)'(, origin)?\)/g
     )
-    expect(helpers).toHaveLength(5)
+    expect(helpers).toHaveLength(6)
   })
 
-  it('gives the three wasPlaying restores restore semantics', () => {
+  it('gives the four wasPlaying restores restore semantics', () => {
     // One per source swap that preserves the user's captured playing state:
-    // `selectQuality`, and `selectTranslation`'s local-file and stream branches.
+    // `selectQuality`, `selectTranslation`'s local-file and stream branches, and
+    // `leaveMpvForRoom` (#825).
     const restores = FLAT_NO_COMMENTS.match(
       /if \(wasPlaying\) playProgrammatically\(v, 'restore'\);/g
     )
-    expect(restores).toHaveLength(3)
+    expect(restores).toHaveLength(4)
   })
 
   it('gives both goToEpisode plays episode-start semantics, with the move’s origin (#512)', () => {
@@ -358,7 +359,7 @@ describe('PlayerView — programmatic plays carry an operation kind (#306)', () 
 describe('PlayerView — programmatic seeks go through the operation helper (#306)', () => {
   const FLAT_NO_COMMENTS = SOURCE.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ')
 
-  it('routes exactly the six programmatic writes through the helper', () => {
+  it('routes exactly the seven programmatic writes through the helper', () => {
     // Every assignment to the element's playhead, comments stripped so the prose
     // above the helper cannot pad the count.
     const writes = FLAT_NO_COMMENTS.match(/\bv(?:ideo)?\.currentTime = /g) ?? []
@@ -367,10 +368,11 @@ describe('PlayerView — programmatic seeks go through the operation helper (#30
     expect(writes).toHaveLength(1)
     const helpers = FLAT_NO_COMMENTS.match(/seekProgrammatically\(v(?:ideo)?, /g) ?? []
     // `resumeFromSavedPosition`, `selectQuality`'s restore, `selectTranslation`'s
-    // two restores, and `goToEpisode`'s two rewinds to 0 — the seven external
+    // two restores, `goToEpisode`'s two rewinds to 0, and `leaveMpvForRoom`'s
+    // restore (#825) — with the last one aside, the seven external
     // sites of #306 minus `use-mse-player`'s resume land, which lives in its own
     // file and is pinned in `use-mse-player.test.ts`.
-    expect(helpers).toHaveLength(6)
+    expect(helpers).toHaveLength(7)
   })
 
   it('gives both goToEpisode rewinds the same helper, at 0', () => {

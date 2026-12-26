@@ -191,6 +191,7 @@ let unsubCleanupPrompt: Unsubscribe | null = null;
 
 onMounted(async () => {
   await settingsStore.loadShortcuts();
+  void settingsStore.loadMpvPreview();
   await shikimoriStore.refreshUser();
   unsubCleanupPrompt = window.api.onCleanupPrompt(handleCleanupPrompt);
   // Expose test hook for Playwright screenshot script

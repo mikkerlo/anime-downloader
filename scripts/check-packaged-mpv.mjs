@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url'
 
 const ADDON = 'anime-dl-mpv.node'
 const LIBRARY = 'libmpv-2.dll'
+const FONT = 'LiberationSans-Regular.ttf'
 
 /** The DLL names a 64-bit PE file imports, lower-cased. */
 export function importedDlls(pe) {
@@ -105,6 +106,7 @@ async function main(dist) {
       continue
     }
     const dir = join(dist, name, 'resources', 'mpv')
+    if (!existsSync(join(dir, 'fonts', FONT))) fail(`the subtitle font ${FONT} is missing`)
     for (const file of [ADDON, LIBRARY]) {
       const path = join(dir, file)
       if (!existsSync(path)) {

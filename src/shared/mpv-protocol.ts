@@ -12,6 +12,8 @@ export type MpvIntent =
   | { type: 'seek'; open: number; id: number; time: number }
   /** In mpv's scale: 0 to 100, cubic. */
   | { type: 'volume'; open: number; volume: number; muted: boolean }
+  /** The text of a subtitle that isn't in the file; '' goes back to the file's own. */
+  | { type: 'subtitles'; open: number; text: string }
 
 export type MpvReport = { open: number } & (
   | { type: 'opened' }

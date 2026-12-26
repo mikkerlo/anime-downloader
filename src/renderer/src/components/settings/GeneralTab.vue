@@ -31,6 +31,9 @@ function openPrepareOffline(): void {
 
 const loaded = ref(false);
 const appVersion = ref('');
+// Only the Windows app has third-party parts beyond Electron's own (#834).
+const hasNotices = ref(false);
+const openNotices = (): void => void window.api.mpvOpenNotices();
 
 const translationType = ref('subRu');
 const notificationMode = ref('off');
@@ -114,7 +117,17 @@ function installUpdate(): void {
   window.api.updateInstall();
 }
 
+async function findNotices(): Promise<void> {
+  try {
+    const { state } = await window.api.mpvGetStatus(false);
+    hasNotices.value = state !== 'unsupported-platform' && state !== 'not-included';
+  } catch {
+    // No button then.
+  }
+}
+
 onMounted(async () => {
+  void findNotices();
   appVersion.value = await window.api.appVersion();
   translationType.value = ((await window.api.getSetting('translationType')) as string) || 'subRu';
   notificationMode.value = ((await window.api.getSetting('notificationMode')) as string) || 'off';
@@ -379,6 +392,7 @@ watch(autoDownloadEnabled, (val) => {
         </template>
         <div class="update-control">
           <span class="chip neutral mono">v{{ appVersion }}</span>
+          <button v-if="hasNotices" class="btn btn-sm" @click="openNotices">Licences</button>
           <button
             v-if="
               updateStatus.status === 'idle' ||

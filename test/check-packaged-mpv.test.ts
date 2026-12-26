@@ -74,12 +74,12 @@ describe('the packaged files', () => {
       const crate = join(import.meta.dirname, '..', 'native', 'mpv')
       fs.cpSync(join(crate, 'shaders'), join(dir, 'shaders'), { recursive: true })
       fs.cpSync(join(crate, 'fonts'), join(dir, 'fonts'), { recursive: true })
-      fs.writeFileSync(join(dir, 'shaders-LICENSE.Anime4K'), 'x')
+      fs.writeFileSync(join(dir, 'THIRD-PARTY-NOTICES.txt'), 'x')
       expect(check.missingResources(dir)).toEqual([])
       const gone = [
         join('shaders', fs.readdirSync(join(crate, 'shaders'))[0]),
-        'shaders-LICENSE.Anime4K',
-        join('fonts', 'LiberationSans-Regular.ttf')
+        join('fonts', 'LiberationSans-Regular.ttf'),
+        'THIRD-PARTY-NOTICES.txt'
       ]
       for (const file of gone) fs.rmSync(join(dir, file))
       expect(check.missingResources(dir)).toEqual(gone)
@@ -97,12 +97,16 @@ describe('fetch-libmpv', () => {
   it('never downloads from this app’s own releases', () => {
     // A mirror there could become `/releases/latest`, which the updater reads.
     expect(LIBMPV.url).not.toMatch(/mikkerlo\/anime-downloader/)
+    // And mpv's official build, which has GPL code in it, must not come back.
+    expect(LIBMPV.url).toMatch(
+      /^https:\/\/github\.com\/mikkerlo\/anime-dl-libmpv\/releases\/download\//
+    )
     expect(LIBMPV.url).not.toContain('/latest')
     expect(LIBMPV.sha256).toMatch(/^[0-9a-f]{64}$/)
   })
 
   it('refuses any other bytes and leaves nothing behind', async () => {
-    expect(() => verify(Buffer.from('changed'))).toThrow(/expected SHA-256 8e5f7743/)
+    expect(() => verify(Buffer.from('changed'))).toThrow(`expected SHA-256 ${LIBMPV.sha256}`)
     const get = vi.fn(async () => new Response('changed'))
     await expect(fetchLibmpv(dir, get)).rejects.toThrow('expected SHA-256')
     expect(fs.readdirSync(dir)).toEqual([])
@@ -114,10 +118,10 @@ describe('fetch-libmpv', () => {
   })
 
   it('downloads again when the pin has moved on', async () => {
-    fs.writeFileSync(join(dir, LIBMPV.files[0]), 'library')
+    fs.writeFileSync(join(dir, LIBMPV.file), 'library')
     fs.writeFileSync(join(dir, 'libmpv.sha256'), LIBMPV.sha256)
     const get = vi.fn(async () => new Response('changed'))
-    await expect(fetchLibmpv(dir, get)).resolves.toBe(join(dir, LIBMPV.files[0]))
+    await expect(fetchLibmpv(dir, get)).resolves.toBe(join(dir, LIBMPV.file))
     expect(get).not.toHaveBeenCalled()
     fs.writeFileSync(join(dir, 'libmpv.sha256'), 'an older pin')
     await expect(fetchLibmpv(dir, get)).rejects.toThrow('expected SHA-256')

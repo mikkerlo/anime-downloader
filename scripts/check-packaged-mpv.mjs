@@ -71,8 +71,8 @@ const CRATE = join(import.meta.dirname, '..', 'native', 'mpv')
 export function missingResources(dir) {
   const wanted = [
     ...readdirSync(join(CRATE, 'shaders')).map((name) => join('shaders', name)),
-    'shaders-LICENSE.Anime4K',
-    join('fonts', FONT)
+    join('fonts', FONT),
+    'THIRD-PARTY-NOTICES.txt'
   ]
   return wanted.filter((file) => !existsSync(join(dir, file)))
 }

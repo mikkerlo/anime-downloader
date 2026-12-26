@@ -119,6 +119,7 @@ export const CHANNELS = {
   MPV_CLOSE: 'mpv:close',
   MPV_GET_STATUS: 'mpv:get-status',
   MPV_OPEN: 'mpv:open',
+  MPV_OPEN_NOTICES: 'mpv:open-notices',
 
   // Player
   PLAYER_CHECK_FILE: 'player:check-file',

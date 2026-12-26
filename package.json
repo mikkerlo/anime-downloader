@@ -15,6 +15,7 @@
     "pack:linux": "electron-vite build && electron-builder --linux --dir",
     "pack:mac": "electron-vite build && electron-builder --mac --dir",
     "build:mpv": "node scripts/build-mpv.mjs",
+    "notices:mpv": "node scripts/make-notices.mjs",
     "fetch:mpv": "node scripts/fetch-libmpv.mjs",
     "test:mpv-player": "esbuild native/mpv/tests/player.ts --bundle --platform=node --format=esm --outfile=native/mpv/dist/player.test.mjs --log-level=warning && cd native/mpv && node --test --test-force-exit dist/player.test.mjs",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
@@ -59,11 +60,9 @@
           "filter": [
             "anime-dl-mpv.node",
             "libmpv-2.dll",
-            "LICENSE.LGPL",
+            "THIRD-PARTY-NOTICES.txt",
             "fonts/*",
-            "fonts-LICENSE.OFL",
-            "shaders/*",
-            "shaders-LICENSE.Anime4K"
+            "shaders/*"
           ]
         }
       ]

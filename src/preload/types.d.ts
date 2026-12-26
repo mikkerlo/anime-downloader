@@ -58,6 +58,8 @@ interface Api {
   getQualityMismatchCount: () => Promise<number>
   dumpQualityMismatches: () => Promise<{ count: number; path: string }>
   debugGetMp4Stats: () => Promise<Mp4StreamingStats>
+  /** `load` starts the mpv process and tries the library (#824). */
+  mpvGetStatus: (load: boolean) => Promise<MpvStatus>
   debugGetPlayerDiagLog: () => Promise<{ path: string; exists: boolean }>
   debugResetMp4Stats: () => Promise<void>
   libraryGet: () => Promise<AnimeSearchResult[]>

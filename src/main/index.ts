@@ -6,7 +6,8 @@ import {
   Notification,
   protocol,
   safeStorage,
-  session
+  session,
+  utilityProcess
 } from 'electron'
 import { filenameAliases } from '@shared/filename'
 import { EVENT_CHANNELS } from '@shared/ipc/channels'
@@ -84,6 +85,10 @@ import { createSkipAnalysisService } from './services/skip-analysis'
 import { createFingerprintCache } from './services/skip-analysis/fingerprint-cache'
 import { createWorkerSkipMatcher } from './lib/skip-matcher'
 import skipMatchWorkerPath from './workers/skip-match.worker?modulePath'
+import mpvHostPath from './mpv-host/host?modulePath'
+import { createMpvService } from './mpv-host'
+import { chromiumAdapter } from './mpv-host/adapter'
+import { mpvFiles } from './lib/mpv-library'
 import { createColdStorageService } from './services/cold-storage'
 import { createShikimoriSyncService } from './services/shikimori-sync'
 import { createTrackerFanOut } from './services/trackers/fan-out'
@@ -203,6 +208,17 @@ function broadcastToAll(channel: string, ...args: unknown[]): void {
 
 // Owns the mp4-faststart sampling state (Phase 3 slice 3g): the per-session
 // probed-paths set + the write-serialization chain now live in the service.
+const mpvService = createMpvService({
+  files: mpvFiles({
+    platform: process.platform,
+    arch: process.arch,
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    projectRoot: join(__dirname, '../..')
+  }),
+  fork: () => utilityProcess.fork(mpvHostPath, [], { serviceName: 'mpv' }),
+  getAdapter: async () => chromiumAdapter(await app.getGPUInfo('complete'))
+})
 const mp4StatsService = createMp4StatsService({ store })
 const playerLockService = createPlayerLockService()
 const subtitleCache = createSubtitleCache({
@@ -1037,6 +1053,7 @@ function registerIpcHandlers(): void {
     playerLockService,
     subtitleCache,
     playerPresenceService,
+    mpvService,
     offlineService,
     recentWatch,
     attachedLibraryService,

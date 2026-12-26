@@ -1579,6 +1579,30 @@ mount), cleared by the first delivered `play` or `pause`. The pre-start cases
 (a switch before the first autostart, solo and in a live room) pin that the
 disarm leaves a solo autostart alone and still disarms inside a session.
 
+## The PlayerMedia contract (#823)
+
+`test/helpers/player-media-contract.ts` turns the timing contract in
+`PlayerMedia`'s doc comment into cases that take any implementation. It imports
+nothing from Vitest or Playwright, because it runs in both:
+
+- `e2e/player-media-contract.spec.ts` bundles it into the app's page and runs it
+  on Chromium's own `<video>` over `anime-video://`. This is the reference.
+- `test/renderer/lib/player-media.test.ts` runs it on `HarnessVideo`. Its rig
+  names the events the model fires, and a case is held only to the order of
+  those. What the model leaves out is listed in `NOT_MODELLED` with the reason,
+  and a listed case has to fail, so the list can't go stale. The contract is
+  why `HarnessVideo.reload()` leaves the element paused with no `pause` event:
+  Chromium fires none, and the model did until #823.
+
+A new engine adds a rig (`media`, `load`, `advance`, `dispose`) and runs every
+case. When a case fails there and passes on the real `<video>`, the engine is
+wrong, not the case.
+
+`e2e/player-episode-switch.spec.ts` pins the flow above the contract, on
+downloaded MP4s: a translation switch at 2:00 goes on from 2:00, Next while
+playing starts the new episode at 0, and `watchProgress` gets each episode's own
+position and translation.
+
 ## Shared Library two-instance suite
 
 ```bash

@@ -88,10 +88,10 @@ describe('PlayerView — remote state outranks the saved position (#240)', () =>
     toasts.forEach((t) => expect(guard).toBeLessThan(t))
   })
 
-  it('fans loadedmetadata into the composable from the template', () => {
+  it('fans loadedmetadata into the composable from the listener table', () => {
     // Without this the parked state is never applied at all: the composable owns
     // no element listeners, it is driven by PlayerView's bindings.
-    expect(FLAT).toContain('@loadedmetadata="syncplay.onVideoLoadedMetadata"')
+    expect(FLAT).toContain("['loadedmetadata', syncplay.onVideoLoadedMetadata],")
   })
 })
 
@@ -318,20 +318,25 @@ describe('PlayerView — programmatic plays carry an operation kind (#306)', () 
     )
     const flat = body.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ')
     expect(flat).toContain(
-      'nextTick(() => { const v = videoRef.value; if (!v) return; seekProgrammatically(v, savedTime); ' +
+      'nextTick(() => { const v = media(); if (!v) return; seekProgrammatically(v, savedTime); ' +
         'const autostartPending = awaitingFirstAutostart && !syncplaySessionLive(); ' +
         'if (!wasPlaying && v.paused && !autostartPending) { awaitingFirstAutostart = false; v.pause(); } ' +
         "if (wasPlaying) playProgrammatically(v, 'restore'); });"
     )
   })
 
-  it('registers the teardown pause as an echo, before the pause itself', () => {
+  it('keeps the teardown pause away from the room by unbinding first, not by registering it', () => {
     const body = SOURCE.slice(
       SOURCE.indexOf('onBeforeUnmount('),
       SOURCE.indexOf("video.removeAttribute('src');")
     )
-    expect(body).toContain("if (!video.paused) syncplay.beginProgrammaticPlayback('pause');")
-    expect(body.indexOf('beginProgrammaticPlayback')).toBeLessThan(body.indexOf('video.pause();'))
+    const unbind = body.indexOf('active.removeEventListener(type, handler)')
+    expect(unbind).toBeGreaterThan(-1)
+    expect(body.indexOf('video.pause();')).toBeGreaterThan(unbind)
+    // `onLocalPause` hangs on that table alone, and an operation registered here
+    // would have no event left to consume it.
+    expect(SOURCE).toContain("['pause', onPause],")
+    expect(body).not.toContain('beginProgrammaticPlayback')
   })
 })
 
@@ -848,7 +853,7 @@ async function makeOpenRig(opts: {
     'syncplay',
     'syncplayStatus',
     'syncplayRoomUsers',
-    'videoRef',
+    'media',
     'props',
     'currentEpisodeInt',
     'streamSessionId',
@@ -866,7 +871,7 @@ async function makeOpenRig(opts: {
     client,
     client.syncplayStatus,
     client.syncplayRoomUsers,
-    ref(v),
+    () => v,
     { animeId: 1 },
     {
       get value() {

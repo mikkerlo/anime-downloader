@@ -24,14 +24,14 @@ import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSyncplayStore } from '../stores/syncplay'
 import { pauseSaysSeekDropped, wouldSeekOnApply } from '@shared/syncplay-apply-rule'
+import type { SyncplayMedia } from '../lib/player-media'
 
 const WAITING_DEBOUNCE_MS = 600
 
 // `HTMLMediaElement.HAVE_FUTURE_DATA` — the transition at which the can-autoplay flag is
-// consulted, so `readyState <` it is exactly the window in which an armed element can still
-// start itself (#348). Not read off `v`: the constant is absent on a `null` element and on the
-// tests' fake video, so both disarm sites have to compare against the same number either way. At
-// module scope because `setSyncplayLocalReady` calls a reader above it — TDZ, not a 3 (#349).
+// consulted, so `readyState <` it is exactly the window in which an armed media can still start
+// itself (#348). Not read off `v`: the constant isn't part of `PlayerMedia` (#823). At module
+// scope because `setSyncplayLocalReady` calls a reader above it — TDZ, not a 3 (#349).
 const HAVE_FUTURE_DATA = 3
 
 // How long a user pause made before adoption outranks the room (#228).
@@ -65,9 +65,9 @@ export type SyncplayPlaybackTarget = 'play' | 'pause'
  *  echo establishes when it is consumed. See the registry block in
  *  `useSyncplayClient` for the full contract.
  *
- *  - `echo` — the room, the readiness gate, the MSE buffer machinery, the
- *    teardown pause. Consume the event and establish nothing: the caller has
- *    already written whatever intent it owns.
+ *  - `echo` — the room, the readiness gate, the MSE buffer machinery.
+ *    Consume the event and establish nothing: the caller has already written
+ *    whatever intent it owns.
  *  - `restore` — the `if (wasPlaying)` resumes across a quality/translation
  *    source swap. Carry the captured playing intent onto the new source, unless
  *    a newer user action or remote adoption superseded it.
@@ -164,8 +164,8 @@ export type SyncplayDeps = {
    *  one owns it. Resolved once at setup, so the value a mount starts with is
    *  the value it keeps. */
   api?: SyncplayBridgeApi
-  /** Live <video> element getter. */
-  getVideoEl: () => HTMLVideoElement | null
+  /** Live getter of the active media: Built-in's `<video>`, or another engine's. */
+  getVideoEl: () => SyncplayMedia | null
   /** Live duration value (the player progress ref). */
   getDuration: () => number
   /** Props passthroughs needed for the file-push payload. */
@@ -211,8 +211,8 @@ export type SyncplayClient = SyncplayClientTail & {
   setSyncplayLocalReady: (ready: boolean) => void
   /** Register a pause/play this app performs itself — the readiness gate, a
    *  remote apply, an MSE buffer refill, a source-swap restore, an episode
-   *  start, the teardown pause — so the resulting element event is never
-   *  mistaken for the user's intent (#306).
+   *  start — so the resulting element event is never mistaken for the user's
+   *  intent (#306).
    *
    *  Call it immediately *before* the `pause()`/`play()`, and only when the call
    *  will actually change the element: registering a `pause()` on an
@@ -266,11 +266,11 @@ export type SyncplayClient = SyncplayClientTail & {
   shouldElementPlay: () => boolean
   applySyncplayReadyGate: () => void
   toggleSyncplayConnection: () => Promise<void>
-  /** Wire into <video @seeked>. */
+  /** Wire to the media's `seeked`. */
   onVideoSeeked: () => void
-  /** Wire into <video @waiting>. */
+  /** Wire to the media's `waiting`. */
   onVideoWaiting: () => void
-  /** Wire into <video @loadedmetadata>: applies a state that arrived while the
+  /** Wire to the media's `loadedmetadata`: applies a state that arrived while the
    *  element could not honor it (#240). */
   onVideoLoadedMetadata: () => void
   /** True while a remote state is parked, or once one has been applied since
@@ -281,7 +281,7 @@ export type SyncplayClient = SyncplayClientTail & {
    *  it is", not "the element is there": a parked state whose `loadedmetadata`
    *  never arrives keeps it true. */
   hasRemoteStateApplied: () => boolean
-  /** Wire into <video @timeupdate>: keeps snapshots flowing when a background
+  /** Wire to the media's `timeupdate`: keeps snapshots flowing when a background
    *  window's timers are throttled. */
   onVideoTimeUpdate: () => void
   /** PlayerView's `onPlay` should call this after its own bookkeeping. */
@@ -440,7 +440,7 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
   // one's echo, leaving the later event to escape. The TTL is where the
   // ambiguity is cut off, and it always resolves toward "the user" — an expired
   // operation suppresses nothing.
-  function consumeSeekOp(v: HTMLVideoElement | null): SeekOpRecord | null {
+  function consumeSeekOp(v: SyncplayMedia | null): SeekOpRecord | null {
     const now = Date.now()
     pruneSeekOps(now)
     const matches = (o: SeekOpRecord): boolean =>
@@ -467,7 +467,7 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
   let lastSnapshotPushAt = 0
   const SNAPSHOT_MIN_INTERVAL_MS = 900
 
-  function intentOr(v: HTMLVideoElement): boolean {
+  function intentOr(v: SyncplayMedia): boolean {
     return intendedPaused ?? v.paused
   }
   // A user pause made *before* main's adoption latch flipped (#228). It
@@ -862,7 +862,7 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
   // `onLocalPlay` would otherwise send `paused: false, position: 0`. The resumed
   // intent is not lost — `intentOr(v)` carries it to the room on the first
   // post-load snapshot.
-  function hasAnnounceablePosition(v: HTMLVideoElement): boolean {
+  function hasAnnounceablePosition(v: SyncplayMedia): boolean {
     return (v.readyState ?? 0) >= 1
   }
 
@@ -1538,7 +1538,7 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
   //   have not enacted.
   function applyRemoteStateToElement(
     state: SyncplayRemoteState,
-    v: HTMLVideoElement,
+    v: SyncplayMedia,
     // Required, not defaulted: both call sites pass it, so a default would only
     // ever be exercised by a *third* one — and a second deferred unpark site
     // added later would silently take `false` ("immediate"), which is exactly
@@ -1941,7 +1941,7 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
   }
 
   // At `HAVE_NOTHING` the HTML spec routes a `currentTime` write to the
-  // *default playback start position* instead of seeking: nothing fires then,
+  // *default playback start position* instead of seeking: nothing fires yet,
   // and the value is silently re-targeted by whatever writes `currentTime`
   // next — and on every episode open something does (`resumeFromSavedPosition`,
   // the MSE land, the nav rewinds). So an early remote position loses a race to
@@ -2326,10 +2326,10 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
     // it would guarantee a failure toast nobody earned — so the adopted arm is
     // short and silent instead.
     //
-    // `readyState > 0` is what excludes every reload-shaped implicit pause
-    // without any PlayerView plumbing: the media load algorithm resets
-    // `readyState` synchronously, and the `pause` event it (or the teardown
-    // pause before a `src` swap) queues is delivered after that reset. The
+    // `readyState > 0` is what excludes a pause on a media that has no data yet:
+    // a `play()` and then a `pause()` after a source change deliver their events
+    // at HAVE_NOTHING. The load itself fires no `pause` and drops the ones still
+    // queued from before it (#823), so neither reaches this handler. The
     // residual is a real user pause on an element reporting HAVE_NOTHING, where
     // inbound states are parked anyway and pre-#228 behavior holds.
     //
@@ -2347,11 +2347,11 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
     // The marker shares exactly one of the hold's two guards —
     // `elementHasMetadata` — and deliberately not the `state === 'ready'` one.
     // The shared one is load-bearing: it is the only thing in this composable
-    // separating a user's pause from the reload-shaped implicit pause the media
-    // load algorithm queues at `readyState === 0`, `PlayerView.vue` calls
-    // `onLocalPause()` straight off the raw `@pause` event, and the ordering is
+    // separating a user's pause from one made on a reloading media, at
+    // `readyState === 0` (see above). `PlayerView.vue` calls
+    // `onLocalPause()` straight off the raw `pause` event, and the ordering is
     // against us across an episode switch taken during a divergence. The switch
-    // watcher runs `resetRemoteStateTracking()` synchronously and the teardown
+    // watcher runs `resetRemoteStateTracking()` synchronously and such a
     // pause arrives after it, while main's `setFile()` leaves `lastRoomState`
     // alone — so the projection still says `outOfFile`, an unguarded marker
     // comes straight back on, and the ready gate declines the binge auto-resume

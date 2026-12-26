@@ -396,13 +396,13 @@ export class HarnessVideo {
    *    takes main past `PLAYBACK_ASSERT_STALE_MS` and then `PLAYBACK_STALE_MS`.
    *  - the playhead resets to 0. An element announcing that 0 is #220, and the
    *    gate above is the only thing standing between the two.
-   *  - a playing element is paused and a `pause` task is queued. Not incidental
-   *    either: that pause is delivered while the element still reports
-   *    HAVE_NOTHING, where `hasAnnounceablePosition()`
-   *    (`use-syncplay-client.ts:865`) drops it before it can reach the wire and
-   *    `onLocalPause`'s `readyState > 0` conjunct keeps it from arming the
-   *    pending user pause. An element that reloaded without queuing one would
-   *    leave both guards unobserved.
+   *  - `paused` becomes true, and **no `pause` event follows**. Chromium's
+   *    `InvokeLoadAlgorithm` sets the flag and queues only `emptied` (and a
+   *    `timeupdate`), so a reload is invisible to `onLocalPause`. This model
+   *    queued a `pause` until #823, and part of what the #486 grids pinned came
+   *    from it (`syncplay-two-peer-next-episode.test.ts`). `onLocalPause`'s
+   *    `readyState > 0` conjunct is therefore not exercised by a reload here;
+   *    three unit tests in `use-syncplay-client.test.ts` pin it instead.
    *
    * `loadedmetadata` then arrives asynchronously, `bindGapMs` later, and takes
    * `readyState` back to HAVE_METADATA. It is delivered through `tick()` with
@@ -420,10 +420,9 @@ export class HarnessVideo {
     // The load algorithm re-arms `autoplay`, which is why a disarm only holds
     // if it runs *after* the rebind (#498).
     this.canAutoplay = this.autoplay
-    if (!this.pausedFlag) {
-      this.pausedFlag = true
-      this.queued.push('pause')
-    }
+    this.pausedFlag = true
+    // A load drops every media event still queued (its step 4, #823).
+    this.queued.length = 0
     this.anchor = 0
     this.anchorAt = Date.now()
     // Dropping `pending` is also what makes the inverted getter need no
@@ -437,7 +436,7 @@ export class HarnessVideo {
   /**
    * Land anything due and hand back the media events to deliver. Called once
    * per `advance()` slice; the caller routes each event into the composable the
-   * way `PlayerView` wires `@seeked` / `@play` / `@pause` / `@loadedmetadata`.
+   * way `PlayerView` wires `seeked` / `play` / `pause` / `loadedmetadata`.
    */
   tick(): QueuedMediaEvent[] {
     // Before the seek landing below. A `reload()` drops `pending`, so the two
@@ -447,9 +446,10 @@ export class HarnessVideo {
     // the right one for that case too: metadata is the event that reopens the
     // door a load closed.
     //
-    // Held back while the load's own queued tasks are still undelivered: on a
-    // real element those run before the task that reaches HAVE_METADATA, so the
-    // `pause` a reload queues is handed to `onLocalPause` at `readyState` 0.
+    // Held back while a queued task is still undelivered: a `play()` called
+    // right after the rebind, as `goToEpisode` does, queues its `play` before
+    // the task that reaches HAVE_METADATA, so a real element delivers it at
+    // `readyState` 0. (The load itself queues nothing this model hands out.)
     //
     // The hold-back is bounded rather than open-ended, and that bound is worth
     // stating because a gate on someone else's queue is the shape that starves:
@@ -459,7 +459,7 @@ export class HarnessVideo {
     // are edge-guarded, so deferring it forever needs a fixture (or an apply
     // path) flipping the element *both* ways in every slice. One press, or a
     // pause that stays a pause, defers by exactly one tick. The gate is the
-    // whole queue rather than the load's own tasks, so it also defers a task
+    // whole queue rather than the older tasks only, so it also defers a task
     // queued *after* metadata came due: a `play()` there comes back at
     // `readyState` 0 with `loadedmetadata` a tick behind it, where a real
     // element runs the older task first and delivers that `play` at
@@ -656,7 +656,7 @@ export interface Peer {
    * pass one to pin an exact `v.src` an assertion reads back.
    *
    * **Await it.** The index write is flushed before the rebind, because that is
-   * the order the app runs them in: `PlayerView.vue:2794` writes
+   * the order the app runs them in: `PlayerView.vue:2803` writes
    * `activeEpisodeIndex` and every source write below it sits behind an `await`
    * on `window.api.playerFindLocalFile(…)` / `playerGetStreamUrl(…)`, so the
    * pre-flush episode-change watcher
@@ -1032,8 +1032,8 @@ export async function createTwoPeerRoom(opts: TwoPeerRoomOptions = {}): Promise<
           ui!.onVideoSeeked()
         } else if (event === 'play') ui!.onLocalPlay()
         else if (event === 'pause') ui!.onLocalPause()
-        // `src/renderer/src/components/views/PlayerView.vue:3611` is the
-        // `@loadedmetadata="syncplay.onVideoLoadedMetadata"` this stands in for.
+        // `src/renderer/src/components/views/PlayerView.vue:3146` is the
+        // `syncplay.onVideoLoadedMetadata` entry this stands in for.
         else ui!.onVideoLoadedMetadata()
       }
     }

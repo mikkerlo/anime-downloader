@@ -18,6 +18,11 @@
 // a heartbeat the reference server may discard inside its `ignoringOnTheFly`
 // window; this file has not established that it does.
 //
+// The end tuples were re-measured in #823, when `HarnessVideo.reload()` stopped
+// queuing a `pause` that Chromium never fires: E1 read `12/11` in four phases
+// and E3 `15/14` in five, and that second was the fake pause, not the client.
+// The 900 ms residual is unchanged.
+//
 // Why not `syncplay-two-peer-episode-change.test.ts`: that file is #360's, and
 // its header declares every assertion in it a characterisation of what happens
 // to the **non-switching** peer's element. #486 is about the elements that *do*
@@ -164,18 +169,7 @@ describe('SyncplayClient — the next episode starts near 0 after #493 (#486)', 
     expect(g.staleA).toBe(1)
     expect(g.staleB).toBe(1)
     expect(g.stuck).toBe(1)
-    expect(g.ends).toEqual([
-      '12/11',
-      '12/11',
-      '12/11',
-      '12/11',
-      '12/12',
-      '12/12',
-      '12/12',
-      '12/12',
-      '12/12',
-      '7/311'
-    ])
+    expect(g.ends).toEqual([...Array(9).fill('12/12'), '7/311'])
   }, 60_000)
 
   it('is clean in every phase when both press, B 100 ms after A (E2)', async () => {
@@ -191,18 +185,7 @@ describe('SyncplayClient — the next episode starts near 0 after #493 (#486)', 
     expect(g.staleA).toBe(1)
     expect(g.staleB).toBe(1)
     expect(g.stuck).toBe(0)
-    expect(g.ends).toEqual([
-      '15/14',
-      '15/15',
-      '15/15',
-      '15/15',
-      '15/15',
-      '15/15',
-      '15/14',
-      '15/14',
-      '15/14',
-      '15/14'
-    ])
+    expect(g.ends).toEqual(Array(10).fill('15/15'))
   }, 60_000)
 
   // E5's paused-state half too: a paused room stays paused at 0 (#493's spec). Until

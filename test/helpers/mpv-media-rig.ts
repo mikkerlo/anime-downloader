@@ -3,7 +3,7 @@
 
 import { MpvMedia } from '../../src/renderer/src/lib/mpv-media'
 import { createMpvSession, type MpvSession } from '../../src/main/mpv-host/session'
-import type { MpvIntent, MpvReport } from '../../src/shared/mpv-protocol'
+import type { MpvIntent, MpvReport, MpvShadersOff } from '../../src/shared/mpv-protocol'
 import { FakeMpv, type FakeMpvOptions } from './fake-mpv'
 
 export interface MpvMediaRig {
@@ -22,6 +22,7 @@ export function createMpvMediaRig(
     /** How long an open takes through main, and an intent or report over the port. */
     mainMs?: number
     portMs?: number
+    onShadersOff?: (why: MpvShadersOff) => void
   }
 ): MpvMediaRig {
   const portMs = options.portMs ?? 1
@@ -33,11 +34,13 @@ export function createMpvMediaRig(
       setTimeout(() => session.intent(intent), portMs)
     },
     queueTask: (task) => void setTimeout(task, 0),
-    now: () => Date.now()
+    now: () => Date.now(),
+    onShadersOff: options.onShadersOff
   })
   const mpv = new FakeMpv({ ...options, onEvent: (event) => session.event(event) })
   const session: MpvSession = createMpvSession({
     player: mpv,
+    shaders: { off: [], 'mode-a': ['a1', 'a2'], 'mode-b': ['b1'], 'mode-c': ['c1'] },
     report: (report) => {
       reports.push(report)
       setTimeout(() => media.onReport(report), portMs)

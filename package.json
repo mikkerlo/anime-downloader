@@ -61,7 +61,9 @@
             "libmpv-2.dll",
             "LICENSE.LGPL",
             "fonts/*",
-            "fonts-LICENSE.OFL"
+            "fonts-LICENSE.OFL",
+            "shaders/*",
+            "shaders-LICENSE.Anime4K"
           ]
         }
       ]

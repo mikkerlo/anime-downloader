@@ -11,6 +11,8 @@ let values: Record<string, unknown>
 let reports: MpvReport[]
 let session: MpvSession
 let entry: number
+let clock: number
+let delivered: number
 
 const event = (e: MpvEvent): void => session.event(e)
 const property = (name: string, value: unknown): void =>
@@ -28,7 +30,16 @@ beforeEach(() => {
   waiting = []
   reports = []
   entry = 0
-  values = { 'time-pos': 0, duration: 100, dwidth: 1920, dheight: 1080, 'eof-reached': false }
+  clock = 0
+  delivered = 0
+  values = {
+    'time-pos': 0,
+    duration: 100,
+    dwidth: 1920,
+    dheight: 1080,
+    'eof-reached': false,
+    'container-fps': 24
+  }
   const sent = (what: string, id?: number): void => {
     log.push(what)
     if (id !== undefined) waiting.push(id)
@@ -42,10 +53,12 @@ beforeEach(() => {
       setProperty: (name, value, id) => sent(`${name}=${value}`, id),
       getProperty: (name) => JSON.stringify(name === 'playlist' ? [{ id: entry }] : values[name]),
       observe: () => {},
+      stats: () => ({ delivered, skipped: 0, remoteHandles: 0 }),
       close: () => log.push('close')
     },
     report: (r) => reports.push(r),
-    now: () => 0
+    shaders: { off: [], 'mode-a': ['x;y.glsl', 'z.glsl'], 'mode-b': [], 'mode-c': [] },
+    now: () => clock
   })
 })
 
@@ -240,6 +253,110 @@ describe('createMpvSession', () => {
     settle()
     expect(log).toEqual(['sub-add memory://BAD select', 'sid=1'])
     warn.mockRestore()
+  })
+
+  describe('Anime4K', () => {
+    const modeA = (preset: string = 'mode-a'): void => {
+      session.intent({ type: 'shaders', open: 1, preset: preset as 'mode-a' })
+      settle()
+    }
+    /** Plays `seconds` at `fps` drawn frames, one clock report a second. */
+    const watch = (seconds: number, fps: number): void => {
+      for (let i = 0; i < seconds; i++) {
+        clock += 1000
+        delivered += fps
+        property('time-pos', clock / 1000)
+        settle()
+      }
+    }
+    const slow = (): boolean => types().includes('shaders-off')
+
+    it('sends each file by itself, once, whatever is in its path', () => {
+      play()
+      modeA()
+      modeA()
+      modeA('../../evil')
+      modeA('constructor')
+      expect(log).toEqual([
+        'change-list glsl-shaders clr ',
+        'change-list glsl-shaders append x;y.glsl',
+        'change-list glsl-shaders append z.glsl'
+      ])
+    })
+
+    it('switches them off when too few frames are drawn, and says so once', () => {
+      play()
+      modeA()
+      log = []
+      watch(20, 22)
+      expect(slow()).toBe(true)
+      expect(log).toEqual(['change-list glsl-shaders clr '])
+      reports = []
+      watch(30, 5)
+      expect(slow()).toBe(false)
+    })
+
+    it('switches them off when one does not compile, and says so once', () => {
+      play()
+      session.shaderError()
+      modeA()
+      log = []
+      session.shaderError()
+      session.shaderError()
+      settle()
+      expect(log).toEqual(['change-list glsl-shaders clr '])
+      expect(reports).toEqual([{ type: 'shaders-off', open: 1, why: 'failed' }])
+    })
+
+    it('leaves them on for a card that keeps up, and through the first compile', () => {
+      play()
+      modeA()
+      watch(2, 0)
+      watch(40, 23.5)
+      expect(slow()).toBe(false)
+    })
+
+    it.each([
+      [
+        'a pause',
+        () => (
+          session.intent({ type: 'pause', open: 1 }),
+          settle(),
+          (clock += 60_000),
+          session.intent({ type: 'play', open: 1 }),
+          settle()
+        )
+      ],
+      [
+        'a hidden window',
+        () => (session.setVisible(false), watch(60, 0), session.setVisible(true))
+      ],
+      [
+        'a stall',
+        () => (
+          property('paused-for-cache', true),
+          (clock += 60_000),
+          property('paused-for-cache', false)
+        )
+      ],
+      [
+        'a seek',
+        () => (
+          session.intent({ type: 'seek', open: 1, id: 1, time: 5 }),
+          settle(),
+          (clock += 60_000),
+          event({ type: 'seek' }),
+          event({ type: 'playback-restart' })
+        )
+      ]
+    ])('does not take %s for slowness', (_what, disturb) => {
+      play()
+      modeA()
+      watch(8, 24)
+      disturb()
+      watch(20, 24)
+      expect(slow()).toBe(false)
+    })
   })
 
   it('closes once, and is quiet from then on', () => {

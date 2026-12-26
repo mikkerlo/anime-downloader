@@ -93,18 +93,29 @@ PlayerView ── media() ── MpvMedia ── port ── session ── nati
 - **`sub-ass-override=no`**: the author's styles stay as they are.
 - Picture subtitles (PGS, VobSub) and text tracks inside an `.mp4` show as well. Built-in has neither.
 
+### Anime4K (#829)
+
+`anime4kPreset` drives both engines. mpv runs the original shaders, **Anime4K v4.0.1** (MIT, `native/mpv/shaders`, shipped in `resources/mpv/shaders`). `shaders.ts` has the lists: its "HQ" presets, which are the ones Built-in's `anime4k-webgpu` modes were ported from.
+
+- **The page sends only the preset's name.** The session clears mpv's list and appends one file at a time, so a `;` in the install path can't split it.
+- **The menu needs no WebGPU** while mpv plays. A change applies without reopening the file.
+- **Too slow** means that less than 95% of the frames were drawn in ten seconds of undisturbed playback (`shader-watch.ts`). The first three seconds don't count, because the shaders compile then, and a pause, a seek, a stall or a hidden window starts the count again. The session then switches the shaders off **for this player** and the page says so. The saved setting stays, and picking a preset again is another try.
+- **A shader that doesn't compile** is an error in mpv's log, and mpv draws on without it. The player then switches all of them off in the same way.
+- **Compiled shaders** are kept in `userData/mpv-shader-cache`.
+- `blend-subtitles` is never set: it would sharpen the text with the picture.
+
 ### Which engine plays
 
 `openInEngine` in `PlayerView` decides at every change of `activeFilePath`, in the same task, so `media()` is already the right one for the code that seeks or plays next.
 
-- **To mpv**: the `<video>` loses its `src` and gets a `load()`, or its sound would go on. MSE, SubtitlesOctopus and the Anime4K shaders stay off: `prepareMkvForPlayback` returns at once and `initSubtitles` does nothing.
+- **To mpv**: the `<video>` loses its `src` and gets a `load()`, or its sound would go on. MSE, SubtitlesOctopus and the WebGPU pipeline stay off: `prepareMkvForPlayback` returns at once and `initSubtitles` does nothing.
 - **To Built-in**: the mpv session closes, and late reports of it are dropped.
 - **Joining a room** reopens the file in Built-in at the same position, until #830.
 - **Both directions** bump the playback source generation, because an operation waiting for the old source must not take an event of the new one.
 
 `MpvSurface.vue` draws the frames on a canvas of the same size in physical pixels. During a resize the last picture stays, stretched, and mpv gets at most ten new sizes a second.
 
-**Not there yet**: Anime4K (#829), growing files and streams (#828, #837), falling back to Built-in by itself (#836).
+**Not there yet**: growing files and streams (#828, #837), falling back to Built-in by itself (#836).
 
 ## Tests
 

@@ -12,6 +12,7 @@ import { after, describe, test } from 'node:test'
 import type * as Addon from '../index'
 import { createMpvSession, type MpvSession } from '../../../src/main/mpv-host/session'
 import { mpvOptions } from '../../../src/main/services/mpv-player/options'
+import { shaderFiles } from '../../../src/main/services/mpv-player/shaders'
 import type { MpvReport } from '../../../src/shared/mpv-protocol'
 import { MpvMedia } from '../../../src/renderer/src/lib/mpv-media'
 import {
@@ -23,7 +24,7 @@ const dist = resolve('dist/win32-x64')
 const files = resolve('tests/files')
 const library = process.env.LIBMPV_PATH ?? join(dist, 'libmpv-2.dll')
 const { MpvPlayer } = createRequire(join(dist, 'x.js'))('./anime-dl-mpv.node') as typeof Addon
-const options = mpvOptions(resolve('.'))
+const options = mpvOptions(resolve('.'), join(tmpdir(), 'mpv-test-shaders'))
 const adapter = process.env.MPV_TEST_ADAPTER === 'software' ? { software: true } : undefined
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -31,12 +32,14 @@ interface Rig {
   media: MpvMedia
   player: Addon.MpvPlayer
   reports: MpvReport[]
+  logs: string[]
   load: (path: string, subtitles?: string) => void
   dispose: () => void
 }
 
 function rig(): Rig {
   const reports: MpvReport[] = []
+  const logs: string[] = []
   const media = new MpvMedia({ send: (intent) => setImmediate(() => session.intent(intent)) })
   const player = new MpvPlayer(
     {
@@ -50,10 +53,14 @@ function rig(): Rig {
       player.ringPassed(frame.ring)
       player.release(frame.ring, frame.slot)
     },
-    (event) => session.event(event)
+    (event) => {
+      if (event.type === 'log') logs.push(`${event.name}: ${event.text}`)
+      session.event(event)
+    }
   )
   const session: MpvSession = createMpvSession({
     player,
+    shaders: shaderFiles(resolve('.')),
     report: (report) => {
       reports.push(report)
       setImmediate(() => media.onReport(report))
@@ -64,6 +71,7 @@ function rig(): Rig {
     media,
     player,
     reports,
+    logs,
     load: (path, subtitles) => {
       const open = media.open()
       setImmediate(() => session.open(open, path, subtitles))
@@ -178,6 +186,41 @@ test('subtitles from outside are shown, replaced, and give way to the next file�
   await sleep(200)
   assert.equal(JSON.parse(player.getProperty('track-list')).length, 3)
   assert.equal(JSON.parse(player.getProperty('sub-text')), 'своя дорожка')
+  dispose()
+})
+
+test('every Anime4K preset compiles and draws', async () => {
+  const { player, media, load, logs, dispose } = rig()
+  // Larger than the file, or the upscaling shaders have nothing to do.
+  player.resize(768, 432)
+  load(join(files, 'a.mkv'))
+  while (media.readyState < 4) await sleep(20)
+  for (const [preset, count] of [
+    ['mode-a', 6],
+    ['mode-b', 6],
+    ['mode-c', 5],
+    ['off', 0]
+  ] as const) {
+    media.setShaders(preset)
+    const list = (): string[] => JSON.parse(player.getProperty('glsl-shaders'))
+    for (let i = 0; i < 200 && list().length !== count; i++) await sleep(20)
+    assert.equal(list().length, count)
+    const before = player.stats().delivered
+    for (let i = 0; player.stats().delivered < before + 10; i++) {
+      assert(i < 1000, `${preset} draws nothing`)
+      await sleep(20)
+    }
+  }
+  // Not the whole log: on the software device mpv first fails at hardware decoding.
+  const wrong = (): string[] => logs.filter((line) => /shader|glsl/i.test(line))
+  assert.deepEqual(wrong(), [])
+  // What the player takes for a failed shader is what mpv really says.
+  const broken = join(tmpdir(), `broken-${process.pid}.glsl`)
+  writeFileSync(broken, '//!HOOK MAIN\n//!BIND HOOKED\nvec4 hook() { return nothing(1.0); }\n')
+  player.command(['change-list', 'glsl-shaders', 'append', broken])
+  for (let i = 0; i < 250 && !wrong().length; i++) await sleep(20)
+  assert(wrong().length > 0)
+  rmSync(broken)
   dispose()
 })
 

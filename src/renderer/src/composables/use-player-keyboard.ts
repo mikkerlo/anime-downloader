@@ -42,7 +42,7 @@ export type PlayerKeyboardDeps = {
   /** Resolved shortcut bindings (action name → "CmdOrCtrl+1" etc.). */
   shortcuts: Ref<Record<string, string>>
   /** Gate shader actions — when false, they're skipped entirely. */
-  webgpuAvailable: Ref<boolean>
+  shadersAvailable: Ref<boolean>
   /** Action dispatcher — receives the action plus the original event. */
   onAction: (action: PlayerAction, event: KeyboardEvent) => void
 }
@@ -61,7 +61,7 @@ const SHADER_ACTION_FOR: Record<string, PlayerAction> = {
   shaderOff: 'shader-off'
 }
 
-export function usePlayerKeyboard({ shortcuts, webgpuAvailable, onAction }: PlayerKeyboardDeps): {
+export function usePlayerKeyboard({ shortcuts, shadersAvailable, onAction }: PlayerKeyboardDeps): {
   handleKeyDown: (e: KeyboardEvent) => void
 } {
   function handleKeyDown(event: KeyboardEvent): void {
@@ -81,7 +81,7 @@ export function usePlayerKeyboard({ shortcuts, webgpuAvailable, onAction }: Play
       return
     }
 
-    if (webgpuAvailable.value) {
+    if (shadersAvailable.value) {
       for (const key of Object.keys(SHADER_ACTION_FOR)) {
         const binding = shortcuts.value[key] || SHADER_BINDING_DEFAULTS[key]
         if (matchesBinding(event, binding)) {

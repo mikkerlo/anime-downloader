@@ -42,6 +42,7 @@ const START: MpvStartRequest = {
   type: 'start',
   files: { addon: 'a.node', library: 'l.dll' },
   options: [['config', 'no']],
+  shaders: { off: [], 'mode-a': ['a1'], 'mode-b': [], 'mode-c': [] },
   width: 800,
   height: 450,
   pagePid: 77
@@ -95,6 +96,23 @@ describe('createPlayerHost', () => {
     port.emit('message', { data: { type: 'play', open: 3 } })
     await vi.advanceTimersByTimeAsync(100)
     expect(Player.last.paused).toBe(false)
+  })
+
+  it('takes an error about a shader to the session, and no other error', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    start()
+    host.handle({ type: 'open', open: 1, path: 'a.mkv', subtitles: '' })
+    await vi.advanceTimersByTimeAsync(300)
+    port.emit('message', { data: { type: 'shaders', open: 1, preset: 'mode-a' } })
+    const error = (text: string): void =>
+      Player.last.onEvent({ type: 'log', level: 'error', name: 'libmpv_render', text })
+    const off = (): unknown[] =>
+      port.sent.filter((m) => m.type === 'report' && m.report.type === 'shaders-off')
+    error("Can't StretchRect from NV12 to XRGB surfaces")
+    expect(off()).toEqual([])
+    error("shaderc compile status 'error' (2 errors, 0 warnings)")
+    expect(off()).toHaveLength(1)
+    vi.restoreAllMocks()
   })
 
   it('reports a start that fails', () => {

@@ -10,6 +10,7 @@ import {
   type DeepReadonly,
   type Ref
 } from 'vue'
+import type { MpvShadersOff } from '@shared/mpv-protocol'
 import { VIDEO_EXT_RE } from '@shared/episode-files'
 import { MpvMedia } from '../lib/mpv-media'
 
@@ -22,6 +23,7 @@ export function useMpvEngine(deps: {
   getSize: () => { width: number; height: number }
   /** Subtitles from outside the file, as text, or ''. */
   subtitles: Ref<string>
+  onShadersOff: (why: MpvShadersOff) => void
 }): {
   media: MpvMedia
   /** mpv owns the source now. */
@@ -33,7 +35,10 @@ export function useMpvEngine(deps: {
   close: () => void
 } {
   const active = ref(false)
-  const media = new MpvMedia({ send: (intent) => window.api.mpvSend(intent) })
+  const media = new MpvMedia({
+    send: (intent) => window.api.mpvSend(intent),
+    onShadersOff: deps.onShadersOff
+  })
   const unsubscribe = [
     window.api.onMpvReport((report) => media.onReport(report)),
     window.api.onMpvLost((reason) => media.fail(reason))

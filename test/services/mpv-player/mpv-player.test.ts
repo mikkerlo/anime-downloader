@@ -11,6 +11,7 @@ import {
   type MpvPlayerDeps
 } from '../../../src/main/services/mpv-player'
 import { mpvOptions } from '../../../src/main/services/mpv-player/options'
+import { shaderFiles } from '../../../src/main/services/mpv-player/shaders'
 import type { MpvProcess } from '../../../src/main/mpv-host'
 import type { MpvHostReply, MpvHostRequest } from '../../../src/main/mpv-host/protocol'
 
@@ -68,6 +69,7 @@ const service = (over: Partial<MpvPlayerDeps> = {}): ReturnType<typeof createMpv
     },
     getAdapter: async () => ({ vendorId: 1, deviceId: 2 }),
     createChannel: () => ({ port1: 'port1', port2: 'port2' }) as never,
+    shaderCacheDir: '/data/cache',
     lostChannel: 'lost',
     portChannel: 'port',
     spawnPathFor: (abs) => abs,
@@ -287,7 +289,7 @@ describe('the graphics device goes away', () => {
 })
 
 describe('the options', () => {
-  const list = mpvOptions(path.join('/app', 'mpv'))
+  const list = mpvOptions(path.join('/app', 'mpv'), '/data/cache')
   const options = new Map(list)
   it('are the whole list of #825, so that dropping one is noticed', () => {
     expect(options.size).toBe(list.length)
@@ -306,7 +308,36 @@ describe('the options', () => {
     expect(options.get('keep-open')).toBe('yes')
     expect(options.get('vo')).toBe('libmpv')
     expect(options.get('sub-ass-override')).toBe('no')
+    expect(options.get('gpu-shader-cache-dir')).toBe('/data/cache')
+    // Text would be sharpened with the picture.
+    expect([...options.keys()].join()).not.toContain('blend-subtitles')
     expect(options.get('sub-font')).toBe('Liberation Sans')
     expect(options.get('sub-fonts-dir')).toBe(path.join('/app', 'mpv', 'fonts'))
+  })
+})
+
+describe('the shaders', () => {
+  const shipped = path.resolve(import.meta.dirname, '../../../native/mpv')
+  const names = Object.fromEntries(
+    Object.entries(shaderFiles(shipped)).map(([preset, files]) => [
+      preset,
+      files.map((f) => path.basename(f, '.glsl').replace('Anime4K_', ''))
+    ])
+  )
+
+  it('are Anime4K’s HQ presets, in their order', () => {
+    const rest = ['AutoDownscalePre_x2', 'AutoDownscalePre_x4', 'Upscale_CNN_x2_M']
+    expect(names).toEqual({
+      off: [],
+      'mode-a': ['Clamp_Highlights', 'Restore_CNN_VL', 'Upscale_CNN_x2_VL', ...rest],
+      'mode-b': ['Clamp_Highlights', 'Restore_CNN_Soft_VL', 'Upscale_CNN_x2_VL', ...rest],
+      'mode-c': ['Clamp_Highlights', 'Upscale_Denoise_CNN_x2_VL', ...rest]
+    })
+  })
+
+  it('are all in the repository, and no others', () => {
+    const used = new Set(Object.values(shaderFiles(shipped)).flat())
+    const there = fs.readdirSync(path.join(shipped, 'shaders'))
+    expect(there.map((f) => path.join(shipped, 'shaders', f)).sort()).toEqual([...used].sort())
   })
 })

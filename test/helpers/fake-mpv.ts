@@ -26,7 +26,10 @@ export interface FakeMpvOptions {
 const FRAME_S = 1 / 24
 const TICK_MS = 40
 
-type Player = Pick<MpvPlayer, 'command' | 'setProperty' | 'getProperty' | 'observe' | 'close'>
+type Player = Pick<
+  MpvPlayer,
+  'command' | 'setProperty' | 'getProperty' | 'observe' | 'close' | 'stats'
+>
 
 export class FakeMpv implements Player {
   readonly log: string[] = []
@@ -42,6 +45,9 @@ export class FakeMpv implements Player {
   private readonly values = new Map<string, string>()
   private readonly clock: ReturnType<typeof setInterval>
   stalled = false
+  /** Frames drawn a second while playing. */
+  drawnFps = 24
+  private drawn = 0
 
   constructor(private readonly options: FakeMpvOptions) {
     this.clock = setInterval(() => this.tick(), TICK_MS)
@@ -71,6 +77,7 @@ export class FakeMpv implements Player {
     if (name === 'pause') return this.paused
     if (name === 'eof-reached') return ready ? this.atEnd && this.seekTo === null : null
     if (name === 'paused-for-cache') return ready ? this.stalled : null
+    if (name === 'container-fps') return ready ? 24 : null
     if (name === 'dwidth') return ready ? 1920 : null
     if (name === 'dheight') return ready ? 1080 : null
     if (name === 'demuxer-cache-state')
@@ -92,6 +99,7 @@ export class FakeMpv implements Player {
     if (this.closed) return
     if (this.file?.ready && !this.paused && !this.stalled && this.seekTo === null) {
       this.position = Math.min(this.position + TICK_MS / 1000, this.file.duration - FRAME_S)
+      this.drawn += (TICK_MS / 1000) * this.drawnFps
       if (this.atEnd) this.paused = true
     }
     this.publish()
@@ -167,6 +175,10 @@ export class FakeMpv implements Player {
 
   getProperty(name: string): string {
     return JSON.stringify(this.value(name))
+  }
+
+  stats(): { delivered: number; skipped: number; remoteHandles: number } {
+    return { delivered: Math.round(this.drawn), skipped: 0, remoteHandles: 0 }
   }
 
   observe(name: string): void {

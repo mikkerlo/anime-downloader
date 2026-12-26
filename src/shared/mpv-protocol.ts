@@ -4,6 +4,11 @@
 // arrive first. The page therefore numbers its opens. Every intent and report
 // carries the number, and both sides ignore one that belongs to another open.
 
+/** The values of `anime4kPreset`. */
+export type MpvShaderPreset = 'off' | 'mode-a' | 'mode-b' | 'mode-c'
+
+export type MpvShadersOff = 'too-slow' | 'failed'
+
 /** What the page wants. Never an mpv command or option name. */
 export type MpvIntent =
   | { type: 'play'; open: number }
@@ -14,6 +19,7 @@ export type MpvIntent =
   | { type: 'volume'; open: number; volume: number; muted: boolean }
   /** The text of a subtitle that isn't in the file; '' goes back to the file's own. */
   | { type: 'subtitles'; open: number; text: string }
+  | { type: 'shaders'; open: number; preset: MpvShaderPreset }
 
 export type MpvReport = { open: number } & (
   | { type: 'opened' }
@@ -25,6 +31,8 @@ export type MpvReport = { open: number } & (
   | { type: 'buffered'; ranges: [number, number][] }
   | { type: 'stalled'; stalled: boolean }
   | { type: 'ended' }
+  /** The shaders are off now: they don't compile, or are too much for the card. */
+  | { type: 'shaders-off'; why: MpvShadersOff }
   | { type: 'error'; message: string }
 )
 

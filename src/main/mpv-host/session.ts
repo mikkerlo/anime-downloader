@@ -7,11 +7,12 @@
 // quick seeks can't land in the wrong order.
 
 import type { MpvEvent, MpvPlayer } from '../../../native/mpv/index'
-import type { MpvIntent, MpvReport } from '@shared/mpv-protocol'
+import type { MpvIntent, MpvReport, MpvShaderPreset, MpvShadersOff } from '@shared/mpv-protocol'
+import { createShaderWatch } from './shader-watch'
 
 export type SessionPlayer = Pick<
   MpvPlayer,
-  'command' | 'setProperty' | 'getProperty' | 'observe' | 'close'
+  'command' | 'setProperty' | 'getProperty' | 'observe' | 'close' | 'stats'
 >
 
 /** `demuxer-cache-state` changes many times a second. */
@@ -25,11 +26,16 @@ export interface MpvSession {
   open(open: number, path: string, subtitles?: string): void
   intent(intent: MpvIntent): void
   event(event: MpvEvent): void
+  /** mpv has logged an error about a shader. It draws on without it. */
+  shaderError(): void
+  /** Nothing is drawn for a hidden page, and that is no slowness. */
+  setVisible(visible: boolean): void
   close(): void
 }
 
 export function createMpvSession(deps: {
   player: SessionPlayer
+  shaders: Record<MpvShaderPreset, string[]>
   report: (report: MpvReport) => void
   now?: () => number
 }): MpvSession {
@@ -64,6 +70,12 @@ export function createMpvSession(deps: {
   let wantSubtitles: string | null = null
   /** The selected track is one that was added here. */
   let subtitlesAdded = false
+  /** Kept from one file to the next, as mpv keeps its list. */
+  let shaders: MpvShaderPreset = 'off'
+  /** What is left to send for a change of preset, one command after the other. */
+  let shaderCommands: string[][] = []
+  const shaderWatch = createShaderWatch(now)
+  let visible = true
 
   function report(message: Outgoing): void {
     if (open !== 0) deps.report({ ...message, open } as MpvReport)
@@ -154,6 +166,30 @@ export function createMpvSession(deps: {
     )
   }
 
+  function changeShaders(preset: MpvShaderPreset): void {
+    // Looked up by its own name only: the page's message names no file.
+    if (!Object.hasOwn(deps.shaders, preset) || preset === shaders) return
+    shaders = preset
+    // `append` takes one path as it is, whatever characters are in it.
+    shaderCommands = [
+      ['change-list', 'glsl-shaders', 'clr', ''],
+      ...deps.shaders[preset].map((file) => ['change-list', 'glsl-shaders', 'append', file])
+    ]
+    shaderWatch.restart()
+  }
+
+  function checkShaders(): void {
+    if (shaders === 'off' || !visible || paused) return
+    const { delivered } = player.stats()
+    if (shaderWatch.tooSlow(delivered, number('container-fps'))) shadersOff('too-slow')
+  }
+
+  function shadersOff(why: MpvShadersOff): void {
+    if (shaders === 'off') return
+    changeShaders('off')
+    report({ type: 'shaders-off', why })
+  }
+
   /** Sends the next thing that is missing, if nothing is in flight. */
   function step(): void {
     while (!closed && !inFlight) {
@@ -164,6 +200,14 @@ export function createMpvSession(deps: {
         volumeStep = first ? 1 : 2
         if (first) set('volume', String(volume.volume), () => {})
         else set('mute', volume.muted ? 'yes' : 'no', () => {})
+      } else if (shaderCommands.length) {
+        const command = shaderCommands.shift()!
+        request(
+          (id) => player.command(command, id),
+          (error) => {
+            if (error) console.warn(`[mpv] shader ${command.at(-1)}: ${error}`)
+          }
+        )
       } else if (loaded && wantSubtitles !== null) {
         // Ahead of the play that follows a load, so the first line isn't missed.
         changeSubtitles(wantSubtitles)
@@ -185,6 +229,7 @@ export function createMpvSession(deps: {
         set('pause', value ? 'yes' : 'no', (error) => {
           if (error) wantPaused = paused
           else paused = value
+          shaderWatch.restart()
         })
       } else return
     }
@@ -192,6 +237,7 @@ export function createMpvSession(deps: {
 
   /** Playback can go on: after the load, or where the newest seek led. */
   function landed(): void {
+    shaderWatch.restart()
     if (seeking) lastSeek = seeking.id
     seeking = null
     restarted = true
@@ -217,8 +263,9 @@ export function createMpvSession(deps: {
   function property(name: string, value: unknown): void {
     if (open === 0 || !loaded) return
     if (name === 'time-pos') {
-      if (typeof value === 'number' && restarted && !seeking && !wantSeek)
-        report({ type: 'time', time: value })
+      if (typeof value !== 'number' || !restarted || seeking || wantSeek) return
+      report({ type: 'time', time: value })
+      checkShaders()
     } else if (name === 'duration') {
       if (typeof value === 'number') report({ type: 'duration', duration: value })
     } else if (name === 'eof-reached') {
@@ -230,7 +277,10 @@ export function createMpvSession(deps: {
       // `eof-reached` is delivered, but this is still true then.
       if (value && !wantPaused && get('eof-reached') === true) reachedEnd()
     } else if (name === 'paused-for-cache') {
-      if (typeof value === 'boolean' && restarted) report({ type: 'stalled', stalled: value })
+      if (typeof value === 'boolean' && restarted) {
+        report({ type: 'stalled', stalled: value })
+        shaderWatch.restart()
+      }
     } else if (name === 'demuxer-cache-state') {
       if (now() - bufferedAt < BUFFERED_EVERY_MS) return
       bufferedAt = now()
@@ -277,6 +327,7 @@ export function createMpvSession(deps: {
       if (intent.type === 'play' || intent.type === 'pause') wantPaused = intent.type === 'pause'
       else if (intent.type === 'seek') wantSeek = { id: intent.id, time: intent.time }
       else if (intent.type === 'subtitles') wantSubtitles = intent.text
+      else if (intent.type === 'shaders') changeShaders(intent.preset)
       else {
         volume = { volume: intent.volume, muted: intent.muted }
         volumeStep = 0
@@ -314,6 +365,15 @@ export function createMpvSession(deps: {
         }
       }
       step()
+    },
+    shaderError() {
+      if (closed) return
+      shadersOff('failed')
+      step()
+    },
+    setVisible(value) {
+      visible = value
+      shaderWatch.restart()
     },
     close() {
       if (closed) return

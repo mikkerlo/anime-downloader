@@ -48,7 +48,7 @@ tracker's mirrored queue entries, both under the tracker's queue lock.
 | `autoMoveToCold` | boolean | `false` | Auto-move finished files to cold storage. Also forced to `false` by `storage:clear-root('coldStorageDir')`, so a disabled switch cannot re-arm itself when a new cold dir is picked (#440) |
 | `malIdMap` | object | `{}` | Persistent cache of MAL ID → smotret-anime entry for every tracker's list resolution (`createMalIdLookup`, `src/main/lib/mal-id-lookup.ts`). A failed smotret lookup is never cached: those ids stay uncached until a lookup succeeds (#744) |
 | `playerMode` | string | `'system'` | Default player: `system` (OS default) or `builtin` (in-app HTML5 player) |
-| `anime4kPreset` | string | `'off'` | Anime4K shader preset: `off`, `mode-a` (1080p), `mode-b` (720p), `mode-c` (480p) |
+| `anime4kPreset` | string | `'off'` | Anime4K shader preset, for Built-in (WebGPU) and mpv alike: `off`, `mode-a` (1080p), `mode-b` (720p), `mode-c` (480p) |
 | `hevcTranscodeOnPlay` | string | `'ask'` | HEVC fallback when the built-in player has no decoder: `ask` (show modal), `always` (transcode to H.264), `never` (open in external player) |
 | `playerMpvPreview` | boolean | `false` | Settings > Debug: play finished downloads through mpv in the built-in player (#825). Only where the app has libmpv, on Windows x64; ignored elsewhere. #827 replaces it. See [libmpv](mpv.md) |
 | `playerDiagLogging` | boolean | `false` | Settings > Debug toggle for verbose player seek diagnostics: logs ffmpeg spawn args + probed seek landings to the console and `userData/player-diag.log`. Checked live (no restart); `ANIME_DL_PLAYER_DIAG=1` force-enables |

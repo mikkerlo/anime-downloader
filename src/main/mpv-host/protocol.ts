@@ -1,4 +1,5 @@
 import type { MpvAdapter } from '../../../native/mpv/index'
+import type { MpvShaderPreset } from '@shared/mpv-protocol'
 import type { MpvFiles } from '../lib/mpv-library'
 
 /** Main to the mpv process. */
@@ -12,6 +13,8 @@ export interface MpvStartRequest {
   type: 'start'
   files: MpvFiles
   options: [string, string][]
+  /** The files of each preset, in order. */
+  shaders: Record<MpvShaderPreset, string[]>
   adapter?: MpvAdapter
   width: number
   height: number

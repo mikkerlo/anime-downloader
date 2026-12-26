@@ -6,7 +6,7 @@
 // once and are sent as intents. What comes back changes only what mpv decides:
 // the clock, the end of the file, a stall, an error.
 
-import type { MpvIntent, MpvReport } from '@shared/mpv-protocol'
+import type { MpvIntent, MpvReport, MpvShaderPreset, MpvShadersOff } from '@shared/mpv-protocol'
 import type { PlayerMedia, PlayerMediaError, PlayerMediaEvent } from './player-media'
 
 const HAVE_NOTHING = 0
@@ -58,6 +58,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
   private readonly send: (intent: MpvIntent) => void
   private readonly queueTask: (task: () => void) => void
   private readonly now: () => number
+  private readonly onShadersOff: (why: MpvShadersOff) => void
 
   private open_ = 0
   /** mpv has reported this open. Until then nothing may be sent for it. */
@@ -77,6 +78,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
   private error_: PlayerMediaError | null = null
   private volume_ = 1
   private muted_ = false
+  private shaders: MpvShaderPreset = 'off'
   /** Subtitle text that came before mpv reported this open. */
   private lateSubtitles: string | null = null
   private width = 0
@@ -91,11 +93,14 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     send: (intent: MpvIntent) => void
     queueTask?: (task: () => void) => void
     now?: () => number
+    /** mpv has switched the shaders off by itself. */
+    onShadersOff?: (why: MpvShadersOff) => void
   }) {
     super()
     this.send = deps.send
     this.queueTask = deps.queueTask ?? createTaskQueue()
     this.now = deps.now ?? (() => performance.now())
+    this.onShadersOff = deps.onShadersOff ?? (() => {})
   }
 
   /** A source change, like a new `src`. Returns the number of this open. */
@@ -160,6 +165,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
       case 'opened':
         this.live = true
         this.sendVolume()
+        this.sendShaders()
         if (this.lateSubtitles !== null) this.setSubtitles(this.lateSubtitles)
         break
       case 'loaded':
@@ -183,6 +189,10 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
         break
       case 'stalled':
         this.onStalled(report.stalled)
+        break
+      case 'shaders-off':
+        this.shaders = 'off'
+        this.onShadersOff(report.why)
         break
       case 'ended':
         this.onEnded()
@@ -307,6 +317,16 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
   setSubtitles(text: string): void {
     if (this.live) this.send({ type: 'subtitles', open: this.open_, text })
     else this.lateSubtitles = text
+  }
+
+  /** Anime4K's shaders. Kept from one file to the next, like the volume. */
+  setShaders(preset: MpvShaderPreset): void {
+    this.shaders = preset
+    this.sendShaders()
+  }
+
+  private sendShaders(): void {
+    if (this.live) this.send({ type: 'shaders', open: this.open_, preset: this.shaders })
   }
 
   private rejectWaiters(why: string): void {

@@ -10,6 +10,7 @@ import { VIDEO_EXT_RE } from '@shared/episode-files'
 import { missingMpvFile, type MpvFiles } from '../../lib/mpv-library'
 import type { MpvProcess } from '../../mpv-host'
 import { mpvOptions } from './options'
+import { shaderFiles } from './shaders'
 
 export type MpvPage = Pick<
   WebContents,
@@ -27,6 +28,8 @@ export interface MpvPlayerDeps {
   lostChannel: string
   /** Hands the page its port. */
   portChannel: string
+  /** Where mpv keeps compiled shaders, so that only their first use is slow. */
+  shaderCacheDir: string
   /** The form of a path mpv is given: Windows' `\\?\` for a long one. */
   spawnPathFor: (abs: string) => string
   closeTimeoutMs?: number
@@ -138,6 +141,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
     const adapter = await deps.getAdapter().catch(() => undefined)
     if (page.isDestroyed()) throw new Error('the page is gone')
     const child = deps.fork()
+    const dir = path.dirname(files.library)
     let onExit!: () => void
     const started: Session = {
       page,
@@ -164,7 +168,8 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
         {
           type: 'start',
           files,
-          options: mpvOptions(path.dirname(files.library)),
+          options: mpvOptions(dir, deps.shaderCacheDir),
+          shaders: shaderFiles(dir),
           adapter,
           width: request.width,
           height: request.height,

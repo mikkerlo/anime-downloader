@@ -225,6 +225,7 @@ const mpvService = createMpvService(mpvDeps)
 const mpvPlayerService = createMpvPlayerService({
   ...mpvDeps,
   createChannel: () => new MessageChannelMain(),
+  shaderCacheDir: path.join(app.getPath('userData'), 'mpv-shader-cache'),
   lostChannel: EVENT_CHANNELS.MPV_LOST,
   portChannel: EVENT_CHANNELS.MPV_PORT,
   spawnPathFor: (abs) => attachedLibraryService.spawnPathFor(abs)

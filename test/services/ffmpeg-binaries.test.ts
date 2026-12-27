@@ -15,6 +15,8 @@ import {
   clearFfmpegPaths
 } from '../../src/main/ffmpeg-binaries'
 import { FFMPEG_BUILDS } from '../../src/main/ffmpeg-manifest'
+// @ts-expect-error -- plain JS script
+import { FULL } from '../../scripts/ci-install-ffmpeg-win.mjs'
 import { setOfflineCheck } from '../../src/main/lib/net'
 
 describe('ffmpeg-binaries platform mapping', () => {
@@ -50,6 +52,18 @@ describe('the ffmpeg manifest', () => {
     for (const hash of hashes) expect(hash).toMatch(/^[0-9a-f]{64}$/)
     expect(new Set(hashes).size).toBe(hashes.length)
     expect(new Set(Object.values(FFMPEG_BUILDS).map((b) => b.tag)).size).toBe(slugs.length)
+  })
+
+  it('gives Windows our own build, and replaces the 6.1 that the app installed before', () => {
+    const { downloads, earlier } = FFMPEG_BUILDS['win-64']
+    for (const name of ['ffmpeg', 'ffprobe'] as const) {
+      expect(downloads[name].url).toBe(
+        `https://github.com/mikkerlo/anime-dl-ffmpeg/releases/download/v9.1-1/${name}-9.1-1-win-x64.zip`
+      )
+    }
+    // Without these, an install from before there were records counts as one that
+    // somebody put there by hand, and stays on 6.1 for good.
+    expect(earlier).toEqual([{ ffmpeg: FULL.ffmpeg.program, ffprobe: FULL.ffprobe.program }])
   })
 
   it('points Linux and macOS at ffbinaries 6.1', () => {

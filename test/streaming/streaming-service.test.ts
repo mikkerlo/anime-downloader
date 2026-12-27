@@ -143,6 +143,8 @@ describe('StreamingService h264EncoderCandidates', () => {
       const qsvIdx = qsv.videoArgs.indexOf('-forced_idr')
       expect(qsvIdx).toBeGreaterThanOrEqual(0)
       expect(qsv.videoArgs[qsvIdx + 1]).toBe('1')
+      // ffmpeg 6.1's default, which 9.1 dropped (#848).
+      expect(qsv.videoArgs[qsv.videoArgs.indexOf('-b:v') + 1]).toBe('1M')
     }
   })
 

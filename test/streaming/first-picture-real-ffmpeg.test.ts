@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { createStreamingService, type MseSession } from '../../src/main/streaming'
+import { APP_FFMPEG, APP_FFPROBE, hasFfmpeg } from '../helpers/real-ffmpeg'
 
 // The first picture of a run opened at 0 must not be labelled below 0 (#857).
 // Media Source drops a frame there, and every video frame after it up to the
@@ -16,11 +17,6 @@ import { createStreamingService, type MseSession } from '../../src/main/streamin
 //     -f lavfi -i sine=frequency=440:sample_rate=48000:duration=3 \
 //     -c:v libx264 -preset veryfast -crf 35 -bf 0 -c:a aac -b:a 32k b0.mp4
 //   ffmpeg -i b0.mp4 -c copy b0.mkv     (this one with 9.1)
-
-const hasFfmpeg =
-  (spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf-8' }).stdout ?? '').includes(
-    'libx264'
-  ) && spawnSync('ffprobe', ['-version']).status === 0
 
 if (process.env.CI && !hasFfmpeg) throw new Error('CI must have ffmpeg with libx264')
 
@@ -41,8 +37,8 @@ function firstPts(file: string, stream: 'v' | 'a'): number {
 describe.skipIf(!hasFfmpeg)('the first picture of a run opened at 0 (#857)', () => {
   let dir: string
   const svc = createStreamingService({
-    getFfmpegPath: () => 'ffmpeg',
-    getFfprobePath: () => 'ffprobe',
+    getFfmpegPath: () => APP_FFMPEG,
+    getFfprobePath: () => APP_FFPROBE,
     channels
   })
   const file = (bFrames: number): string =>

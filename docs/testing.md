@@ -1257,6 +1257,16 @@ a second, runs the production live mux, matches the run's first packet back to
 the source by MD5, and asserts `probeSeekAnchor` equals that ground truth for
 stream-copy and transcode-with-copied-audio, before and past 60 s.
 
+The audio is noise and not a steady tone, because equal packets can't be traced
+back. An HEVC copy of the same pictures covers the `-tag:v hvc1` path.
+
+The six test files that need a real ffmpeg take it from
+`test/helpers/real-ffmpeg.ts`. The one on `PATH` makes the test files and reads
+the results; the app's commands run with the one in `APP_FFMPEG_DIR`, when that is
+set. The `windows-ffmpeg` job in `check.yml` uses this (#848):
+`scripts/ci-install-ffmpeg-win.mjs` installs the full 6.1 build and the app's own,
+the latter from the app's manifest.
+
 Locally the file skips when `ffmpeg` with libx264 is not on `PATH`. With `CI`
 set it fails instead, and the `quality` job installs the app's own pinned
 static ffmpeg (CI system setup, below) before `npm run test:coverage`.

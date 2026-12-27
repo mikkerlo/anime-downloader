@@ -10,6 +10,7 @@ import { register } from '../../src/main/ipc/player.ipc'
 import { CHANNELS } from '../../src/shared/ipc/channels'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 import type { AppDeps } from '../../src/main/ipc'
+import { APP_FFMPEG, APP_FFPROBE, hasFfmpeg } from '../helpers/real-ffmpeg'
 
 // Real-ffmpeg ground truth for the uncached-seek buffer label. The fake-ffmpeg
 // tests in streaming-service.test.ts pin argument shapes but cannot model what
@@ -31,11 +32,6 @@ import type { AppDeps } from '../../src/main/ipc'
 // between the tracks' starts in the first sample of whichever track starts
 // later, so that sample alone reads differently. Copied packets are matched by
 // MD5 (unique hashes only); transcoded video by the frame number it shows.
-
-const hasFfmpeg =
-  (spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf-8' }).stdout ?? '').includes(
-    'libx264'
-  ) && spawnSync('ffprobe', ['-version']).status === 0
 
 const FPS = 24
 const ONE_FRAME = 1 / FPS
@@ -148,14 +144,15 @@ function readFrameCodes(file: string): { pts: number; code: number }[] {
 
 interface Fixture {
   mkv: string
+  videoCodec: 'h264' | 'hevc'
   packets: Packet[]
   framePts: Map<number, number>
 }
 
-function loadFixture(mkv: string): Fixture {
+function loadFixture(mkv: string, videoCodec: Fixture['videoCodec'] = 'h264'): Fixture {
   const framePts = new Map<number, number>()
   for (const { pts, code } of readFrameCodes(mkv)) framePts.set(code, pts)
-  return { mkv, packets: readPackets(mkv), framePts }
+  return { mkv, videoCodec, packets: readPackets(mkv), framePts }
 }
 
 // CI installs ffmpeg for this file; a missing binary there must fail, not skip.
@@ -169,10 +166,11 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
   let dir: string
   let base: Fixture
   let shifted: Fixture
+  let hevc: Fixture
 
   const svc = createStreamingService({
-    getFfmpegPath: () => 'ffmpeg',
-    getFfprobePath: () => 'ffprobe',
+    getFfmpegPath: () => APP_FFMPEG,
+    getFfprobePath: () => APP_FFPROBE,
     channels
   })
 
@@ -200,6 +198,8 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
     // The code band: block x of the CODE_BITS x 1 source is bit
     // (CODE_BITS - 1 - x) of the frame number N, upscaled without filtering.
     // The moving testsrc2 below it keeps the copied inter frames' MD5s unique.
+    // The noise does that for the audio: a steady tone encodes to equal packets,
+    // which copiedTruth cannot tell apart.
     const bit = `mod(floor(N/pow(2,${CODE_BITS - 1}-X)),2)`
     const gen = spawnSync(
       'ffmpeg',
@@ -214,7 +214,7 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
         '-f',
         'lavfi',
         '-i',
-        `sine=frequency=440:sample_rate=48000:duration=${DURATION_SECONDS}`,
+        `anoisesrc=color=pink:sample_rate=48000:amplitude=0.2:seed=7:duration=${DURATION_SECONDS}`,
         '-i',
         ass,
         '-filter_complex',
@@ -280,8 +280,23 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
       { encoding: 'utf-8' }
     )
     if (remux.status !== 0) throw new Error(`setts remux failed: ${remux.stderr}`)
+    // The same pictures in HEVC, which the live mux copies with `-tag:v hvc1` (#848).
+    const hevcMkv = path.join(dir, 'hevc.mkv')
+    const gop = GOP_SECONDS * FPS
+    const encode = spawnSync(
+      'ffmpeg',
+      [
+        ...['-v', 'error', '-y', '-i', baseMkv, '-map', '0', '-c', 'copy'],
+        ...['-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params'],
+        `log-level=none:bframes=2:keyint=${gop}:min-keyint=${gop}:scenecut=0:open-gop=0`,
+        hevcMkv
+      ],
+      { encoding: 'utf-8' }
+    )
+    if (encode.status !== 0) throw new Error(`HEVC fixture failed: ${encode.stderr}`)
     base = loadFixture(baseMkv)
     shifted = loadFixture(shiftedMkv)
+    hevc = loadFixture(hevcMkv, 'hevc')
   }, 60_000)
 
   afterAll(() => {
@@ -304,10 +319,16 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
       byHash.set(p.hash, [...(byHash.get(p.hash) ?? []), p.pts])
     }
     const offsets: number[] = []
+    let repeated = 0
     for (const p of out.filter((q) => q.stream === stream).slice(1, LATER_SAMPLES + 1)) {
       const src = byHash.get(p.hash)
       if (src?.length === 1) offsets.push(src[0] - p.pts)
+      else if (src) repeated++
     }
+    expect(
+      repeated,
+      `packets of stream ${stream} that the fixture has more than once: it isn't unique, which says nothing about the anchor`
+    ).toBeLessThan(LATER_SAMPLES / 2)
     return offsets
   }
 
@@ -363,7 +384,7 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
     return zero
   }
 
-  function mkSession(mkv: string, transcode: boolean): MseSession {
+  function mkSession({ mkv, videoCodec }: Fixture, transcode: boolean): MseSession {
     return {
       proc: null as unknown as MseSession['proc'],
       pendingBytes: 0,
@@ -376,7 +397,7 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
       endPending: false,
       mkvPath: mkv,
       generation: 1,
-      videoCodec: 'h264',
+      videoCodec,
       transcode,
       audioStrategy: 'copy',
       h264Encoder: transcode ? 'libx264' : null
@@ -388,7 +409,7 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
     transcode: boolean,
     time: number
   ): Promise<{ probed: number; truth: LiveTruth }> {
-    const session = mkSession(fixture.mkv, transcode)
+    const session = mkSession(fixture, transcode)
     const event = { sender: { isDestroyed: () => false, send: (): void => {} } }
     session.proc = svc.spawnFfmpegForSession(session, event, 'sid', time)
     const label = `${path.basename(fixture.mkv, '.mkv')}-${transcode ? 'tx' : 'copy'}-${time}`
@@ -399,7 +420,7 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
     return { probed, truth }
   }
 
-  const fixtures = (): Record<'base' | 'shifted', Fixture> => ({ base, shifted })
+  const fixtures = (): Record<'base' | 'shifted' | 'hevc', Fixture> => ({ base, shifted, hevc })
 
   // base: 30.5 s is the control (inside the 60 s window #556 left working) and
   // 82.5 s is mid-GOP past it — keyframe at 80 s, so a fallback to the raw
@@ -412,9 +433,11 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
   // the audio landing (the video's own zero is ~0.3 s late). At 0 and 2.0 s
   // the run lands on the first keyframe, where only the file's own first
   // packets give both starts (the NUT probe reads them shifted).
-  const cases: { fixture: 'base' | 'shifted'; transcode: boolean; time: number }[] = [
+  const cases: { fixture: 'base' | 'shifted' | 'hevc'; transcode: boolean; time: number }[] = [
     ...[2.0, 30.5, 82.5].map((time) => ({ fixture: 'base' as const, transcode: false, time })),
     ...[20.2, 30.5, 82.5].map((time) => ({ fixture: 'base' as const, transcode: true, time })),
+    ...[2.0, 82.5].map((time) => ({ fixture: 'hevc' as const, transcode: false, time })),
+    ...[82.5].map((time) => ({ fixture: 'hevc' as const, transcode: true, time })),
     ...[0, 2.0, 20.2, 30.5, 70.5, 82.5].flatMap((time) => [
       { fixture: 'shifted' as const, transcode: false, time },
       { fixture: 'shifted' as const, transcode: true, time }
@@ -429,6 +452,16 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
       // A run starts at or before the request, except an open at 0 whose first
       // frame is a little after it.
       expect(zero).toBeLessThanOrEqual(time + ONE_FRAME)
+      if (fixture === 'hevc' && !transcode) {
+        const out = path.join(dir, `live-hevc-copy-${time}.mp4`)
+        const tag = ['-select_streams', 'v:0', '-show_entries', 'stream=codec_tag_string']
+        const { stdout } = spawnSync(
+          'ffprobe',
+          ['-v', 'error', ...tag, '-of', 'default=nw=1:nk=1', out],
+          { encoding: 'utf-8' }
+        )
+        expect(stdout.trim()).toBe('hvc1')
+      }
     }, 60_000)
   }
 
@@ -448,7 +481,7 @@ describe.skipIf(!hasFfmpeg)('probeSeekAnchor vs the live mux (real ffmpeg, synth
         mp4StatsService: {},
         // An empty ffprobe path skips the embedded-subtitle extraction, so
         // nothing is written to the shared remux tmpdir.
-        getFfmpegPath: () => 'ffmpeg',
+        getFfmpegPath: () => APP_FFMPEG,
         getFfprobePath: () => '',
         attachedLibraryService: { spawnPathFor: (p: string) => p }
       } as unknown as AppDeps

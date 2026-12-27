@@ -5,6 +5,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { createStreamingService, type MseSession } from '../../src/main/streaming'
 import { createKeyframeTracker } from '../../src/renderer/src/composables/fmp4-keyframe-tracker'
+import { APP_FFMPEG, APP_FFPROBE, hasFfmpeg } from '../helpers/real-ffmpeg'
 
 // Real-ffmpeg ground truth for the renderer's keyframe tracker (#653). The
 // production live mux (`spawnFfmpegForSession`, copy and libx264 transcode) is
@@ -17,11 +18,6 @@ import { createKeyframeTracker } from '../../src/renderer/src/composables/fmp4-k
 //
 // The transcode case is the one that needs the subtracted frame: libx264
 // `ultrafast` emits no composition offsets, so `tfdt` equals the PTS there.
-
-const hasFfmpeg =
-  (spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf-8' }).stdout ?? '').includes(
-    'libx264'
-  ) && spawnSync('ffprobe', ['-version']).status === 0
 
 const FPS = 24
 const ONE_FRAME = 1 / FPS
@@ -66,8 +62,8 @@ describe.skipIf(!hasFfmpeg)('keyframe tracker vs the live mux (real ffmpeg, long
   let mkv: string
 
   const svc = createStreamingService({
-    getFfmpegPath: () => 'ffmpeg',
-    getFfprobePath: () => 'ffprobe',
+    getFfmpegPath: () => APP_FFMPEG,
+    getFfprobePath: () => APP_FFPROBE,
     channels
   })
 

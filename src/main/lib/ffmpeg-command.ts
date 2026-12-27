@@ -13,6 +13,16 @@ import { INPUT_DAMAGE_LINE, INPUT_READ_ERROR } from './ffmpeg-stderr'
 const STDERR_LINES = 100
 const INPUT_WARNINGS = 10
 
+/**
+ * What ffmpeg 6.1 used for these encoders when nothing was given (#848). 9.1
+ * leaves it to the graphics card's driver: AMD's makes files nine times as large.
+ * Intel's is from the source of both versions, not measured.
+ */
+const ENCODER_OPTIONS: Partial<Record<string, readonly string[]>> = {
+  hevc_amf: ['-usage', 'transcoding', '-quality', 'speed', '-b:v', '2M'],
+  hevc_qsv: ['-b:v', '1M']
+}
+
 export interface FfmpegProgress {
   /** `HH:MM:SS.ss` of the output written so far. */
   timemark: string
@@ -56,7 +66,7 @@ export class FfmpegCommand extends EventEmitter<Events> {
   }
 
   videoCodec(codec: string): this {
-    this.codecs.push('-c:v', codec)
+    this.codecs.push('-c:v', codec, ...(ENCODER_OPTIONS[codec] ?? []))
     return this
   }
 

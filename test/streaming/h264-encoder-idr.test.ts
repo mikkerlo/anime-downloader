@@ -4,6 +4,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { createStreamingService } from '../../src/main/streaming'
+import { APP_FFMPEG, APP_FFPROBE, hasFfmpeg } from '../helpers/real-ffmpeg'
 
 // Real-ffmpeg check that every H.264 transcode candidate this machine can run
 // gives MSE a random-access point at least once a second (#639). The transcode
@@ -17,11 +18,6 @@ import { createStreamingService } from '../../src/main/streaming'
 // Each candidate runs only when its own 1-frame dry run (the one
 // `pickH264Encoder` gates on, with its `extraInputArgs`) succeeds here. CI's
 // pinned ffmpeg has no hardware encoders, so there only libx264 runs.
-
-const hasFfmpeg =
-  (spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf-8' }).stdout ?? '').includes(
-    'libx264'
-  ) && spawnSync('ffprobe', ['-version']).status === 0
 
 const FPS = 30
 const DURATION_SECONDS = 3
@@ -76,8 +72,8 @@ describe.skipIf(!hasFfmpeg)('H.264 transcode candidates: a key packet every seco
   let dir: string
 
   const svc = createStreamingService({
-    getFfmpegPath: () => 'ffmpeg',
-    getFfprobePath: () => 'ffprobe',
+    getFfmpegPath: () => APP_FFMPEG,
+    getFfprobePath: () => APP_FFPROBE,
     channels
   })
 
@@ -100,7 +96,7 @@ describe.skipIf(!hasFfmpeg)('H.264 transcode candidates: a key packet every seco
       }
       const out = path.join(dir, `${choice.name.replace(/[^A-Za-z0-9_]/g, '_')}.mp4`)
       const r = spawnSync(
-        'ffmpeg',
+        APP_FFMPEG,
         [
           ...['-hide_banner', '-loglevel', 'error', '-y'],
           ...(choice.extraInputArgs ?? []),

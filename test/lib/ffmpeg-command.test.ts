@@ -77,6 +77,18 @@ echo '${readError}' >&2`
     ])
   })
 
+  // 9.1 has no bitrate of its own for them, and the driver's is far higher (#848).
+  it.each([
+    ['hevc_amf', ['-usage', 'transcoding', '-quality', 'speed', '-b:v', '2M']],
+    ['hevc_qsv', ['-b:v', '1M']],
+    ['hevc_nvenc', []],
+    ['libx265', []],
+    ['copy', []]
+  ])("%s gets ffmpeg 6.1's defaults where 9.1 dropped them", (codec, options) => {
+    const cmd = new FfmpegCommand('i', 'ffmpeg').videoCodec(codec).audioCodec('copy').output('o')
+    expect(cmd.args()).toEqual(['-i', 'i', '-y', '-c:v', codec, ...options, '-c:a', 'copy', 'o'])
+  })
+
   it('reports progress from the \\r status line, also when it arrives in pieces', async () => {
     const bin = script(
       `printf 'size=1 time=00:00:0' >&2; sleep 0.05; printf '1.50 bitrate=1\\rsize=2 time=N/A bitrate=1\\rsize=3 time=01:02:03.04 x\\n' >&2`

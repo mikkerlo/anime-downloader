@@ -842,3 +842,62 @@ describe('StreamingService exit classification (#582)', () => {
     expect(sent).toEqual([['sx', { sessionId: 'sid', error: expect.stringContaining('code 1') }]])
   })
 })
+
+// An install during the session can be another build with other encoders (#848).
+describe.skipIf(process.platform === 'win32')('resetH264Encoder', () => {
+  let dir: string
+  let bin: string
+  // A stand-in ffmpeg that counts its runs and has only the named encoder.
+  const install = (encoder: string, wait = ''): void =>
+    fs.writeFileSync(
+      bin,
+      `#!/bin/sh\necho run >> "${dir}/runs"\n${wait}\ncase "$*" in *${encoder}*) exit 0;; esac\nexit 1\n`,
+      { mode: 0o755 }
+    )
+  const runs = (): number => {
+    try {
+      return fs.readFileSync(path.join(dir, 'runs'), 'utf8').split('\n').length - 1
+    } catch {
+      return 0
+    }
+  }
+  const service = (): ReturnType<typeof createStreamingService> =>
+    createStreamingService({
+      getFfmpegPath: () => bin,
+      getFfprobePath: () => bin,
+      channels: { streamChunk: 'a', streamEnd: 'b', streamError: 'c', streamProgress: 'd' }
+    })
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'encoder-reset-'))
+    bin = path.join(dir, 'ffmpeg')
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('makes the next pick test the encoders again', async () => {
+    const svc = service()
+    install('h264_nvenc')
+    expect((await svc.pickH264Encoder()).name).toBe('h264_nvenc')
+    install('libx264')
+    const tested = runs()
+    expect((await svc.pickH264Encoder()).name).toBe('h264_nvenc')
+    expect(runs()).toBe(tested)
+    svc.resetH264Encoder()
+    expect((await svc.pickH264Encoder()).name).toBe('libx264')
+  })
+
+  it('does not keep a pick that was still testing the old ffmpeg', async () => {
+    const svc = service()
+    install('h264_nvenc', 'sleep 0.3')
+    const pick = svc.pickH264Encoder()
+    await vi.waitFor(() => expect(runs()).toBeGreaterThan(0))
+    svc.resetH264Encoder()
+    await pick
+    install('libx264')
+    expect((await svc.pickH264Encoder()).name).toBe('libx264')
+  })
+})

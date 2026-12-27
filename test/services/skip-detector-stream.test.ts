@@ -153,3 +153,35 @@ describe('detectStream remote read timeout (#222)', () => {
     }
   })
 })
+
+// ffmpeg 9.1 checks certificates. A refused one used to look like an episode
+// without a match (#848).
+describe('detectStream on a refused certificate', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    [
+      '[tls @ 0000021af7d23280] Creating security context failed (0x80090328)',
+      "[skip-detector] The stream's server was refused: Creating security context failed (0x80090328)"
+    ],
+    ['[https @ 0x1] HTTP error 403 Forbidden', null]
+  ])('%s', async (line, logged) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    spawnMock.mockImplementation(() => {
+      const proc = new FakeProc()
+      setImmediate(() => {
+        proc.stderr.emit('data', Buffer.from(`${line}\n${STREAM_URL}: Unknown error occurred\n`))
+        proc.emit('exit', 1, null)
+      })
+      return proc
+    })
+
+    await expect(detectStream(42, '1', STREAM_URL, detections(), baseOpts)).resolves.toBeNull()
+
+    const refused = warn.mock.calls.map((c) => c[0]).filter((m) => /was refused/.test(m))
+    // ffprobe and the clip of the start; without a duration there is no clip of the end.
+    expect(refused).toEqual(logged ? [logged, logged] : [])
+  })
+})

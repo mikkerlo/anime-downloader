@@ -1393,7 +1393,7 @@ integrity check. It installs `ffmpeg` and `ffprobe` into `/usr/local/bin`,
 ahead of `/usr/bin` on the runner's `PATH`, and fails unless both names
 resolve there and the encoder list has libx264. There is no cache: each zip
 takes about 1.5 s, and a PR-scoped cache is not shared between PRs. A version
-bump changes `FFMPEG_VERSION` in `src/main/ffmpeg-binaries.ts` and both URLs
+bump changes the `linux-64` entry of `src/main/ffmpeg-manifest.ts` and both URLs
 and pins in the script together.
 
 `scripts/ci-electron-libs.sh` checks nine packages by their installed t64
@@ -1414,7 +1414,7 @@ Each script runs in its own step with a budget, 5 minutes for ffmpeg and 12 for
 the libraries (three timed attempts fit in about 11), so a stall fails as setup
 rather than eating the suite's time; `quality` itself has a 25-minute limit.
 `test/ci-setup-workflow.test.ts` holds all of this from `quality`: no apt
-`ffmpeg`, the URLs equal to `archiveUrl()`, both pins, the nine names, the
+`ffmpeg`, the URLs and pins equal to the app's manifest, the nine names, the
 timed fallback and the budgets. It also runs the library script against stub
 `sudo`, `dpkg-query`, `timeout` and `apt-get` binaries, so the rotation and the
 hard failure are exercised without touching apt.

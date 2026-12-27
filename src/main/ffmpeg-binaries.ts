@@ -4,16 +4,20 @@ import * as fs from 'fs'
 import * as fsPromises from 'fs/promises'
 import * as path from 'path'
 import * as os from 'os'
+import { createHash } from 'crypto'
 import { execFile } from 'child_process'
 import { pipeline } from 'stream/promises'
 import { Readable } from 'stream'
 import { extractZip } from './lib/unzip'
 import { fetchWithTimeout, OfflineError } from './lib/net'
 import { isTransportError } from './lib/errors'
+import { FFMPEG_BUILDS, type FfmpegBuild, type FfmpegProgram } from './ffmpeg-manifest'
 import { NEEDS_ROSETTA, needsRosetta, spawnErrorMessage } from './lib/spawn-failure'
 
-const FFMPEG_VERSION = '6.1'
-const RELEASE_BASE = `https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v${FFMPEG_VERSION}`
+const PROGRAMS: readonly FfmpegProgram[] = ['ffmpeg', 'ffprobe']
+
+/** Next to the programs, written last: which build they are (#848). */
+const RECORD_FILE = 'build.json'
 
 let ffmpegPath = ''
 let ffprobePath = ''
@@ -59,16 +63,13 @@ export function detectFfmpegPlatform(
   return null
 }
 
-export function archiveUrl(component: 'ffmpeg' | 'ffprobe', slug: string): string {
-  return `${RELEASE_BASE}/${component}-${FFMPEG_VERSION}-${slug}.zip`
-}
-
 async function downloadToFile(
   url: string,
   dest: string,
-  onProgress?: (received: number, total: number) => void
+  onProgress?: (received: number, total: number) => void,
+  signal?: AbortSignal
 ): Promise<void> {
-  const res = await fetchWithTimeout(url, { redirect: 'follow' })
+  const res = await fetchWithTimeout(url, { redirect: 'follow', signal })
   if (!res.ok || !res.body)
     throw new Error(`ffmpeg download failed: ${res.status} ${res.statusText} (${url})`)
   const totalHeader = res.headers.get('content-length')
@@ -78,7 +79,7 @@ async function downloadToFile(
     received += chunk.length
     if (onProgress) onProgress(received, total)
   })
-  await pipeline(reader, fs.createWriteStream(dest))
+  await pipeline(reader, fs.createWriteStream(dest), { signal })
 }
 
 const ISSUES_URL = 'https://github.com/mikkerlo/anime-downloader/issues'
@@ -171,33 +172,59 @@ async function findBinaryRecursively(dir: string, name: string): Promise<string 
   return null
 }
 
+async function sha256(file: string, signal?: AbortSignal): Promise<string> {
+  const hash = createHash('sha256')
+  await pipeline(fs.createReadStream(file), hash, { signal })
+  return hash.digest('hex')
+}
+
+function programPaths(dir: string): Record<FfmpegProgram, string> {
+  const ext = process.platform === 'win32' ? '.exe' : ''
+  return { ffmpeg: path.join(dir, `ffmpeg${ext}`), ffprobe: path.join(dir, `ffprobe${ext}`) }
+}
+
+function hasPrograms(dir: string): boolean {
+  return Object.values(programPaths(dir)).every((p) => fs.existsSync(p))
+}
+
+/** Downloads one program into `destDir`. Neither a wrong archive nor a wrong program stays there. */
 async function fetchComponent(
-  component: 'ffmpeg' | 'ffprobe',
-  slug: string,
-  binaryName: string,
+  component: FfmpegProgram,
+  build: FfmpegBuild,
   destDir: string,
-  finalPath: string,
-  onProgress: (received: number, total: number) => void
+  onProgress?: (received: number, total: number) => void,
+  signal?: AbortSignal
 ): Promise<void> {
+  const { url, archive, program } = build.downloads[component]
+  const finalPath = programPaths(destDir)[component]
+  const binaryName = path.basename(finalPath)
+  const asset = path.basename(url)
   // The randomness lives in the directory, not the filename, so the archive on
   // disk keeps its real asset name — `extractZip` labels its errors with the
   // basename and the user-facing message has to name the asset, not a token.
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'anime-dl-ffmpeg-'))
-  const tmpArchive = path.join(tmpDir, `${component}-${FFMPEG_VERSION}-${slug}.zip`)
+  const tmpArchive = path.join(tmpDir, asset)
   try {
-    await downloadToFile(archiveUrl(component, slug), tmpArchive, onProgress)
+    await downloadToFile(url, tmpArchive, onProgress, signal)
+    if ((await sha256(tmpArchive, signal)) !== archive) {
+      throw new Error(
+        `ffmpeg: ${asset} is not the expected file (its checksum differs), so it was not installed. ` +
+          'The download was probably damaged; the install retries on next launch.'
+      )
+    }
     try {
       await extractZip(tmpArchive, destDir)
     } catch (err) {
       throw new Error(describeExtractFailure(err), { cause: err })
     }
     const extracted = await findBinaryRecursively(destDir, binaryName)
-    if (!extracted)
-      throw new Error(
-        `ffmpeg: ${binaryName} not found after extracting ${component}-${FFMPEG_VERSION}-${slug}.zip`
-      )
+    if (!extracted) throw new Error(`ffmpeg: ${binaryName} not found after extracting ${asset}`)
     if (extracted !== finalPath) {
       await fsPromises.rename(extracted, finalPath)
+    }
+    if ((await sha256(finalPath, signal)) !== program) {
+      await fsPromises.rm(finalPath, { force: true })
+      throw new Error(`ffmpeg: ${binaryName} from ${asset} is not the expected program`)
     }
     if (process.platform !== 'win32') {
       try {
@@ -213,6 +240,47 @@ async function fetchComponent(
       /* ignore */
     }
   }
+}
+
+interface BuildRecord extends Record<FfmpegProgram, string> {
+  tag: string
+}
+
+const recordOf = (build: FfmpegBuild): BuildRecord => ({
+  tag: build.tag,
+  ffmpeg: build.downloads.ffmpeg.program,
+  ffprobe: build.downloads.ffprobe.program
+})
+
+/** Written under another name and renamed, so that a crash can't leave half a record. */
+async function writeRecord(dir: string, build: FfmpegBuild): Promise<void> {
+  const file = path.join(dir, RECORD_FILE)
+  await fsPromises.writeFile(`${file}.tmp`, JSON.stringify(recordOf(build), null, 2))
+  await fsPromises.rename(`${file}.tmp`, file)
+}
+
+async function readRecord(dir: string): Promise<Partial<BuildRecord> | null> {
+  try {
+    return JSON.parse(await fsPromises.readFile(path.join(dir, RECORD_FILE), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+const samePrograms = (
+  a: Partial<Record<FfmpegProgram, string>>,
+  b: Partial<Record<FfmpegProgram, string>>
+): boolean => PROGRAMS.every((name) => a[name] !== undefined && a[name] === b[name])
+
+/** Whether the record in `dir` names exactly this build. */
+async function recordMatches(dir: string, build: FfmpegBuild): Promise<boolean> {
+  const found = await readRecord(dir)
+  return found !== null && found.tag === build.tag && samePrograms(found, recordOf(build))
+}
+
+function wantedBuild(): FfmpegBuild | null {
+  const slug = detectFfmpegPlatform()?.slug
+  return (slug && FFMPEG_BUILDS[slug]) || null
 }
 
 export type BinaryCheck =
@@ -305,12 +373,168 @@ export function checkFfmpegAt(ffmpegPath: string): Promise<FfmpegInfo> {
   })
 }
 
+// Replacing an installed ffmpeg with another build (#848).
+//
+// The update is downloaded and checked into `ffmpeg.new` while the app runs, and
+// swapped in at the next start only: a session keeps the encoder it tested
+// (`cachedH264Encoder`) and the encoder list in `ffmpegStatus`. `ffmpeg.old` is
+// the pair that was in use, kept until the new one is in place.
+
+const stagedDir = (): string => `${getFfmpegDir()}.new`
+const previousDir = (): string => `${getFfmpegDir()}.old`
+const removeDir = (dir: string): Promise<void> =>
+  fsPromises.rm(dir, { recursive: true, force: true })
+
+async function swapInStagedBuild(): Promise<void> {
+  const dir = getFfmpegDir()
+  const staged = stagedDir()
+  const previous = previousDir()
+  if (!fs.existsSync(staged) && !fs.existsSync(previous)) return
+  try {
+    const build = wantedBuild()
+    if (fs.existsSync(staged)) {
+      if (build && hasPrograms(staged) && (await recordMatches(staged, build))) {
+        // With a working pair in `dir`, an `ffmpeg.old` is left over. Without
+        // one it is the only working pair, and what is in `dir` is a rest.
+        if (hasPrograms(dir) || !hasPrograms(previous)) {
+          await removeDir(previous)
+          if (fs.existsSync(dir)) await fsPromises.rename(dir, previous)
+        } else {
+          await removeDir(dir)
+        }
+        await fsPromises.rename(staged, dir)
+        console.log(`[ffmpeg] Updated to ${build.tag}`)
+      } else {
+        await removeDir(staged)
+      }
+    }
+  } catch (err) {
+    // Windows refuses while a file in the folder is open, for example while
+    // Defender scans it. The next start tries again.
+    console.warn('[ffmpeg] The update could not be swapped in yet:', err)
+  }
+  try {
+    if (!hasPrograms(dir) && hasPrograms(previous)) {
+      await removeDir(dir)
+      await fsPromises.rename(previous, dir)
+    }
+    if (hasPrograms(dir)) await removeDir(previous)
+  } catch (err) {
+    console.warn('[ffmpeg] Cleaning up after an update failed:', err)
+  }
+}
+
+let startStep: Promise<void> | null = null
+
+/**
+ * Finishes an update that an earlier session prepared, or undoes one that was
+ * cut short. It runs once per process, and every `ensureFfmpeg` waits for it, so
+ * a reconnect or Prepare for offline later in the session can't swap.
+ */
+export function finishFfmpegUpdateAtStart(): Promise<void> {
+  startStep ??= swapInStagedBuild()
+  return startStep
+}
+
+let update: { done: Promise<void>; abort: AbortController } | null = null
+
+/** Never rejects. The pair in use stays as it is, whatever happens here. */
+async function prepareUpdate(signal: AbortSignal, isOffline: () => boolean): Promise<void> {
+  const dir = getFfmpegDir()
+  const staged = stagedDir()
+  try {
+    const build = wantedBuild()
+    if (!build || !hasPrograms(dir)) return
+    if (await recordMatches(dir, build)) return
+    const paths = programPaths(dir)
+    const installed = {
+      ffmpeg: await sha256(paths.ffmpeg, signal),
+      ffprobe: await sha256(paths.ffprobe, signal)
+    }
+    signal.throwIfAborted()
+    if (samePrograms(installed, recordOf(build))) {
+      // From before there were records, or the same programs under another tag.
+      await writeRecord(dir, build)
+      return
+    }
+    const record = await readRecord(dir)
+    const ours = record ? [record] : (build.earlier ?? [])
+    if (!ours.some((programs) => samePrograms(installed, programs))) {
+      console.log('[ffmpeg] Not one that the app installed, so it is left alone')
+      return
+    }
+    if (hasPrograms(staged) && (await recordMatches(staged, build))) return
+    if (isOffline()) return
+    await removeDir(staged)
+    await fsPromises.mkdir(staged, { recursive: true })
+    console.log(`[ffmpeg] Downloading an update, ${build.tag} ...`)
+    for (const name of PROGRAMS) await fetchComponent(name, build, staged, undefined, signal)
+    for (const program of Object.values(programPaths(staged))) {
+      // Not killed by `signal`: whoever cancels waits for it, since Windows can't
+      // delete a program that is running.
+      const check = await verifyBinary(program)
+      if (!check.ok) throw new Error(`${path.basename(program)}: ${check.error}`)
+      signal.throwIfAborted()
+    }
+    await writeRecord(staged, build)
+    console.log(`[ffmpeg] ${build.tag} is ready and will be used from the next start`)
+  } catch (err) {
+    if (!signal.aborted) console.warn('[ffmpeg] No update this time:', err)
+    await removeDir(staged).catch(() => {})
+  }
+}
+
+/**
+ * Prepares an update in the background when the installed pair isn't this app's
+ * build, and records what an older install is. It sends no progress events: a
+ * `failed` there would bring up the first-start overlay.
+ */
+export function updateFfmpeg(isOffline: () => boolean = () => false): Promise<void> {
+  // An install in progress already gets this app's build.
+  if (ffmpegInFlight) return Promise.resolve()
+  if (!update) {
+    const abort = new AbortController()
+    const current = { abort, done: Promise.resolve() }
+    current.done = prepareUpdate(abort.signal, isOffline).finally(() => {
+      if (update === current) update = null
+    })
+    update = current
+  }
+  return update.done
+}
+
+/** Stops a running update, waits until it has let go of its files, and deletes them. */
+export async function cancelFfmpegUpdate(): Promise<void> {
+  update?.abort.abort()
+  await update?.done
+  await removeDir(stagedDir())
+}
+
+/** Settings > Debug: the programs, their record, and anything an update left. */
+export async function deleteFfmpeg(): Promise<void> {
+  await cancelFfmpegUpdate().catch(() => {})
+  const dir = getFfmpegDir()
+  const files = [...Object.values(programPaths(dir)), path.join(dir, RECORD_FILE)]
+  await Promise.all(files.map((file) => fsPromises.rm(file, { force: true }).catch(() => {})))
+  await removeDir(previousDir()).catch(() => {})
+  clearFfmpegPaths()
+}
+
 let ffmpegInFlight: Promise<string> | null = null
+let installedListener: (() => void | Promise<void>) | null = null
+
+/** Called after every completed install: the new programs may have other encoders. */
+export function onFfmpegInstalled(listener: (() => void | Promise<void>) | null): void {
+  installedListener = listener
+}
 
 /**
  * Resolves `''` without downloading while `isOffline()` is true (#567): the
  * install is skipped, not failed, so no error modal, and the caller retries it
  * when the app is online again.
+ *
+ * With both programs installed it resolves at once, whatever build they are:
+ * replacing them is `updateFfmpeg`'s, which nobody waits for.
  *
  * Single-flight (#592): a call while an install runs gets that same promise,
  * so the boot install and Prepare for offline never extract into the same
@@ -320,17 +544,17 @@ export function ensureFfmpeg(
   win?: BrowserWindow,
   isOffline: () => boolean = () => false
 ): Promise<string> {
-  ffmpegInFlight ??= installFfmpeg(win, isOffline).finally(() => {
-    ffmpegInFlight = null
-  })
+  ffmpegInFlight ??= finishFfmpegUpdateAtStart()
+    .then(() => installFfmpeg(win, isOffline))
+    .finally(() => {
+      ffmpegInFlight = null
+    })
   return ffmpegInFlight
 }
 
 /** Where `ensureFfmpeg` installs the two binaries. */
 export function ffmpegInstallPaths(): { ffmpeg: string; ffprobe: string } {
-  const dest = getFfmpegDir()
-  const ext = process.platform === 'win32' ? '.exe' : ''
-  return { ffmpeg: path.join(dest, `ffmpeg${ext}`), ffprobe: path.join(dest, `ffprobe${ext}`) }
+  return programPaths(getFfmpegDir())
 }
 
 async function installFfmpeg(
@@ -363,40 +587,38 @@ async function installFfmpeg(
     // failure that never emitted `'failed'` at all — not a renderer-subscription
     // race, just a report that was never sent. It now reports like every other
     // failure.
-    const platInfo = detectFfmpegPlatform()
-    if (!platInfo) {
+    const build = wantedBuild()
+    if (!build) {
       throw new Error(`ffmpeg: unsupported platform ${process.platform}/${process.arch}`)
     }
 
+    // This installs the build an update would, so a stalled one isn't waited for.
+    await cancelFfmpegUpdate()
     fs.mkdirSync(dest, { recursive: true })
+    // Until both programs are there, no record: the old one is about other files.
+    await fsPromises.rm(path.join(dest, RECORD_FILE), { force: true })
 
-    console.log(`[ffmpeg] Downloading ffmpeg + ffprobe ${FFMPEG_VERSION} for ${platInfo.slug} ...`)
+    console.log(`[ffmpeg] Downloading ffmpeg + ffprobe, ${build.tag} ...`)
     sendProgress('downloading', 0)
 
-    const components: Array<{ name: 'ffmpeg' | 'ffprobe'; binary: string; finalPath: string }> = [
-      { name: 'ffmpeg', binary: platInfo.binaryName, finalPath: ffmpegBin },
-      {
-        name: 'ffprobe',
-        binary: platInfo.binaryName.replace(/^ffmpeg/, 'ffprobe'),
-        finalPath: ffprobeBin
-      }
-    ]
-
-    for (let i = 0; i < components.length; i++) {
-      const { name, binary, finalPath } = components[i]
-      await fetchComponent(name, platInfo.slug, binary, dest, finalPath, (received, total) => {
+    for (const [i, name] of PROGRAMS.entries()) {
+      await fetchComponent(name, build, dest, (received, total) => {
         if (total > 0) {
-          const componentProgress = received / total
-          const overall = (i + componentProgress) / components.length
-          sendProgress('downloading', Math.round(overall * 100))
+          sendProgress('downloading', Math.round(((i + received / total) / PROGRAMS.length) * 100))
         }
       })
     }
+    await writeRecord(dest, build)
 
     ffmpegPath = ffmpegBin
     ffprobePath = ffprobeBin
     sendProgress('done', 100)
     console.log(`[ffmpeg] Installed ffmpeg + ffprobe at ${dest}`)
+    try {
+      await installedListener?.()
+    } catch (err) {
+      console.warn('[ffmpeg] After the install:', err)
+    }
     return ffmpegBin
   } catch (err) {
     // The app went offline mid-install (#567), e.g. between the ffmpeg and

@@ -47,11 +47,22 @@ describe('singleFlight', () => {
 // #567: the boot install and the online kick-off's retry must not run two
 // installs extracting into the same directory at once.
 describe('createBinaryInstalls', () => {
+  const noReset = {
+    onFfmpegInstalled: () => {},
+    resetH264Encoder: () => {},
+    refreshFfmpegStatus: async () => {}
+  }
+
   it('a retry while the boot install is in flight joins it instead of starting another', async () => {
     const ffmpegGate = deferred<string>()
     const ensureFfmpeg = vi.fn(() => ffmpegGate.promise)
     const ensureFpcalc = vi.fn(async () => '/fpcalc')
-    const installs = createBinaryInstalls({ ensureFfmpeg, ensureFpcalc })
+    const installs = createBinaryInstalls({
+      ensureFfmpeg,
+      ensureFpcalc,
+      updateFfmpeg: async () => {},
+      ...noReset
+    })
 
     const boot = installs.ffmpeg()
     const retryA = installs.retry()
@@ -64,13 +75,15 @@ describe('createBinaryInstalls', () => {
     expect(ensureFpcalc).toHaveBeenCalledTimes(1)
   })
 
-  it('retry runs ffmpeg before fpcalc', async () => {
+  it('retry runs ffmpeg before fpcalc, and waits for no update', async () => {
     const order: string[] = []
     const installs = createBinaryInstalls({
       ensureFfmpeg: async () => (order.push('ffmpeg'), '/ffmpeg'),
-      ensureFpcalc: async () => (order.push('fpcalc'), '/fpcalc')
+      ensureFpcalc: async () => (order.push('fpcalc'), '/fpcalc'),
+      updateFfmpeg: () => (order.push('update'), new Promise<void>(() => {})),
+      ...noReset
     })
     await installs.retry()
-    expect(order).toEqual(['ffmpeg', 'fpcalc'])
+    expect(order).toEqual(['ffmpeg', 'update', 'fpcalc'])
   })
 })

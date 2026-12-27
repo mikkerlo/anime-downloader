@@ -209,6 +209,8 @@ export interface StreamingService {
   ): Promise<number>
   /** Cached H.264 encoder pick (vaapi → nvenc → qsv → libx264, dry-run-gated). */
   pickH264Encoder(): Promise<H264EncoderChoice>
+  /** Forgets the pick: ffmpeg was installed again and may be another build (#848). */
+  resetH264Encoder(): void
   /** The full candidate list `pickH264Encoder` walks; exposed for tests + transcode arg assembly. */
   h264EncoderCandidates(): H264EncoderChoice[]
   /** The 1-frame `testsrc` encode `pickH264Encoder` gates each candidate on; exposed for tests. */
@@ -245,6 +247,8 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
   const tmpDir = deps.tmpDir ?? path.join(os.tmpdir(), 'anime-dl-remux')
   const sessions = new Map<string, MseSession>()
   let cachedH264Encoder: string | null | undefined = undefined
+  // Counts resets, so that a pick made with the ffmpeg before one isn't kept.
+  let encoderGeneration = 0
 
   function diagEnabled(): boolean {
     return deps.isPlayerDiagEnabled ? deps.isPlayerDiagEnabled() : PLAYER_DIAG
@@ -398,17 +402,23 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
       const hit = candidates.find((c) => c.name === cachedH264Encoder)
       if (hit) return hit
     }
+    const generation = encoderGeneration
     for (const c of candidates) {
       const ok = await dryRunEncoder(c)
       if (ok) {
-        cachedH264Encoder = c.name
+        if (generation === encoderGeneration) cachedH264Encoder = c.name
         console.log(`[remux-stream] picked H.264 encoder: ${c.name}`)
         return c
       }
     }
     // libx264 should always work but if even that fails, still return it so the spawn surfaces a real error later.
-    cachedH264Encoder = 'libx264'
+    if (generation === encoderGeneration) cachedH264Encoder = 'libx264'
     return candidates[candidates.length - 1]
+  }
+
+  function resetH264Encoder(): void {
+    cachedH264Encoder = undefined
+    encoderGeneration++
   }
 
   // Spawn `ffmpeg <ffmpegArgs> pipe:1 | ffprobe <ffprobeArgs> pipe:0` and resolve
@@ -941,7 +951,7 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
 
     // A run settles once, on `close` (#631). Node doesn't order a child's
     // `exit` against its stdout `end`, which is also why `readFirstProbeLine`
-    // waits for `close` (src/main/streaming/index.ts:462), and only at `close`
+    // waits for `close` (src/main/streaming/index.ts:472), and only at `close`
     // are the exit code and all of this run's stdout and stderr in. A drive
     // gone under the open fd (#582) doesn't fail the run: ffmpeg logs "Error
     // during demuxing: Input/output error", treats it as the end of its input
@@ -1037,6 +1047,7 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
     probeCopyTimestampOffset,
     probeSeekAnchor,
     pickH264Encoder,
+    resetH264Encoder,
     h264EncoderCandidates,
     dryRunEncoder,
     spawnFfmpegForSession,

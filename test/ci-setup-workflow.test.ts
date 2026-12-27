@@ -5,7 +5,7 @@
 // for up to 44 minutes; one shard's suite was cancelled by the job limit. Now:
 //
 //  - ffmpeg is the app's own pinned static 6.1 build, fetched by
-//    `scripts/ci-install-ffmpeg.sh` from the URLs `archiveUrl()` builds, behind
+//    `scripts/ci-install-ffmpeg.sh` from the URLs `src/main/ffmpeg-manifest.ts` has, behind
 //    two sha256 pins, with no cache;
 //  - `scripts/ci-electron-libs.sh` only checks the nine preinstalled packages
 //    and falls back to apt, under timed mirror rotation, when one is missing;
@@ -20,7 +20,7 @@ import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import { join } from 'node:path'
-import { archiveUrl } from '../src/main/ffmpeg-binaries'
+import { FFMPEG_BUILDS } from '../src/main/ffmpeg-manifest'
 import { FFMPEG, FFPROBE, hasRealFfmpeg } from '../e2e/helpers/tick-fixture'
 
 const ROOT = join(import.meta.dirname, '..')
@@ -123,15 +123,16 @@ describe('CI setup in each job that runs real ffmpeg and Electron (#591)', () =>
 
 describe('scripts/ci-install-ffmpeg.sh', () => {
   const script = read(FFMPEG_SCRIPT)
+  const { ffmpeg, ffprobe } = FFMPEG_BUILDS['linux-64'].downloads
 
   it("downloads exactly the app's own linux-64 archives, so the two cannot drift", () => {
     const urls = script.match(/https:\/\/\S+\.zip/g)
-    expect(urls).toEqual([archiveUrl('ffmpeg', 'linux-64'), archiveUrl('ffprobe', 'linux-64')])
+    expect(urls).toEqual([ffmpeg.url, ffprobe.url])
   })
 
-  it('pins both archives by sha256', () => {
+  it('pins both archives by the sha256 that the app checks', () => {
     const pins = script.match(/^[0-9a-f]{64} {2}\S+$/gm) ?? []
-    expect(pins.map((p) => p.slice(66))).toEqual(['ffmpeg.zip', 'ffprobe.zip'])
+    expect(pins).toEqual([`${ffmpeg.archive}  ffmpeg.zip`, `${ffprobe.archive}  ffprobe.zip`])
     expect(script).toMatch(/\nsha256sum -c - <<'EOF'\n/)
   })
 

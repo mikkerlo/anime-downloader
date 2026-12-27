@@ -4,7 +4,7 @@
 # apt's `ffmpeg` pulled ~100 packages through a mirror that crawled for up to
 # 44 minutes; this is two zips from GitHub's release CDN, about 1.5 s each.
 #
-# The URLs must equal `archiveUrl(…, 'linux-64')` and the hashes are the only
+# The URLs and hashes must equal the app's (src/main/ffmpeg-manifest.ts); they are the only
 # integrity check (the release is not immutable); test/ci-setup-workflow.test.ts
 # holds both. No cache: PR-scoped caches are not shared between PRs.
 #

@@ -9,15 +9,21 @@ import { usePlayerEngineStore } from '../../../src/renderer/src/stores/player-en
 
 let wrapper: VueWrapper
 const setSetting = vi.fn(async () => {})
+const forget = vi.fn(async () => {})
 afterEach(() => wrapper.unmount())
 
-async function open(mode: PlayerMode, status: MpvStatus): Promise<void> {
+async function open(
+  mode: PlayerMode,
+  status: MpvStatus,
+  settings: Record<string, unknown> = {}
+): Promise<void> {
   setSetting.mockClear()
   setActivePinia(createPinia())
   const api: Record<string, unknown> = {
-    getSetting: async (key: string) => (key === 'playerMode' ? mode : null),
+    getSetting: async (key: string) => (key === 'playerMode' ? mode : (settings[key] ?? null)),
     mpvGetStatus: async () => status,
-    setSetting
+    setSetting,
+    mpvForgetShaderLevels: forget
   }
   ;(window as unknown as { api: unknown }).api = new Proxy(api, {
     get: (t, name: string) => t[name] ?? (name.startsWith('on') ? () => () => {} : async () => null)
@@ -67,4 +73,57 @@ it.each<[string, PlayerMode, boolean]>([
   await open(mode, { state: 'not-loaded' })
   const select = wrapper.findAll('select').find((s) => s.html().includes('Mode A'))!
   expect(select.attributes('disabled') === undefined).toBe(enabled)
+})
+
+describe('Anime4K in mpv (#853)', () => {
+  const select = (name: string) => wrapper.get<HTMLSelectElement>(`[data-testid="a4k-${name}"]`)
+
+  it('shows and saves the quality and how far it enlarges', async () => {
+    await open('mpv', { state: 'not-loaded' }, { anime4kQuality: 'fast', anime4kUpscaleTo: '2x' })
+    expect(select('quality').element.value).toBe('fast')
+    expect(select('upscale').element.value).toBe('2x')
+    expect(setSetting).not.toHaveBeenCalled()
+    await select('quality').setValue('hq')
+    await select('upscale').setValue('screen')
+    expect(setSetting.mock.calls).toEqual([
+      ['anime4kQuality', 'hq'],
+      ['anime4kUpscaleTo', 'screen']
+    ])
+  })
+
+  it('is Auto and the screen for a value it does not know', async () => {
+    await open('mpv', { state: 'not-loaded' }, { anime4kQuality: 'x', anime4kUpscaleTo: 7 })
+    expect(select('quality').element.value).toBe('auto')
+    expect(select('upscale').element.value).toBe('screen')
+  })
+
+  it('is disabled for Built-in, and absent where there is no mpv', async () => {
+    await open('builtin', { state: 'not-loaded' })
+    expect(select('quality').element.disabled).toBe(true)
+    expect(select('upscale').element.disabled).toBe(true)
+    expect(wrapper.text()).toContain('Built-in always uses High quality')
+    wrapper.unmount()
+    await open('mpv', { state: 'unsupported-platform' })
+    expect(wrapper.find('[data-testid="a4k-quality"]').exists()).toBe(false)
+  })
+
+  it('forgets what Auto has learned, counting only what is in use', async () => {
+    const at = 1
+    await open(
+      'mpv',
+      { state: 'not-loaded' },
+      {
+        anime4kLearned: {
+          a: { start: 'fast', failedOnce: [], at },
+          b: { failedOnce: ['hq'], at }
+        }
+      }
+    )
+    const button = wrapper.get('[data-testid="a4k-forget"]')
+    expect(button.text()).toBe('Forget what Auto learned (1)')
+    await button.trigger('click')
+    await flushPromises()
+    expect(forget).toHaveBeenCalledOnce()
+    expect(wrapper.find('[data-testid="a4k-forget"]').exists()).toBe(false)
+  })
 })

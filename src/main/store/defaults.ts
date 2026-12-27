@@ -1,3 +1,4 @@
+import type { LearnedLevel, ShaderQuality, UpscaleTo } from '@shared/anime4k'
 import type * as shikimori from '../shikimori'
 import type { AnimeSearchResult } from '../smotret-api'
 import type { AnimeCacheEntry } from '../services/anime-cache'
@@ -159,7 +160,10 @@ export const STORE_DEFAULTS = {
   // The opened title pages, newest first (#771); per profile, not per account.
   recentlyViewed: [] as RecentlyViewedEntry[],
   // The smotret-anime address (#801). Written only by `smotret:set-domain`.
-  smotretDomain: 'app' as SmotretDomain
+  smotretDomain: 'app' as SmotretDomain,
+  anime4kQuality: 'auto' as ShaderQuality,
+  anime4kUpscaleTo: 'screen' as UpscaleTo,
+  anime4kLearned: {} as Record<string, LearnedLevel>
 }
 
 /**

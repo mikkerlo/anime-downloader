@@ -117,6 +117,7 @@ export const CHANNELS = {
 
   // mpv
   MPV_CLOSE: 'mpv:close',
+  MPV_FORGET_SHADER_LEVELS: 'mpv:forget-shader-levels',
   MPV_GET_STATUS: 'mpv:get-status',
   MPV_OPEN: 'mpv:open',
   MPV_OPEN_NOTICES: 'mpv:open-notices',

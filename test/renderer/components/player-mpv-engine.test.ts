@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMpvSession, type MpvSession } from '../../../src/main/mpv-host/session'
+import type { ShaderLevel } from '../../../src/shared/anime4k'
+import { fakeShaderLists } from '../../helpers/shader-lists'
 import type { MpvIntent, MpvReport } from '../../../src/shared/mpv-protocol'
 import { usePlayerEngineStore } from '../../../src/renderer/src/stores/player-engine'
 import { FakeMpv } from '../../helpers/fake-mpv'
@@ -43,12 +45,15 @@ let mediaKey: (key: MpvMediaKey) => void
 let sendStatus: (status: { state: string }) => void
 let wrapper: VueWrapper | null
 let mseSessions: number
+let starts: Record<string, ShaderLevel>
 
 function startMpv(): void {
   mpv = new FakeMpv({ files: FILES, onEvent: (event) => session.event(event) })
   session = createMpvSession({
     player: mpv,
-    shaders: { off: [], 'mode-a': ['a1', 'a2'], 'mode-b': ['b1'], 'mode-c': ['c1'] },
+    shaders: fakeShaderLists(),
+    shaderStarts: starts,
+    output: { width: 3840, height: 2160 },
     report: (r) => setTimeout(() => report(r), 1)
   })
 }
@@ -58,6 +63,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   drawn.live = 0
   mseSessions = 0
+  starts = {}
   calls = []
   wrapper = null
   startMpv()
@@ -556,22 +562,111 @@ describe('PlayerView with mpv', () => {
     await next()
     expect(shaders()).toHaveLength(3)
 
-    // Too slow: off here, and the setting stays as the user left it.
+    // Too slow at every level: off here, and the setting stays as the user left it.
     saved.length = 0
     mpv.drawnFps = 12
     await wait(15_000)
-    expect(shaders().slice(3)).toEqual(['change-list glsl-shaders clr '])
+    expect(shaders().at(-1)).toContain('fast-a')
+    expect(menu.text()).toBe('A4K: A')
+    expect(wrapper!.text()).toContain('switched to Fast')
+    await wait(30_000)
+    expect(shaders().at(-1)).toBe('change-list glsl-shaders clr ')
     expect(menu.text()).toBe('A4K Off')
     expect(wrapper!.text()).toContain('Anime4K is off for now')
     expect(saved.filter(([key]) => key === 'anime4kPreset')).toEqual([])
-    // Picking the same one again is another try.
+    // Picking the same one again is another try, with the lightest.
     await menu.trigger('click')
     await wrapper!
       .findAll('button')
       .find((b) => b.text().startsWith('Mode A'))!
       .trigger('click')
     await wait(200)
-    expect(shaders()).toHaveLength(7)
+    expect(shaders().at(-1)).toContain('light-a')
+    expect(menu.text()).toBe('A4K: A')
+  })
+
+  it('offers the quality in the menu, shows what Auto runs, and saves the choice (#853)', async () => {
+    const saved: unknown[][] = []
+    api.setSetting = (async (...a: unknown[]) => void saved.push(a)) as Fn
+    api.getSetting = (async (key: string) =>
+      ({ playerMode: 'mpv', prefetchNextEpisode: 'off', anime4kPreset: 'mode-a' })[key] ??
+      null) as Fn
+    starts['mode-a|1920x1080|1|to30|screen'] = 'light'
+    await open()
+    saved.length = 0
+    const menu = wrapper!.get('[title="Anime4K shaders"]')
+    await menu.trigger('click')
+    const quality = (): string[] =>
+      wrapper!.findAll('[data-testid="a4k-quality"] button').map((b) => b.text())
+    expect(quality()).toEqual(['Auto: Light', 'High quality', 'Fast'])
+    await wrapper!.findAll('[data-testid="a4k-quality"] button')[2].trigger('click')
+    await wait(200)
+    expect(mpv.log.at(-1)).toContain('fast-a')
+    expect(saved).toEqual([['anime4kQuality', 'fast']])
+    await menu.trigger('click')
+    expect(quality()).toEqual(['Auto', 'High quality', 'Fast'])
+  })
+
+  it('starts with the saved quality and size, in one go', async () => {
+    api.getSetting = (async (key: string) =>
+      ({
+        playerMode: 'mpv',
+        prefetchNextEpisode: 'off',
+        anime4kPreset: 'mode-a',
+        anime4kQuality: 'fast',
+        anime4kUpscaleTo: '2x'
+      })[key] ?? null) as Fn
+    const sent = vi.fn(api.mpvSend)
+    api.mpvSend = sent as Fn
+    await open()
+    const choices = sent.mock.calls.map(([i]) => i as MpvIntent).filter((i) => i.type === 'shaders')
+    expect(choices.at(-1)).toMatchObject({ preset: 'mode-a', quality: 'fast', upscaleTo: '2x' })
+    expect(mpv.log.filter((l) => l.includes('append'))).toEqual([
+      'change-list glsl-shaders append fast-a'
+    ])
+  })
+
+  it.each([
+    ['ran light', 'light', false],
+    ['ran hq', 'hq', true],
+    ['was too slow for any', 'off', false],
+    ['could not compile them', 'hq', true]
+  ] as const)('Built-in after an mpv that %s', async (what, level, runs) => {
+    const saved: unknown[][] = []
+    api.setSetting = (async (...a: unknown[]) => void saved.push(a)) as Fn
+    api.ffmpegCheck = async () => ({ available: true })
+    api.getSetting = (async (key: string) =>
+      ({ playerMode: 'mpv', prefetchNextEpisode: 'off', anime4kPreset: 'mode-a' })[key] ??
+      null) as Fn
+    api.playerFindLocalFile = async () => ({ filePath: '/x/Show - 01.mkv', subtitleContent: null })
+    starts['mode-a|1920x1080|1|to30|screen'] = level
+    await open()
+    saved.length = 0
+    const { setupState } = wrapper!.vm.$ as unknown as {
+      setupState: { webgpuAvailable: boolean; anime4kActive: boolean }
+    }
+    setupState.webgpuAvailable = true
+    if (what === 'could not compile them') session.shaderError()
+    await wait(10_000)
+    session.close()
+    lost('gone')
+    await wait(4000)
+    await wrapper!.get('[data-testid="playback-builtin"]').trigger('click')
+    await wait(1500)
+    expect(surface()).toBe(false)
+    expect(setupState.anime4kActive).toBe(runs)
+    const menu = wrapper!.get('[title="Anime4K shaders"]')
+    expect(menu.text()).toBe(runs ? 'A4K: A' : 'A4K Off')
+    expect(wrapper!.text().includes('Anime4K is off for now')).toBe(!runs)
+    expect(saved.filter(([key]) => String(key).startsWith('anime4k'))).toEqual([])
+    // Built-in has one quality only.
+    await menu.trigger('click')
+    expect(wrapper!.find('[data-testid="a4k-quality"]').exists()).toBe(false)
+    await wrapper!
+      .findAll('button')
+      .find((b) => b.text().startsWith('Mode A'))!
+      .trigger('click')
+    expect(setupState.anime4kActive).toBe(true)
   })
 
   it('a lost mpv process shows the playback error, and Retry opens the file again', async () => {

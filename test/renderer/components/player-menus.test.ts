@@ -54,6 +54,21 @@ describe('Anime4KMenu', () => {
     expect(w.emitted('select')?.[0]).toEqual(['mode-a'])
   })
 
+  it('has the quality only where one is given, and emits it (#853)', async () => {
+    expect(mount(Anime4KMenu, { props: base }).find('[data-testid="a4k-quality"]').exists()).toBe(
+      false
+    )
+    const w = mount(Anime4KMenu, {
+      props: { ...base, preset: 'mode-a', quality: 'auto', level: 'fast' }
+    })
+    const options = w.findAll('[data-testid="a4k-quality"] button')
+    expect(options.map((o) => o.text())).toEqual(['Auto: Fast', 'High quality', 'Fast'])
+    await options[1].trigger('click')
+    expect(w.emitted('select-quality')).toEqual([['hq']])
+    await w.setProps({ preset: 'off' })
+    expect(options[0].text()).toBe('Auto')
+  })
+
   it('marks the trigger active when a shader preset is on', () => {
     const off = mount(Anime4KMenu, { props: base })
     expect(off.find('.preset-btn').classes()).not.toContain('active')

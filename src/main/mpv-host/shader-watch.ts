@@ -11,8 +11,8 @@ const MAX_DROPPED = 0.05
 export interface ShaderWatch {
   /** Something else changed the pace: a seek, a pause, a hidden window. */
   restart(): void
-  /** Called while playing. True when the last ten seconds lost too many frames. */
-  tooSlow(drawn: number, dropped: number): boolean
+  /** Called while playing. The result of the last ten seconds once they are over. */
+  check(drawn: number, dropped: number): { tooSlow: boolean; share: number } | null
 }
 
 export function createShaderWatch(now: () => number): ShaderWatch {
@@ -23,15 +23,15 @@ export function createShaderWatch(now: () => number): ShaderWatch {
       settled = now() + SETTLE_MS
       start = null
     },
-    tooSlow(drawn, dropped) {
+    check(drawn, dropped) {
       const at = now()
-      if (at < settled) return false
+      if (at < settled) return null
       start ??= { at, drawn, dropped }
-      if (at - start.at < WINDOW_MS) return false
+      if (at - start.at < WINDOW_MS) return null
       const lost = dropped - start.dropped
       const due = lost + drawn - start.drawn
       start = { at, drawn, dropped }
-      return lost > due * MAX_DROPPED
+      return { tooSlow: lost > due * MAX_DROPPED, share: due > 0 ? 1 - lost / due : 1 }
     }
   }
 }

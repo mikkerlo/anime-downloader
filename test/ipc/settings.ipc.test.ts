@@ -348,6 +348,12 @@ describe('settings IPC — set-setting root-key denylist (#450)', () => {
     })
   })
 
+  it('refuses what Anime4K has learned, which main writes (#853)', async () => {
+    await expect(setSetting('anime4kLearned', {})).rejects.toThrow(/mpv:forget-shader-levels/)
+    store.set('anime4kLearned', { k: 1 })
+    expect(await getSetting('anime4kLearned')).toEqual({ k: 1 })
+  })
+
   // The smotret address (#801) is applied by its own channel; a bare write
   // would persist a domain main never uses. It stays readable.
   describe('smotretDomain (#801)', () => {

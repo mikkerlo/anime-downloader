@@ -12,6 +12,7 @@ import type { MpvProcess } from '../../mpv-host'
 import { askAdapter } from '../../mpv-host/adapter'
 import { mpvOptions } from './options'
 import { shaderFiles } from './shaders'
+import type { ShaderLevels } from './shader-levels'
 
 export type MpvPage = Pick<
   WebContents,
@@ -36,6 +37,8 @@ export interface MpvPlayerDeps {
   portChannel: string
   /** Where mpv keeps compiled shaders, so that only their first use is slow. */
   shaderCacheDir: string
+  /** What Anime4K's `auto` has learned on this PC. */
+  shaderLevels: ShaderLevels
   /** The form of a path mpv is given: Windows' `\\?\` for a long one. */
   spawnPathFor: (abs: string) => string
   closeTimeoutMs?: number
@@ -63,6 +66,7 @@ interface Session {
   /** Lets go of what was only taken for the time of the session. */
   dispose: () => void
   rebuilds: number
+  adapter?: MpvAdapter
 }
 
 const CLOSE_TIMEOUT_MS = 2000
@@ -154,7 +158,10 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
     if (++of.rebuilds > MAX_REBUILDS) return giveUp(of, reason)
     setTimeout(() => {
       void askAdapter(deps.getAdapter).then((adapter) => {
-        if (!of.stopping) of.child.postMessage({ type: 'rebuild', adapter })
+        if (of.stopping) return
+        of.adapter = adapter
+        const shaderStarts = deps.shaderLevels.startsFor(adapter)
+        of.child.postMessage({ type: 'rebuild', adapter, shaderStarts })
       })
     }, deps.rebuildDelayMs ?? REBUILD_DELAY_MS)
     const seen = of.rebuilds
@@ -176,8 +183,11 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
       stopping: false,
       onClosed: () => {},
       dispose: () => {},
-      rebuilds: 0
+      rebuilds: 0,
+      adapter
     }
+    /** A level that is tried again in the same player doesn't count twice. */
+    const failed = new Set<string>()
     const { port1, port2 } = deps.createChannel()
     await new Promise<void>((resolve, reject) => {
       child.on('exit', (code) => {
@@ -191,6 +201,14 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
         else if (reply.type === 'closed') started.onClosed()
         else if (reply.type === 'render-failed') rebuild(started, reply.reason)
         else if (reply.type === 'playing' && session === started) deps.keepAwake(reply.playing)
+        else if (reply.type === 'shader-result') {
+          const { key, level, next } = reply
+          if (next !== null) {
+            if (failed.has(`${key}|${level}`)) return
+            failed.add(`${key}|${level}`)
+          }
+          deps.shaderLevels.result(started.adapter, key, level, next)
+        }
       })
       child.postMessage(
         {
@@ -198,6 +216,7 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
           files,
           options: mpvOptions(dir, deps.shaderCacheDir),
           shaders: shaderFiles(dir),
+          shaderStarts: deps.shaderLevels.startsFor(adapter),
           adapter,
           width: request.width,
           height: request.height,

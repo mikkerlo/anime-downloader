@@ -29,6 +29,18 @@ import EpisodeNavButton from '../player/EpisodeNavButton.vue';
 import TranslationMenu from '../player/TranslationMenu.vue';
 import QualityMenu from '../player/QualityMenu.vue';
 import Anime4KMenu from '../player/Anime4KMenu.vue';
+import {
+  isOneOf,
+  SHADER_PRESETS,
+  SHADER_QUALITIES,
+  UPSCALE_TARGETS,
+  type RunningLevel,
+  type ShaderPreset,
+  type ShaderQuality,
+  type UpscaleTo
+} from '@shared/anime4k';
+import type { MpvShadersOff } from '@shared/mpv-protocol';
+import { SHADER_LEVEL_LABEL } from '../../lib/shader-labels';
 import SyncplayMenu from '../player/SyncplayMenu.vue';
 import MpvSurface from '../player/MpvSurface.vue';
 import {
@@ -104,7 +116,10 @@ const seekTooltipTime = ref('0:00');
 
 // Anime4K state — owned by useAnime4K composable, destructured here for
 // template bindings + the watcher below.
+// Built-in took over from an mpv that was too slow for HQ, which is all it has.
+const builtInShadersOff = ref(false);
 const a4k = useAnime4K({
+  suspended: builtInShadersOff,
   getVideoEl: () => videoRef.value,
   getCanvasEl: () => canvasRef.value
 });
@@ -229,6 +244,13 @@ watch(playbackErrorKind, async (kind) => {
 });
 // For the rest of this player: Next must not go back to an mpv that fails.
 function playInBuiltIn(): void {
+  if (
+    anime4kPreset.value !== 'off' &&
+    (mpvShadersOff.value === 'too-slow' || mpvLevel.value !== 'hq')
+  ) {
+    builtInShadersOff.value = true;
+    showNavToast(SHADERS_OFF_MESSAGE['too-slow'], 8000);
+  }
   mpv.giveUp();
   void playbackError.retry();
 }
@@ -300,18 +322,33 @@ const mpv = useMpvEngine({
     else media()?.pause();
   },
   onShadersOff: (why) => {
-    mpvShadersOff.value = true;
+    mpvShadersOff.value = why;
     showNavToast(SHADERS_OFF_MESSAGE[why], 8000);
+  },
+  onShadersLevel: (level, stepped) => {
+    mpvShadersOff.value = null;
+    mpvLevel.value = level;
+    if (!stepped) return;
+    const now = SHADER_LEVEL_LABEL[level];
+    showNavToast(`Anime4K: switched to ${now}, this PC was dropping frames.`, 8000);
   }
 });
 // Anime4K (#829): one setting for both engines. mpv runs the original shaders
 // itself, and where they are too slow they are off for this player only.
-const mpvShadersOff = ref(false);
-const enginePreset = computed(() =>
-  mpv.active.value && mpvShadersOff.value ? 'off' : anime4kPreset.value
+const mpvShadersOff = ref<MpvShadersOff | null>(null);
+const mpvLevel = ref<RunningLevel>('hq');
+const anime4kQuality = ref<ShaderQuality>('auto');
+const anime4kUpscaleTo = ref<UpscaleTo>('screen');
+const shaderChoice = computed(() => ({
+  preset: anime4kPreset.value,
+  quality: anime4kQuality.value,
+  upscaleTo: anime4kUpscaleTo.value
+}));
+const shownPreset = computed(() =>
+  (mpv.active.value ? mpvShadersOff.value : builtInShadersOff.value) ? 'off' : anime4kPreset.value
 );
 const canUseShaders = computed(() => webgpuAvailable.value || mpv.active.value);
-watch(enginePreset, (preset) => mpv.media.setShaders(preset));
+watch(shaderChoice, (choice) => mpv.media.setShaders(choice));
 
 // mpv draws the subtitles into its own picture.
 const initSubtitles = (video: HTMLVideoElement): void => {
@@ -2370,18 +2407,35 @@ watch(anime4kPreset, async (newPreset) => {
   if (newPreset === 'off') {
     a4k.stopPipeline();
   } else if (mpv.active.value) {
-    // Built-in's pipeline. mpv has the preset from the watch on `enginePreset`.
+    // Built-in's pipeline. mpv has the preset from the watch on `shaderChoice`.
     return;
   } else if (webgpuAvailable.value && videoRef.value?.videoWidth) {
     await a4k.startPipeline();
   }
 });
 
-function selectPreset(preset: 'off' | 'mode-a' | 'mode-b' | 'mode-c'): void {
-  // Picking one again is asking for another try.
-  mpvShadersOff.value = false;
-  anime4kPreset.value = preset;
+// Picking one again is asking for another try.
+function askForShaders(change: () => void): void {
+  const mpvRetry = !!mpvShadersOff.value && mpv.active.value;
+  const builtInRetry = builtInShadersOff.value && !mpv.active.value;
+  mpvShadersOff.value = null;
+  builtInShadersOff.value = false;
+  const before = anime4kPreset.value;
+  change();
   showPresetMenu.value = false;
+  if (anime4kPreset.value === 'off') return;
+  if (mpvRetry) mpv.media.setShaders(shaderChoice.value, true);
+  // A change of preset starts it by itself.
+  else if (builtInRetry && anime4kPreset.value === before) void a4k.startPipeline();
+}
+
+function selectPreset(preset: ShaderPreset): void {
+  askForShaders(() => (anime4kPreset.value = preset));
+}
+
+function selectShaderQuality(quality: ShaderQuality): void {
+  askForShaders(() => (anime4kQuality.value = quality));
+  void window.api.setSetting('anime4kQuality', quality);
 }
 
 function selectQuality(stream: { height: number; url: string }): void {
@@ -3391,11 +3445,16 @@ onMounted(async () => {
   }
 
   // Load saved preset
-  const savedPreset = (await window.api.getSetting('anime4kPreset')) as string;
+  const [savedPreset, savedQuality, savedUpscaleTo] = await Promise.all([
+    window.api.getSetting('anime4kPreset'),
+    window.api.getSetting('anime4kQuality'),
+    window.api.getSetting('anime4kUpscaleTo')
+  ]);
   if (unmounted) return;
-  if (savedPreset && ['off', 'mode-a', 'mode-b', 'mode-c'].includes(savedPreset)) {
-    anime4kPreset.value = savedPreset as typeof anime4kPreset.value;
-  }
+  // Together, so that mpv gets one choice.
+  if (isOneOf(SHADER_QUALITIES, savedQuality)) anime4kQuality.value = savedQuality;
+  if (isOneOf(UPSCALE_TARGETS, savedUpscaleTo)) anime4kUpscaleTo.value = savedUpscaleTo;
+  if (isOneOf(SHADER_PRESETS, savedPreset)) anime4kPreset.value = savedPreset;
 
   // Restore saved volume + mute
   const savedVolume = (await window.api.getSetting('playerVolume')) as number | null;
@@ -3982,11 +4041,14 @@ const bufferedProgress = computed(() => {
           <Anime4KMenu
             v-if="canUseShaders"
             :open="showPresetMenu"
-            :preset="enginePreset"
-            :preset-label="enginePreset === 'off' ? 'A4K Off' : presetLabel"
+            :preset="shownPreset"
+            :preset-label="shownPreset === 'off' ? 'A4K Off' : presetLabel"
+            :quality="mpv.active.value ? anime4kQuality : null"
+            :level="mpvLevel"
             :gpu-name="gpuName"
             @toggle-menu="showPresetMenu = !showPresetMenu"
             @select="selectPreset($event)"
+            @select-quality="selectShaderQuality($event)"
           />
           <div v-else class="no-gpu-hint" title="WebGPU not available — Anime4K shaders disabled">
             No GPU

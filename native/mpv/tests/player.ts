@@ -61,6 +61,7 @@ function rig(): Rig {
   const session: MpvSession = createMpvSession({
     player,
     shaders: shaderFiles(resolve('.')),
+    output: { width: 192, height: 108 },
     report: (report) => {
       reports.push(report)
       setImmediate(() => media.onReport(report))
@@ -189,25 +190,41 @@ test('subtitles from outside are shown, replaced, and give way to the next fileâ
   dispose()
 })
 
-test('every Anime4K preset compiles and draws', async () => {
+test('the size and the frame rate of a file are known when it is open', async () => {
+  const { player, media, reports, load, dispose } = rig()
+  media.setShaders({ preset: 'mode-a', quality: 'fast', upscaleTo: 'screen' })
+  load(join(files, 'a.mkv'))
+  while (!reports.some((r) => r.type === 'loaded')) await sleep(1)
+  const tracks = JSON.parse(player.getProperty('track-list')) as Record<string, unknown>[]
+  const video = tracks.find((t) => t.type === 'video')!
+  assert.equal(video.selected, true)
+  for (const name of ['demux-w', 'demux-h', 'demux-fps']) assert(Number(video[name]) > 0, name)
+  const level = reports.find((r) => r.type === 'shaders-level')
+  assert.equal(level?.type === 'shaders-level' && level.level, 'fast')
+  while (media.readyState < 4) await sleep(20)
+  dispose()
+})
+
+test('every list of Anime4K compiles and draws', async () => {
   const { player, media, load, logs, dispose } = rig()
-  // Larger than the file, or the upscaling shaders have nothing to do.
+  // More than 2.4 times the file, so that the second step runs as well.
   player.resize(768, 432)
   load(join(files, 'a.mkv'))
   while (media.readyState < 4) await sleep(20)
-  for (const [preset, count] of [
-    ['mode-a', 6],
-    ['mode-b', 6],
-    ['mode-c', 5],
-    ['off', 0]
-  ] as const) {
-    media.setShaders(preset)
+  const lists = shaderFiles(resolve('.'))
+  for (const [name, wanted] of [
+    ...Object.entries(lists).filter(([n]) => n !== 'off'),
+    ['off', []]
+  ] as [string, string[]][]) {
+    // Not through `auto`: it alone knows Light, and nothing is slow here.
+    for (const command of [['clr', ''], ...wanted.map((file) => ['append', file])])
+      player.command(['change-list', 'glsl-shaders', ...command])
     const list = (): string[] => JSON.parse(player.getProperty('glsl-shaders'))
-    for (let i = 0; i < 200 && list().length !== count; i++) await sleep(20)
-    assert.equal(list().length, count)
+    for (let i = 0; i < 200 && list().length !== wanted.length; i++) await sleep(20)
+    assert.deepEqual(list(), wanted)
     const before = player.stats().delivered
     for (let i = 0; player.stats().delivered < before + 10; i++) {
-      assert(i < 1000, `${preset} draws nothing`)
+      assert(i < 1000, `${name} draws nothing`)
       await sleep(20)
     }
   }

@@ -51,6 +51,9 @@ export function createPlayerHost(deps: {
     session = createMpvSession({
       player,
       shaders: request.shaders,
+      shaderStarts: request.shaderStarts,
+      output: { width: request.width, height: request.height },
+      onShaderResult: (result) => deps.post({ type: 'shader-result', ...result }),
       report: (report) => pagePort.postMessage({ type: 'report', report }),
       onPlaying: (playing) => deps.post({ type: 'playing', playing })
     })
@@ -69,8 +72,10 @@ export function createPlayerHost(deps: {
       if (message.failed) session?.frameFailed()
     } else if (message.type === 'frame-failed') session?.frameFailed()
     else if (message.type === 'ring-passed') player?.ringPassed(message.ring)
-    else if (message.type === 'size') player?.resize(message.width, message.height)
-    else if (message.type === 'visible') {
+    else if (message.type === 'size') {
+      player?.resize(message.width, message.height)
+      session?.resize({ width: message.width, height: message.height })
+    } else if (message.type === 'visible') {
       player?.setVisible(message.visible)
       session?.setVisible(message.visible)
     } else session?.intent(message)
@@ -91,7 +96,7 @@ export function createPlayerHost(deps: {
       } else if (request.type === 'rebuild') {
         try {
           player?.rebuild(request.adapter)
-          session?.rebuilt()
+          session?.rebuilt(request.shaderStarts)
         } catch (err) {
           deps.post({ type: 'render-failed', reason: reason(err) })
         }

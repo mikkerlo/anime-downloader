@@ -10,6 +10,7 @@ import {
   type DeepReadonly,
   type Ref
 } from 'vue'
+import type { RunningLevel } from '@shared/anime4k'
 import type { MpvShadersOff } from '@shared/mpv-protocol'
 import { MpvMedia } from '../lib/mpv-media'
 import { resolveEngine } from '../lib/player-engine'
@@ -28,6 +29,7 @@ export function useMpvEngine(deps: {
   isRealEnd: (missing: number) => Promise<boolean>
   onMediaKey: (key: MpvMediaKey) => void
   onShadersOff: (why: MpvShadersOff) => void
+  onShadersLevel: (level: RunningLevel, stepped: boolean) => void
 }): {
   media: MpvMedia
   /** mpv owns the source now. */
@@ -47,7 +49,8 @@ export function useMpvEngine(deps: {
     send: (intent) => window.api.mpvSend(intent),
     nextOpen: () => ++opens,
     isRealEnd: deps.isRealEnd,
-    onShadersOff: deps.onShadersOff
+    onShadersOff: deps.onShadersOff,
+    onShadersLevel: deps.onShadersLevel
   })
   const unsubscribe = [
     window.api.onMpvReport((report) => media.onReport(report)),

@@ -114,15 +114,25 @@ PlayerView ── media() ── MpvMedia ── port ── session ── nati
 - **`sub-ass-override=no`**: the author's styles stay as they are.
 - Picture subtitles (PGS, VobSub) and text tracks inside an `.mp4` show as well. Built-in has neither.
 
-### Anime4K (#829)
+### Anime4K (#829, #853)
 
-`anime4kPreset` drives both engines. mpv runs the original shaders, **Anime4K v4.0.1** (MIT, `native/mpv/shaders`, shipped in `resources/mpv/shaders`). `shaders.ts` has the lists: its "HQ" presets, which are the ones Built-in's `anime4k-webgpu` modes were ported from.
+`anime4kPreset` drives both engines. mpv runs the original shaders, **Anime4K v4.0.1** (MIT, `native/mpv/shaders`, shipped in `resources/mpv/shaders`). `shaders.ts` has the lists, by mode, level and how far they enlarge:
 
-- **The page sends only the preset's name.** The session clears mpv's list and appends one file at a time, so a `;` in the install path can't split it.
+| Level | What it is | Work for 1080p at 4K, as frames a second on a two-core Radeon |
+|---|---|---|
+| `hq` | Anime4K's list for strong cards, and what Built-in's `anime4k-webgpu` modes were ported from | 5.5 |
+| `fast` | Its list for weak cards | 18 |
+| `light` | Ours: the smallest `Restore` and one small ×2. For mode C, `Denoise` ×2 | 30 |
+
+- **The page sends only names**: the mode, `anime4kQuality` and `anime4kUpscaleTo`. All three are checked before any is used. The session clears mpv's list and appends one file at a time, so a `;` in the install path can't split it.
 - **The menu needs no WebGPU** while mpv plays. A change applies without reopening the file.
-- **Too slow** means that mpv dropped more than 5% of the frames in ten seconds of undisturbed playback (`frame-drop-count`, `shader-watch.ts`). The file's own frame rate isn't used: a file with a variable one can draw every frame and still be below it. The first three seconds don't count, because the shaders compile then, and a pause, a seek, a stall or a hidden window starts the count again. The session then switches the shaders off **for this player** and the page says so. The saved setting stays, and picking a preset again is another try.
-- **A shader that doesn't compile** is an error in mpv's log, and mpv draws on without it. The player then switches all of them off in the same way.
-- **Compiled shaders** are kept in `userData/mpv-shader-cache`.
+- **`anime4kUpscaleTo: '2x'`** leaves out the second ×2 step, and `AutoDownscalePre_x4` with it, which only prepares the picture for that step. The cost follows the number of steps and not the final size, so 1440p and 4K cost the same.
+- **Too slow** means that mpv dropped more than 5% of the frames in ten seconds of undisturbed playback (`frame-drop-count`, `shader-watch.ts`). The file's own frame rate isn't used: a file with a variable one can draw every frame and still be below it. The first three seconds don't count, because the shaders compile then, and a pause, a seek, a stall, a new size or a hidden window starts the count again.
+- **`auto` then goes one level down** (`shader-ladder.ts`): HQ, Fast, Light, off. Below a quarter of the frames it goes past Fast, and past Light where that is no less work. **`hq` and `fast` switch off instead.** Either way it is for this player, the page says so, and the saved setting stays. Picking a preset again after "off" is another try.
+- **What `auto` has learned** is kept in `anime4kLearned` (`services/mpv-player/shader-levels.ts`), by graphics adapter, mode, size and frame rate of the file, class of enlargement (`stepClass`) and `anime4kUpscaleTo`. A level counts once two players have failed at it, so one busy evening changes nothing. After 30 days it starts one level higher again. Main sends what it knows with `start` and `rebuild`, and the session looks it up at `file-loaded`, before the first frame. The size comes from `track-list`: `video-params` is empty until a frame has been decoded.
+- **A shader that doesn't compile** is an error in mpv's log, and mpv draws on without it. The player then switches all of them off, and nothing is learned.
+- **Compiled shaders** are kept in `userData/mpv-shader-cache`. The first compile of a level can hold the clock, so the stall watch waits ten seconds after a change.
+- **When Built-in takes over** from an mpv that ran less than HQ, Anime4K is off there for this player. HQ is all Built-in has, and it can't tell that it is too slow.
 - `blend-subtitles` is never set: it would sharpen the text with the picture.
 
 ### When mpv fails (#836)

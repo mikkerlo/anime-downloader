@@ -92,7 +92,10 @@ export const PERSISTED_STORE_KEYS = [
   'trackerMirror',
   'trackerFeatureSource',
   'recentlyViewed',
-  'smotretDomain'
+  'smotretDomain',
+  'anime4kQuality',
+  'anime4kUpscaleTo',
+  'anime4kLearned'
 ] as const
 
 export type PersistedStoreKey = (typeof PERSISTED_STORE_KEYS)[number]

@@ -92,7 +92,10 @@ describe('PERSISTED_STORE_KEYS', () => {
     'trackerMirror',
     'trackerFeatureSource',
     'recentlyViewed',
-    'smotretDomain'
+    'smotretDomain',
+    'anime4kQuality',
+    'anime4kUpscaleTo',
+    'anime4kLearned'
   ] as const
 
   it('matches the frozen expected key set exactly (order and content)', () => {

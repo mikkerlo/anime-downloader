@@ -52,6 +52,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.MPV_GET_STATUS, load) as Promise<MpvStatus>,
   mpvOpen: (request: MpvOpenRequest) =>
     ipcRenderer.invoke(CHANNELS.MPV_OPEN, request) as Promise<MpvOpenResult>,
+  mpvForgetShaderLevels: () =>
+    ipcRenderer.invoke(CHANNELS.MPV_FORGET_SHADER_LEVELS) as Promise<void>,
   mpvOpenNotices: () => ipcRenderer.invoke(CHANNELS.MPV_OPEN_NOTICES) as Promise<boolean>,
   mpvClose: () => closeMpvPort(() => ipcRenderer.invoke(CHANNELS.MPV_CLOSE) as Promise<void>),
   onMpvLost: subscribe<string>(EVENT_CHANNELS.MPV_LOST),

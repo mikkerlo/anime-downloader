@@ -5,6 +5,16 @@ import SettingsGroup from './SettingsGroup.vue';
 import SettingsRow from './SettingsRow.vue';
 import { usePlayerEngineStore } from '../../stores/player-engine';
 import { hasMpv, mpvProblem } from '../../lib/player-engine';
+import { SHADER_QUALITY_LABEL } from '../../lib/shader-labels';
+import {
+  isOneOf,
+  SHADER_QUALITIES,
+  UPSCALE_TARGETS,
+  type LearnedLevel,
+  type ShaderPreset,
+  type ShaderQuality,
+  type UpscaleTo
+} from '@shared/anime4k';
 
 const { autoSave } = useSettingsAutosave();
 const engine = usePlayerEngineStore();
@@ -17,7 +27,11 @@ const effectiveMode = computed(() =>
   playerMode.value === 'mpv' && !engine.usesMpv ? 'builtin' : playerMode.value
 );
 const mpvBlocked = computed(() => mpvProblem(engine.mpvStatus));
-const anime4kPreset = ref<'off' | 'mode-a' | 'mode-b' | 'mode-c'>('off');
+const anime4kPreset = ref<ShaderPreset>('off');
+const anime4kQuality = ref<ShaderQuality>('auto');
+const anime4kUpscaleTo = ref<UpscaleTo>('screen');
+/** Cases in which `auto` starts below High quality. */
+const learnedCount = ref(0);
 const hevcTranscodeOnPlay = ref<'ask' | 'always' | 'never'>('ask');
 const prefetchNextEpisode = ref<'off' | 'open' | 'time-5min' | 'progress-50'>('progress-50');
 
@@ -48,6 +62,15 @@ onMounted(async () => {
   anime4kPreset.value =
     ((await window.api.getSetting('anime4kPreset')) as string as typeof anime4kPreset.value) ||
     'off';
+  const quality = await window.api.getSetting('anime4kQuality');
+  if (isOneOf(SHADER_QUALITIES, quality)) anime4kQuality.value = quality;
+  const upscaleTo = await window.api.getSetting('anime4kUpscaleTo');
+  if (isOneOf(UPSCALE_TARGETS, upscaleTo)) anime4kUpscaleTo.value = upscaleTo;
+  const learned = (await window.api.getSetting('anime4kLearned')) as Record<
+    string,
+    LearnedLevel
+  > | null;
+  learnedCount.value = Object.values(learned ?? {}).filter((entry) => entry.start).length;
   hevcTranscodeOnPlay.value =
     ((await window.api.getSetting(
       'hevcTranscodeOnPlay'
@@ -84,6 +107,16 @@ watch(playerMode, (val) => {
 watch(anime4kPreset, (val) => {
   if (loaded.value) autoSave('anime4kPreset', val);
 });
+watch(anime4kQuality, (val) => {
+  if (loaded.value) autoSave('anime4kQuality', val);
+});
+watch(anime4kUpscaleTo, (val) => {
+  if (loaded.value) autoSave('anime4kUpscaleTo', val);
+});
+async function forgetLearned(): Promise<void> {
+  await window.api.mpvForgetShaderLevels();
+  learnedCount.value = 0;
+}
 watch(hevcTranscodeOnPlay, (val) => {
   if (loaded.value) autoSave('hevcTranscodeOnPlay', val);
 });
@@ -164,6 +197,78 @@ watch(prefetchNextEpisode, (val) => {
           </svg>
         </div>
       </SettingsRow>
+      <template v-if="hasMpv(engine.mpvStatus)">
+        <SettingsRow
+          label="Anime4K quality"
+          :desc="
+            engine.usesMpv
+              ? 'Auto starts with High quality and moves to a lighter one when this PC drops frames.'
+              : 'Only for mpv (beta). Built-in always uses High quality.'
+          "
+        >
+          <button
+            v-if="learnedCount"
+            class="btn btn-sm"
+            data-testid="a4k-forget"
+            title="Auto starts with High quality again, from the next episode you open"
+            @click="forgetLearned"
+          >
+            Forget what Auto learned ({{ learnedCount }})
+          </button>
+          <div class="select-wrap">
+            <select v-model="anime4kQuality" data-testid="a4k-quality" :disabled="!engine.usesMpv">
+              <option v-for="q in SHADER_QUALITIES" :key="q" :value="q">
+                {{ SHADER_QUALITY_LABEL[q] }}
+              </option>
+            </select>
+            <svg
+              class="caret"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M19.5 8.25l-7.5 7.5-7.5-7.5"
+              />
+            </svg>
+          </div>
+        </SettingsRow>
+        <SettingsRow
+          label="Anime4K enlarges to"
+          :desc="
+            engine.usesMpv
+              ? '2× is less work for 480p and 720p videos on a large screen.'
+              : 'Only for mpv (beta). Built-in enlarges to 2× at most.'
+          "
+        >
+          <div class="select-wrap">
+            <select
+              v-model="anime4kUpscaleTo"
+              data-testid="a4k-upscale"
+              :disabled="!engine.usesMpv"
+            >
+              <option value="screen">Screen size</option>
+              <option value="2x">2× the video</option>
+            </select>
+            <svg
+              class="caret"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M19.5 8.25l-7.5 7.5-7.5-7.5"
+              />
+            </svg>
+          </div>
+        </SettingsRow>
+      </template>
       <SettingsRow stack>
         <div v-if="webgpuStatus.available" class="status-line ok">
           WebGPU available — {{ webgpuStatus.gpuName }}

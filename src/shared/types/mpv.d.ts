@@ -1,5 +1,8 @@
 // Shared domain types — libmpv (#824). Ambient globals (see anime.d.ts header).
 
+/** The `playerMode` setting. A version before `'mpv'` opens the system player for it (#827). */
+type PlayerMode = 'system' | 'builtin' | 'mpv'
+
 type MpvStatus =
   /** Only Windows x64 has libmpv. */
   | { state: 'unsupported-platform' }
@@ -29,7 +32,10 @@ interface MpvOpenRequest {
   height: number
 }
 
-type MpvOpenResult = { ok: true } | { ok: false; reason: string }
+type MpvOpenResult =
+  | { ok: true }
+  /** `noStart`: mpv itself didn't start, so no other file will play either (#827). */
+  | { ok: false; reason: string; noStart?: true }
 
 /** A media key pressed while mpv plays (#836). */
 type MpvMediaKey = 'play-pause' | 'stop' | 'next' | 'previous'

@@ -4,7 +4,9 @@
 // at the moment of playing. The player's episode list is the drive's, so next
 // / previous resolve on the drive the same way.
 
+import { isInAppPlayer } from '../lib/player-engine'
 import { usePlayerStore } from '../stores/player'
+import { usePlayerEngineStore } from '../stores/player-engine'
 import { useSharedLibrariesStore } from '../stores/shared-libraries'
 
 function translationsOf(ep: AttachedTitleEpisode): {
@@ -38,6 +40,7 @@ export function usePlayFromDrive(): {
 } {
   const playerStore = usePlayerStore()
   const shared = useSharedLibrariesStore()
+  const engine = usePlayerEngineStore()
 
   /**
    * Opens the player; returns why it couldn't, or null. `builtin` plays in the
@@ -56,7 +59,7 @@ export function usePlayFromDrive(): {
     const ep = title.episodes[index]
     const item = ep?.items.find((i) => i.translationId === target.translationId)
     if (!ep || !item) return { message: 'This episode is no longer on the drive.' }
-    if (item.container === 'mkv' && !(await shared.checkFfmpeg())) {
+    if (item.container === 'mkv' && !engine.usesMpv && !(await shared.checkFfmpeg())) {
       return { message: shared.ffmpegMissingReason }
     }
     const animeName = title.anime.title
@@ -70,8 +73,8 @@ export function usePlayFromDrive(): {
     if (!found) return { message: "This episode's file can't be opened from the drive." }
     const playerMode = opts.builtin
       ? 'builtin'
-      : ((await window.api.getSetting('playerMode')) as string)
-    if (playerMode !== 'builtin') {
+      : ((await window.api.getSetting('playerMode')) as PlayerMode)
+    if (!isInAppPlayer(playerMode)) {
       const result = await window.api.fileOpenInSystemPlayer(found.filePath)
       if (result.ok) return null
       return result.kind === 'not-found'

@@ -2,8 +2,9 @@
 import { ref, watch, onMounted, onActivated, computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDownloadsStore } from '../../stores/downloads';
-import { useSettingsStore } from '../../stores/settings';
 import { useSettingsAutosave } from '../../composables/use-settings-autosave';
+import { usePlayerEngineStore } from '../../stores/player-engine';
+import { hasMpv, mpvProblem } from '../../lib/player-engine';
 import SettingsGroup from './SettingsGroup.vue';
 import SettingsRow from './SettingsRow.vue';
 import SettingsSwitch from './SettingsSwitch.vue';
@@ -41,16 +42,13 @@ const latestNonFaststart = computed<Mp4StreamingStatsSample | null>(() => {
 
 const mpv = ref<MpvStatus | null>(null);
 const mpvLoading = ref(false);
-const settingsStore = useSettingsStore();
-const playerMpvPreview = ref(false);
+const engine = usePlayerEngineStore();
 const mpvLabel = computed(() => {
   const status = mpv.value;
   if (!status) return 'Checking...';
-  if (status.state === 'unsupported-platform') return 'Only available on Windows (x64)';
-  if (status.state === 'not-included') return "This build doesn't include mpv";
   if (status.state === 'not-loaded') return 'Included, not loaded';
   if (status.state === 'failed') return `Doesn't work: ${status.reason}`;
-  return status.mpv;
+  return status.state === 'available' ? status.mpv : mpvProblem(status);
 });
 
 const webgpuStatus = ref<{ available: boolean; gpuName: string }>({
@@ -148,6 +146,8 @@ async function loadMpv(): Promise<void> {
     mpv.value = { state: 'failed', reason: String(err) };
   } finally {
     mpvLoading.value = false;
+    // Settings > Player and the next player go by the result.
+    if (mpv.value) engine.setMpvStatus(mpv.value);
   }
 }
 
@@ -233,7 +233,6 @@ onMounted(async () => {
   ffmpeg.value = await window.api.ffmpegCheck();
   backgroundQualityProbe.value =
     ((await window.api.getSetting('backgroundQualityProbe')) as boolean) || false;
-  playerMpvPreview.value = (await window.api.getSetting('playerMpvPreview')) === true;
   playerDiagLogging.value =
     ((await window.api.getSetting('playerDiagLogging')) as boolean) || false;
 
@@ -270,11 +269,6 @@ watch(backgroundQualityProbe, (val) => {
   if (loaded.value) autoSave('backgroundQualityProbe', val);
 });
 
-watch(playerMpvPreview, async (val) => {
-  if (!loaded.value) return;
-  await window.api.setSetting('playerMpvPreview', val);
-  await settingsStore.loadMpvPreview();
-});
 watch(playerDiagLogging, (val) => {
   if (loaded.value) autoSave('playerDiagLogging', val);
 });
@@ -331,20 +325,13 @@ watch(playerDiagLogging, (val) => {
         </div>
       </SettingsRow>
       <SettingsRow
-        v-if="mpv && mpv.state !== 'unsupported-platform' && mpv.state !== 'not-included'"
+        v-if="mpv && hasMpv(mpv)"
         label="Test mpv"
         desc="Loads the mpv library in a process of its own and draws a few test frames."
       >
         <button class="btn btn-sm" :disabled="mpvLoading" @click="loadMpv">
           {{ mpvLoading ? 'Testing...' : 'Load and test' }}
         </button>
-      </SettingsRow>
-      <SettingsRow
-        v-if="mpv && mpv.state !== 'unsupported-platform'"
-        label="Play downloaded files with mpv"
-        desc="Unfinished, for testing. In the built-in player, finished downloads play through mpv."
-      >
-        <SettingsSwitch v-model="playerMpvPreview" data-testid="mpv-preview" />
       </SettingsRow>
     </SettingsGroup>
 

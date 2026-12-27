@@ -11,16 +11,15 @@ import {
   type Ref
 } from 'vue'
 import type { MpvShadersOff } from '@shared/mpv-protocol'
-import { VIDEO_EXT_RE } from '@shared/episode-files'
 import { MpvMedia } from '../lib/mpv-media'
+import { resolveEngine } from '../lib/player-engine'
+import { usePlayerEngineStore } from '../stores/player-engine'
 
 // One count for the page, like its port: a new player's first open must not look
 // like the first one of the player before it.
 let opens = 0
 
 export function useMpvEngine(deps: {
-  /** The setting is on and the app has libmpv. */
-  isEnabled: () => boolean
   /** The picture's size in physical pixels. */
   getSize: () => { width: number; height: number }
   /** Subtitles from outside the file, as text, or ''. */
@@ -41,8 +40,9 @@ export function useMpvEngine(deps: {
   /** Hands the source over to Built-in, or ends it with the player. */
   close: () => void
 } {
+  const chosen = usePlayerEngineStore()
   const active = ref(false)
-  let givenUp = false
+  let gaveUp = false
   const media = new MpvMedia({
     send: (intent) => window.api.mpvSend(intent),
     nextOpen: () => ++opens,
@@ -78,7 +78,9 @@ export function useMpvEngine(deps: {
         return window.api.mpvOpen({ open: number, path: filePath, subtitles, ...deps.getSize() })
       })
       .then((result) => {
-        if (result && !result.ok) media.fail(result.reason, number)
+        if (!result || result.ok) return
+        if (result.noStart) chosen.setMpvStatus({ state: 'failed', reason: result.reason })
+        media.fail(result.reason, number)
       })
       .catch((err) => media.fail(String(err), number))
   }
@@ -95,9 +97,10 @@ export function useMpvEngine(deps: {
   return {
     media,
     active: readonly(active),
-    takes: (filePath) => VIDEO_EXT_RE.test(filePath) && deps.isEnabled() && !givenUp,
+    takes: (filePath) =>
+      resolveEngine({ mode: chosen.mode, status: chosen.mpvStatus, filePath, gaveUp }) === 'mpv',
     open,
-    giveUp: () => void (givenUp = true),
+    giveUp: () => void (gaveUp = true),
     close
   }
 }

@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue';
+import { computed, ref, watch, onMounted } from 'vue';
 import { useSettingsAutosave } from '../../composables/use-settings-autosave';
 import SettingsGroup from './SettingsGroup.vue';
 import SettingsRow from './SettingsRow.vue';
-import { useSettingsStore } from '../../stores/settings';
+import { usePlayerEngineStore } from '../../stores/player-engine';
+import { hasMpv, mpvProblem } from '../../lib/player-engine';
 
 const { autoSave } = useSettingsAutosave();
-const settingsStore = useSettingsStore();
+const engine = usePlayerEngineStore();
 
 const loaded = ref(false);
 
-const playerMode = ref<'system' | 'builtin'>('system');
+const playerMode = ref<PlayerMode>('system');
+// A stored 'mpv' that can't run here plays in Built-in.
+const effectiveMode = computed(() =>
+  playerMode.value === 'mpv' && !engine.usesMpv ? 'builtin' : playerMode.value
+);
+const mpvBlocked = computed(() => mpvProblem(engine.mpvStatus));
 const anime4kPreset = ref<'off' | 'mode-a' | 'mode-b' | 'mode-c'>('off');
 const hevcTranscodeOnPlay = ref<'ask' | 'always' | 'never'>('ask');
 const prefetchNextEpisode = ref<'off' | 'open' | 'time-5min' | 'progress-50'>('progress-50');
@@ -37,8 +43,8 @@ const hevcMseSupported = (() => {
 })();
 
 onMounted(async () => {
-  playerMode.value =
-    ((await window.api.getSetting('playerMode')) as string as typeof playerMode.value) || 'system';
+  await engine.load();
+  playerMode.value = engine.mode;
   anime4kPreset.value =
     ((await window.api.getSetting('anime4kPreset')) as string as typeof anime4kPreset.value) ||
     'off';
@@ -71,7 +77,9 @@ onMounted(async () => {
 });
 
 watch(playerMode, (val) => {
-  if (loaded.value) autoSave('playerMode', val);
+  if (!loaded.value) return;
+  autoSave('playerMode', val);
+  engine.mode = val;
 });
 watch(anime4kPreset, (val) => {
   if (loaded.value) autoSave('anime4kPreset', val);
@@ -94,13 +102,32 @@ watch(prefetchNextEpisode, (val) => {
         desc="What happens when you click “Open” on a downloaded episode."
       >
         <div class="set-seg">
-          <button :class="{ on: playerMode === 'system' }" @click="playerMode = 'system'">
+          <button :class="{ on: effectiveMode === 'system' }" @click="playerMode = 'system'">
             System
           </button>
-          <button :class="{ on: playerMode === 'builtin' }" @click="playerMode = 'builtin'">
+          <button :class="{ on: effectiveMode === 'builtin' }" @click="playerMode = 'builtin'">
             Built-in
           </button>
+          <button
+            v-if="hasMpv(engine.mpvStatus)"
+            data-testid="player-mpv"
+            :class="{ on: effectiveMode === 'mpv' }"
+            :disabled="!!mpvBlocked"
+            :title="mpvBlocked || undefined"
+            @click="playerMode = 'mpv'"
+          >
+            mpv (beta)
+          </button>
         </div>
+      </SettingsRow>
+      <SettingsRow v-if="hasMpv(engine.mpvStatus)" stack>
+        <p v-if="mpvBlocked" class="status-line warn" data-testid="mpv-note">
+          mpv can't be used: {{ mpvBlocked }}
+        </p>
+        <p v-else class="sr-desc" data-testid="mpv-note">
+          mpv plays downloaded MKV files directly, with subtitles from the first frame. Streams and
+          unfinished downloads play in Built-in.
+        </p>
       </SettingsRow>
       <SettingsRow
         label="Pre-fetch next episode"
@@ -126,10 +153,7 @@ watch(prefetchNextEpisode, (val) => {
         desc="Real-time anime upscaling on the graphics card. Choose a preset based on your source video resolution."
       >
         <div class="select-wrap">
-          <select
-            v-model="anime4kPreset"
-            :disabled="!webgpuStatus.available && !settingsStore.mpvPreview"
-          >
+          <select v-model="anime4kPreset" :disabled="!webgpuStatus.available && !engine.usesMpv">
             <option value="off">Off</option>
             <option value="mode-a">Mode A (1080p source)</option>
             <option value="mode-b">Mode B (720p source)</option>
@@ -150,7 +174,7 @@ watch(prefetchNextEpisode, (val) => {
       </SettingsRow>
       <SettingsRow
         label="HEVC transcoding on play"
-        desc="For local HEVC (H.265) MKVs: when the built-in player can't decode HEVC, transcode to H.264 instead of a black screen. Set to Always to force the transcode even when HEVC decodes natively — useful if direct HEVC playback has seek/sync issues."
+        desc="Built-in only; mpv plays HEVC as it is. For local HEVC (H.265) MKVs: when the built-in player can't decode HEVC, transcode to H.264 instead of a black screen. Set to Always to force the transcode even when HEVC decodes natively — useful if direct HEVC playback has seek/sync issues."
       >
         <div class="select-wrap">
           <select v-model="hevcTranscodeOnPlay">
@@ -180,8 +204,8 @@ watch(prefetchNextEpisode, (val) => {
         <p class="sr-desc">
           Note: the built-in player supports local MKV playback via the MSE remux pipeline. For
           non-downloaded episodes, MKV files are streamed from the server — a Play button will
-          appear on those rows when player mode is “Built-in”. If a local HEVC MKV can't be decoded
-          by your platform, the fallback above decides what happens.
+          appear on those rows when the default player isn't “System”. If a local HEVC MKV can't be
+          decoded by your platform, the fallback above decides what happens.
         </p>
       </SettingsRow>
     </SettingsGroup>

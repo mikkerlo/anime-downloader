@@ -54,8 +54,7 @@ test.beforeEach(async () => {
     parent: root,
     windowsPlaceholders: true,
     config: {
-      playerMode: 'builtin',
-      playerMpvPreview: true,
+      playerMode: 'mpv',
       prefetchNextEpisode: 'off',
       downloadDir: root,
       downloadedEpisodes: Object.fromEntries(

@@ -160,7 +160,7 @@ describe('what may be opened', () => {
       ...wrong,
       ...(inDir && { path: path.join(dir, String(wrong.path)) })
     }
-    expect(await service().open(as(page), bad)).toMatchObject({ ok: false })
+    expect(await service().open(as(page), bad)).toEqual({ ok: false, reason: expect.any(String) })
     expect(await service().open(as(page), null)).toMatchObject({ ok: false })
     expect(made).toHaveLength(0)
   })
@@ -168,12 +168,14 @@ describe('what may be opened', () => {
   it('says why when the app has no libmpv, or lost its files', async () => {
     expect(await service({ files: null }).open(as(page), request(1))).toEqual({
       ok: false,
-      reason: 'this app has no libmpv'
+      reason: 'this app has no libmpv',
+      noStart: true
     })
     fs.rmSync(path.join(dir, 'l.dll'))
     expect(await service().open(as(page), request(1))).toMatchObject({
       ok: false,
-      reason: expect.stringContaining('l.dll is missing')
+      reason: expect.stringContaining('l.dll is missing'),
+      noStart: true
     })
   })
 })
@@ -231,7 +233,11 @@ describe('a player', () => {
   it('says why when mpv does not start, and tries again the next time', async () => {
     answer = (r) => (r.type === 'start' ? { type: 'failed', reason: 'no device' } : normal(r))
     const mpv = service()
-    expect(await mpv.open(as(page), request(1))).toEqual({ ok: false, reason: 'no device' })
+    expect(await mpv.open(as(page), request(1))).toEqual({
+      ok: false,
+      reason: 'no device',
+      noStart: true
+    })
     expect(made[0].killed).toBe(true)
     answer = normal
     expect(await mpv.open(as(page), request(2))).toEqual({ ok: true })

@@ -366,8 +366,13 @@
   transition: all 0.12s var(--ease);
 }
 
-.set-seg button:hover:not(.on) {
+.set-seg button:hover:not(.on, :disabled) {
   color: var(--text);
+}
+
+.set-seg button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .set-seg button.on {

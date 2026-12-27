@@ -17,7 +17,7 @@ import ImportDialog from './ImportDialog.vue';
 const props = defineProps<{ title: AttachedTitleDetail; exclude?: ReadonlySet<string> }>();
 
 const shared = useSharedLibrariesStore();
-const { ffmpegAvailable, ffmpegMissingReason } = storeToRefs(shared);
+const { canPlayMkv, ffmpegMissingReason } = storeToRefs(shared);
 const { play } = usePlayFromDrive();
 const failure = ref<PlayFromDriveFailure | null>(null);
 // The episode the notice is about, for its "Play in built-in player" (#788).
@@ -33,7 +33,7 @@ const unplugged = computed(() => library.value?.available === false);
 
 function blockedTitle(item: AttachedTitleItem): string | undefined {
   if (unplugged.value && library.value) return notConnectedTitle(library.value);
-  return item.container === 'mkv' && !ffmpegAvailable.value ? ffmpegMissingReason.value : undefined;
+  return item.container === 'mkv' && !canPlayMkv.value ? ffmpegMissingReason.value : undefined;
 }
 
 async function playTarget(
@@ -92,7 +92,7 @@ function playBuiltin(): void {
           <button
             class="sl-btn primary"
             data-testid="play-episode-from-drive"
-            :disabled="unplugged || (item.container === 'mkv' && !ffmpegAvailable)"
+            :disabled="unplugged || (item.container === 'mkv' && !canPlayMkv)"
             :title="blockedTitle(item)"
             @click="playItem(ep, item)"
           >

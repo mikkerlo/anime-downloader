@@ -265,11 +265,11 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
   return {
     async open(page, raw) {
       const { files } = deps
-      if (!files) return { ok: false, reason: 'this app has no libmpv' }
+      if (!files) return { ok: false, reason: 'this app has no libmpv', noStart: true }
       const request = check(raw)
       if (typeof request === 'string') return { ok: false, reason: request }
       const missing = missingMpvFile(files)
-      if (missing) return { ok: false, reason: missing }
+      if (missing) return { ok: false, reason: missing, noStart: true }
       watchPage(page)
       const mine = ++newest
       newestPage = page.id
@@ -288,7 +288,8 @@ export function createMpvPlayerService(deps: MpvPlayerDeps): MpvPlayerService {
             })
           return { ok: true }
         } catch (err) {
-          return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+          const reason = err instanceof Error ? err.message : String(err)
+          return { ok: false, reason, ...(session ? {} : { noStart: true }) }
         }
       })
     },

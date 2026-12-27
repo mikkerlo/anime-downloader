@@ -41,15 +41,8 @@ const emit = defineEmits<{ toggleStar: [anime: AnimeSearchResult] }>();
 
 const libraryStore = useLibraryStore();
 const shared = useSharedLibrariesStore();
-const {
-  libraries,
-  ffmpegAvailable,
-  ffmpegNeedsRosetta,
-  syncStatus,
-  syncing,
-  switching,
-  switchErrors
-} = storeToRefs(shared);
+const { libraries, canPlayMkv, ffmpegNeedsRosetta, syncStatus, syncing, switching, switchErrors } =
+  storeToRefs(shared);
 const sync = useSyncStore();
 const { conflictCount } = storeToRefs(sync);
 const { play } = usePlayFromDrive();
@@ -219,7 +212,7 @@ function playBlockedTitle(
         {{ pathOverflowText(lib.pathOverflow) }}
       </p>
       <FfmpegMissingBanner
-        v-if="!ffmpegAvailable && lib.mkvCount > 0"
+        v-if="!canPlayMkv && lib.mkvCount > 0"
         :mkv-count="lib.mkvCount"
         :needs-rosetta="ffmpegNeedsRosetta"
       />

@@ -9,6 +9,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { usePlayFromDrive } from '../../../src/renderer/src/composables/use-play-from-drive'
 import { usePlayerStore } from '../../../src/renderer/src/stores/player'
+import { usePlayerEngineStore } from '../../../src/renderer/src/stores/player-engine'
 import {
   FFMPEG_MISSING_REASON,
   useSharedLibrariesStore
@@ -145,6 +146,35 @@ describe('usePlayFromDrive in system mode', () => {
   })
 })
 
+describe('an .mkv without ffmpeg (#827)', () => {
+  const chosen = async (mode: PlayerMode, status: MpvStatus): Promise<void> => {
+    api.ffmpegCheck = vi.fn(async () => ({ available: false }))
+    api.getSetting = vi.fn(async (key: string) => (key === 'playerMode' ? mode : undefined))
+    api.mpvGetStatus = vi.fn(async () => status)
+    await usePlayerEngineStore().load()
+  }
+
+  it('plays when mpv will play it', async () => {
+    await chosen('mpv', { state: 'not-loaded' })
+    expect(await usePlayFromDrive().play('lib-1', 101, TARGET, detail())).toBeNull()
+    expect(usePlayerStore().playerState).toMatchObject({ filePath: FOUND.filePath })
+    expect(api.fileOpenInSystemPlayer).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, PlayerMode, MpvStatus]>([
+    ['System', 'system', { state: 'not-loaded' }],
+    ['Built-in', 'builtin', { state: 'not-loaded' }],
+    ['an mpv that can’t run', 'mpv', { state: 'failed', reason: 'x' }]
+  ])('is still refused with %s', async (_name, mode, status) => {
+    await chosen(mode, status)
+    expect(await usePlayFromDrive().play('lib-1', 101, TARGET, detail())).toEqual({
+      message: FFMPEG_MISSING_REASON
+    })
+    expect(usePlayerStore().playerState).toBeNull()
+    expect(api.fileOpenInSystemPlayer).not.toHaveBeenCalled()
+  })
+})
+
 describe("usePlayFromDrive's other reasons come back as { message }", () => {
   it('the title is gone', async () => {
     ;(api.sharedLibraryGetTitle as ReturnType<typeof vi.fn>).mockResolvedValue(null)
@@ -212,4 +242,22 @@ describe('DriveEpisodes: the notice and its "Play in built-in player"', () => {
     expect(w.find('[data-testid="system-open-failed"]').exists()).toBe(false)
     expect(w.find('.sl-error').text()).toBe('File not found')
   })
+})
+
+it('DriveEpisodes: an .mkv without ffmpeg can be played while mpv can run (#827)', async () => {
+  api.ffmpegCheck = vi.fn(async () => ({ available: false }))
+  const engine = usePlayerEngineStore()
+  engine.mode = 'mpv'
+  engine.mpvStatus = { state: 'not-loaded' }
+  const w = mount(DriveEpisodes, { props: { title: detail() } })
+  await useSharedLibrariesStore().checkFfmpeg()
+  await flushPromises()
+  const play = w.get('[data-testid="play-episode-from-drive"]')
+  expect(play.attributes('disabled')).toBeUndefined()
+  expect(play.attributes('title')).toBeUndefined()
+
+  engine.setMpvStatus({ state: 'failed', reason: 'blocked' })
+  await flushPromises()
+  expect(play.attributes('disabled')).toBeDefined()
+  expect(play.attributes('title')).toBe(FFMPEG_MISSING_REASON)
 })

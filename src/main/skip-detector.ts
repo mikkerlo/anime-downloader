@@ -14,6 +14,7 @@ import {
   type FingerprintRegion
 } from './lib/skip-match'
 import type { SkipMatcher } from './lib/skip-matcher'
+import { TLS_FAILURE } from './lib/ffmpeg-stderr'
 
 export { computeSearchWindows, type SearchWindows } from './lib/skip-match'
 
@@ -103,7 +104,7 @@ export interface DetectStreamOptions {
 const MIN_STREAM_MATCHES = 2
 // #222. AVIO-level socket read timeout (microseconds) for the *remote* inputs
 // in the stream path. ffbinaries pins ffmpeg/ffprobe at 6.1
-// (`src/main/ffmpeg-binaries.ts`), well past the point where `rw_timeout`
+// (`src/main/ffmpeg-manifest.ts`), well past the point where `rw_timeout`
 // became a microsecond AVIO option honored by the http/tcp protocols, so no
 // version fallback is needed. It bounds an *idle* socket, not a slow one — a
 // CDN dribbling bytes never trips it, which is why the renderer keeps its own
@@ -636,6 +637,12 @@ async function detectStreamRange(
   }
 }
 
+/** Otherwise a refused certificate looks like an episode without a match (#848). */
+function logTlsFailure(err: unknown): void {
+  const reason = TLS_FAILURE.exec(err instanceof Error ? err.message : String(err))?.[1]
+  if (reason) console.warn(`[skip-detector] The stream's server was refused: ${reason}`)
+}
+
 export async function detectStream(
   animeId: number,
   episodeInt: string,
@@ -644,7 +651,10 @@ export async function detectStream(
   opts: DetectStreamOptions
 ): Promise<EpisodeSkipDetection | null> {
   const streamDurationSec = opts.ffprobePath
-    ? await probeDurationSec(streamUrl, opts.ffprobePath, opts.signal).catch(() => null)
+    ? await probeDurationSec(streamUrl, opts.ffprobePath, opts.signal).catch((err) => {
+        logTlsFailure(err)
+        return null
+      })
     : null
   const opCandidates = Object.values(detections.perEpisode).some((ep) => !!ep.op)
   const edCandidates = Object.values(detections.perEpisode).some((ep) => !!ep.ed)
@@ -668,7 +678,8 @@ export async function detectStream(
       )
       opFingerprint = clip.fingerprint
       op = await detectStreamRange(animeId, 'op', clip, detections, opts)
-    } catch {
+    } catch (err) {
+      logTlsFailure(err)
       op = null
     }
   }
@@ -687,7 +698,8 @@ export async function detectStream(
       )
       edFingerprint = clip.fingerprint
       ed = await detectStreamRange(animeId, 'ed', clip, detections, opts)
-    } catch {
+    } catch (err) {
+      logTlsFailure(err)
       ed = null
     }
   } else if (edCandidates && !streamDurationSec) {

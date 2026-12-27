@@ -33,7 +33,10 @@ import {
   getFfmpegPath,
   getFfprobePath,
   clearFfmpegPaths,
-  getFfmpegDir,
+  deleteFfmpeg,
+  finishFfmpegUpdateAtStart,
+  onFfmpegInstalled,
+  updateFfmpeg,
   ffmpegInstallPaths,
   verifyBinary,
   checkFfmpegAt,
@@ -1045,9 +1048,8 @@ function registerIpcHandlers(): void {
     rememberAnimeMeta,
     getFfmpegPath,
     getFfprobePath,
-    clearFfmpegPaths,
     invalidateFileCache: fileScanner.invalidate,
-    getFfmpegDir,
+    deleteFfmpeg,
     sumShowFiles,
     checkFfmpeg,
     getDisplayName,
@@ -1284,7 +1286,11 @@ async function bootstrap(): Promise<void> {
   app.on('browser-window-focus', () => availabilityPoller.poke())
   const binaryInstalls = createBinaryInstalls({
     ensureFfmpeg: () => ensureFfmpeg(mainWin, isOffline),
-    ensureFpcalc: () => ensureFpcalc(mainWin, isOffline)
+    ensureFpcalc: () => ensureFpcalc(mainWin, isOffline),
+    updateFfmpeg: () => updateFfmpeg(isOffline),
+    onFfmpegInstalled,
+    resetH264Encoder: () => streamingService.resetH264Encoder(),
+    refreshFfmpegStatus: () => ffmpegStatus.refresh()
   })
 
   // First-launch binary downloads run in the background — nothing else in
@@ -1292,6 +1298,8 @@ async function bootstrap(): Promise<void> {
   // install leaves ffmpegStatus at { available: false }. Offline (#567) the
   // install is skipped rather than failed, and the online kick-off retries it.
   void (async () => {
+    // An update prepared by an earlier session, before anything has a path (#848).
+    await finishFfmpegUpdateAtStart()
     try {
       await binaryInstalls.ffmpeg()
     } catch (err) {
@@ -1300,6 +1308,8 @@ async function bootstrap(): Promise<void> {
     // Best-effort: skip-detector will surface a clear error if fpcalc is missing.
     binaryInstalls.fpcalc().catch((err) => console.error('[fpcalc] Failed to ensure fpcalc:', err))
     await ffmpegStatus.refresh()
+    // Only now, and not awaited: auto-merge waits for the status, not for a download.
+    void updateFfmpeg(isOffline)
     // Crash recovery (#63): no locks exist at boot, so any 'deferred' episode
     // restored from queue.json gets its rename + merge now.
     await finalizeDeferredEpisodes().catch((err) =>

@@ -3,9 +3,9 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import * as zlib from 'zlib'
+import { createHash } from 'crypto'
 
 import {
-  archiveUrl,
   detectFfmpegPlatform,
   ensureFfmpeg,
   verifyBinary,
@@ -14,6 +14,7 @@ import {
   getFfprobePath,
   clearFfmpegPaths
 } from '../../src/main/ffmpeg-binaries'
+import { FFMPEG_BUILDS } from '../../src/main/ffmpeg-manifest'
 import { setOfflineCheck } from '../../src/main/lib/net'
 
 describe('ffmpeg-binaries platform mapping', () => {
@@ -39,19 +40,44 @@ describe('ffmpeg-binaries platform mapping', () => {
   })
 })
 
-describe('ffmpeg-binaries URL construction', () => {
-  it('builds the ffmpeg / ffprobe release URL against ffbinaries-prebuilt', () => {
-    expect(archiveUrl('ffmpeg', 'linux-64')).toBe(
-      'https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v6.1/ffmpeg-6.1-linux-64.zip'
-    )
-    expect(archiveUrl('ffprobe', 'win-64')).toBe(
-      'https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v6.1/ffprobe-6.1-win-64.zip'
-    )
-    expect(archiveUrl('ffmpeg', 'macos-64')).toBe(
-      'https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v6.1/ffmpeg-6.1-macos-64.zip'
+describe('the ffmpeg manifest', () => {
+  const slugs = ['win-64', 'macos-64', 'linux-64', 'linux-32', 'linux-arm-64', 'linux-armhf-32']
+
+  it('has a build for every platform the app can name, each with its own hashes', () => {
+    expect(Object.keys(FFMPEG_BUILDS).sort()).toEqual([...slugs].sort())
+    const downloads = Object.values(FFMPEG_BUILDS).flatMap((b) => Object.values(b.downloads))
+    const hashes = downloads.flatMap((d) => [d.archive, d.program])
+    for (const hash of hashes) expect(hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(new Set(hashes).size).toBe(hashes.length)
+    expect(new Set(Object.values(FFMPEG_BUILDS).map((b) => b.tag)).size).toBe(slugs.length)
+  })
+
+  it('points Linux and macOS at ffbinaries 6.1', () => {
+    expect(FFMPEG_BUILDS['macos-64'].downloads.ffprobe.url).toBe(
+      'https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v6.1/ffprobe-6.1-macos-64.zip'
     )
   })
 })
+
+const sha = (data: Buffer): string => createHash('sha256').update(data).digest('hex')
+
+/** Makes the fixture archives this platform's pinned ones, until the returned undo. */
+function pin(archives: { ffmpeg: [Buffer, Buffer]; ffprobe: [Buffer, Buffer] }): () => void {
+  const slug = detectFfmpegPlatform()!.slug
+  const real = FFMPEG_BUILDS[slug]
+  const entry = (name: 'ffmpeg' | 'ffprobe'): typeof real.downloads.ffmpeg => ({
+    url: real.downloads[name].url,
+    archive: sha(archives[name][0]),
+    program: sha(archives[name][1])
+  })
+  FFMPEG_BUILDS[slug] = {
+    tag: 'fixture',
+    downloads: { ffmpeg: entry('ffmpeg'), ffprobe: entry('ffprobe') }
+  }
+  return () => {
+    FFMPEG_BUILDS[slug] = real
+  }
+}
 
 describe('ensureFfmpeg short-circuit', () => {
   let tmpDir: string
@@ -175,13 +201,19 @@ describe('ensureFfmpeg zip install', () => {
   const ffprobeEntry = `ffprobe${ext}`
   const ffmpegBytes = Buffer.from(`fake-ffmpeg-binary\n`.repeat(200), 'utf8')
   const ffprobeBytes = Buffer.from(`fake-ffprobe-binary\n`.repeat(150), 'utf8')
+  let unpin = (): void => {}
 
   beforeEach(() => {
+    unpin = pin({
+      ffmpeg: [buildSingleEntryZip(ffmpegEntry, ffmpegBytes), ffmpegBytes],
+      ffprobe: [buildSingleEntryZip(ffprobeEntry, ffprobeBytes), ffprobeBytes]
+    })
     clearFfmpegPaths()
     fs.rmSync(getFfmpegDir(), { recursive: true, force: true })
   })
 
   afterEach(() => {
+    unpin()
     fs.rmSync(getFfmpegDir(), { recursive: true, force: true })
     clearFfmpegPaths()
     vi.restoreAllMocks()
@@ -221,7 +253,9 @@ describe('ensureFfmpeg zip install', () => {
     // (or leaves a `.partial` behind) cannot pass.
     expect(fs.readFileSync(ffmpegBin)).toEqual(ffmpegBytes)
     expect(fs.readFileSync(ffprobeBin)).toEqual(ffprobeBytes)
-    expect(fs.readdirSync(getFfmpegDir()).sort()).toEqual([ffmpegEntry, ffprobeEntry].sort())
+    expect(fs.readdirSync(getFfmpegDir()).sort()).toEqual(
+      [ffmpegEntry, ffprobeEntry, 'build.json'].sort()
+    )
     if (process.platform !== 'win32') {
       expect(fs.statSync(ffmpegBin).mode & 0o777).toBe(0o755)
       expect(fs.statSync(ffprobeBin).mode & 0o777).toBe(0o755)
@@ -290,8 +324,29 @@ describe('ensureFfmpeg zip install', () => {
     expect(outcome).toBe(expected === 'deferred' ? '' : 'rejected')
   })
 
+  // Before #848 any intact zip was installed, whatever was in it.
+  it('refuses an archive with another checksum, and never extracts it', async () => {
+    const other = buildSingleEntryZip(ffmpegEntry, Buffer.from('somebody else built this'))
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return new Response(new Uint8Array(other), { status: 200 })
+    })
+    const send = vi.fn()
+    const win = { isDestroyed: () => false, webContents: { send } } as unknown as Parameters<
+      typeof ensureFfmpeg
+    >[0]
+
+    await expect(ensureFfmpeg(win)).rejects.toThrow(/is not the expected file/)
+
+    expect(fs.readdirSync(getFfmpegDir())).toEqual([])
+    expect(getFfmpegPath()).toBe('')
+    const failed = send.mock.calls.find((c) => c[1]?.status === 'failed')
+    expect(failed![1].message).toContain('its checksum differs')
+  })
+
   it('wraps an extractZip failure with the ffmpeg prefix and the recovery step', async () => {
     const notAZip = Buffer.from('definitely not a zip archive', 'utf8')
+    unpin()
+    unpin = pin({ ffmpeg: [notAZip, notAZip], ffprobe: [notAZip, notAZip] })
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       return new Response(new Uint8Array(notAZip), {
         status: 200,
@@ -504,13 +559,20 @@ describe('ensureFfmpeg single flight', () => {
   const ext = process.platform === 'win32' ? '.exe' : ''
   const ffmpegEntry = `ffmpeg${ext}`
   const ffprobeEntry = `ffprobe${ext}`
+  let unpin = (): void => {}
 
   beforeEach(() => {
+    const [a, b] = [Buffer.from('ffmpeg-bytes'), Buffer.from('ffprobe-bytes')]
+    unpin = pin({
+      ffmpeg: [buildSingleEntryZip(ffmpegEntry, a), a],
+      ffprobe: [buildSingleEntryZip(ffprobeEntry, b), b]
+    })
     clearFfmpegPaths()
     fs.rmSync(getFfmpegDir(), { recursive: true, force: true })
   })
 
   afterEach(() => {
+    unpin()
     fs.rmSync(getFfmpegDir(), { recursive: true, force: true })
     clearFfmpegPaths()
     vi.restoreAllMocks()

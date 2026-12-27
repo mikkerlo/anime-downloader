@@ -105,11 +105,10 @@ export interface AppDeps {
    */
   getFfmpegPath: () => string
   getFfprobePath: () => string
-  clearFfmpegPaths: () => void
   /** Resets the file-existence cache in `index.ts` after a delete. */
   invalidateFileCache: (animeName: string) => void
-  /** `app.getPath('userData')`/ffmpeg working directory used by `FFMPEG_DELETE`. */
-  getFfmpegDir: () => string
+  /** `FFMPEG_DELETE`: stops an update, deletes the programs and clears their paths. */
+  deleteFfmpeg: () => Promise<void>
   sumShowFiles: (animeName: string) => Promise<{ bytes: number; files: number }>
   checkFfmpeg: () => Promise<FfmpegInfo>
   getDisplayName: (anime: AnimeSearchResult) => string

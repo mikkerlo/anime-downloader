@@ -22,3 +22,12 @@ export const INPUT_READ_ERROR =
  * the file can be intact. Measured with ffmpeg 6.1 and 8.0.1 on a cut `.mp4`.
  */
 export const INPUT_DAMAGE_LINE = /: partial file$|corrupt input packet in stream \d+/
+
+/**
+ * A server whose certificate or TLS handshake was refused (#848). ffmpeg 9.1
+ * checks certificates, and 6.1 didn't. Measured with our Windows build against
+ * revoked, expired, untrusted and wrong-host certificates; the first match has
+ * Windows' error code in it.
+ */
+export const TLS_FAILURE =
+  /\[tls @ [^\]]*\] ((?:Creating security context failed|SNI or certificate check failed)[^\r\n]*)/

@@ -30,6 +30,7 @@ import type { SubtitleCache } from '../services/subtitle-cache'
 import type { PlayerPresenceService } from '../services/player-presence'
 import type { MpvService } from '../mpv-host'
 import type { MpvPlayerService } from '../services/mpv-player'
+import type { ShaderLevels } from '../services/mpv-player/shader-levels'
 import type { OfflineService } from '../services/offline'
 import type { RecentWatchIndex } from '../lib/recent-watch'
 import type { AttachedLibraryService } from '../services/attached-library'
@@ -216,6 +217,8 @@ export interface AppDeps {
   mpvService: MpvService
   /** Plays downloaded files through mpv (#825). */
   mpvPlayerService: MpvPlayerService
+  /** What Anime4K's `auto` has learned on this PC (#853). */
+  shaderLevels: ShaderLevels
   /** Offline state (#567): Work offline, auto-detect, and the gates that read it. */
   offlineService: OfflineService
   /** Titles watched in the last 90 days, part of the anime-cache scope (#570). */

@@ -1,6 +1,7 @@
 // `MpvMedia` with everything behind it up to the native module: the port, the mpv
 // process's session, and `FakeMpv` in place of mpv (#825).
 
+import { fakeShaderLists } from './shader-lists'
 import { MpvMedia } from '../../src/renderer/src/lib/mpv-media'
 import { createMpvSession, type MpvSession } from '../../src/main/mpv-host/session'
 import type { MpvIntent, MpvReport, MpvShadersOff } from '../../src/shared/mpv-protocol'
@@ -43,7 +44,8 @@ export function createMpvMediaRig(
   const mpv = new FakeMpv({ ...options, onEvent: (event) => session.event(event) })
   const session: MpvSession = createMpvSession({
     player: mpv,
-    shaders: { off: [], 'mode-a': ['a1', 'a2'], 'mode-b': ['b1'], 'mode-c': ['c1'] },
+    shaders: fakeShaderLists(),
+    output: { width: 1920, height: 1080 },
     report: (report) => {
       reports.push(report)
       setTimeout(() => media.onReport(report), portMs())

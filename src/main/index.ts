@@ -91,6 +91,7 @@ import skipMatchWorkerPath from './workers/skip-match.worker?modulePath'
 import mpvHostPath from './mpv-host/host?modulePath'
 import { createMpvService } from './mpv-host'
 import { createMpvPlayerService } from './services/mpv-player'
+import { createShaderLevels } from './services/mpv-player/shader-levels'
 import { createDisplayAwake, grabMediaKeys } from './services/mpv-player/desktop'
 import { chromiumAdapter } from './mpv-host/adapter'
 import { mpvFiles } from './lib/mpv-library'
@@ -223,10 +224,15 @@ const mpvDeps = {
   getAdapter: async () => chromiumAdapter(await app.getGPUInfo('complete'))
 }
 const mpvService = createMpvService(mpvDeps)
+const shaderLevels = createShaderLevels({
+  load: () => store.get('anime4kLearned') ?? {},
+  save: (levels) => store.set('anime4kLearned', levels)
+})
 const mpvPlayerService = createMpvPlayerService({
   ...mpvDeps,
   createChannel: () => new MessageChannelMain(),
   shaderCacheDir: path.join(app.getPath('userData'), 'mpv-shader-cache'),
+  shaderLevels,
   keepAwake: createDisplayAwake(powerSaveBlocker),
   grabMediaKeys: (onKey) => grabMediaKeys(globalShortcut, onKey),
   mediaKeyChannel: EVENT_CHANNELS.MPV_MEDIA_KEY,
@@ -1075,6 +1081,7 @@ function registerIpcHandlers(): void {
     playerPresenceService,
     mpvService,
     mpvPlayerService,
+    shaderLevels,
     offlineService,
     recentWatch,
     attachedLibraryService,

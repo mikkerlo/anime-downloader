@@ -3,7 +3,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MpvEvent } from '../../native/mpv/index'
 import { createMpvSession, type MpvSession } from '../../src/main/mpv-host/session'
+import type { ShaderChoice, ShaderLevel } from '../../src/shared/anime4k'
 import type { MpvReport } from '../../src/shared/mpv-protocol'
+import { fakeShaderLists } from '../helpers/shader-lists'
 
 let log: string[]
 let waiting: number[]
@@ -16,6 +18,8 @@ let delivered: number
 let dropped: number
 let skipped: number
 let playing: boolean[]
+const starts: Record<string, ShaderLevel> = {}
+let results: { key: string; level: string; next: string | null }[]
 
 const event = (e: MpvEvent): void => session.event(e)
 const property = (name: string, value: unknown): void => {
@@ -28,6 +32,13 @@ const reply = (error?: string): void =>
 const settle = (): void => {
   while (waiting.length) reply()
 }
+const video = (width: number, height: number, fps = 24): object => ({
+  type: 'video',
+  selected: true,
+  'demux-w': width,
+  'demux-h': height,
+  'demux-fps': fps
+})
 const types = (): string[] => reports.map((r) => r.type)
 
 beforeEach(() => {
@@ -38,7 +49,10 @@ beforeEach(() => {
   clock = 0
   delivered = dropped = skipped = 0
   playing = []
+  results = []
+  for (const key of Object.keys(starts)) delete starts[key]
   values = {
+    'track-list': [video(1920, 1080)],
     'time-pos': 0,
     duration: 100,
     dwidth: 1920,
@@ -70,7 +84,10 @@ beforeEach(() => {
       close: () => log.push('close')
     },
     report: (r) => reports.push(r),
-    shaders: { off: [], 'mode-a': ['x;y.glsl', 'z.glsl'], 'mode-b': [], 'mode-c': [] },
+    shaders: { ...fakeShaderLists(), 'hq/mode-a/screen': ['x;y.glsl', 'z.glsl'] },
+    shaderStarts: starts,
+    output: { width: 3840, height: 2160 },
+    onShaderResult: (result) => results.push(result),
     onPlaying: (value) => playing.push(value),
     now: () => clock
   })
@@ -356,10 +373,12 @@ describe('createMpvSession', () => {
   })
 
   describe('Anime4K', () => {
-    const modeA = (preset: string = 'mode-a'): void => {
-      session.intent({ type: 'shaders', open: 1, preset: preset as 'mode-a' })
+    const ask = (choice: Partial<ShaderChoice>, retry = false, open = 1): void => {
+      const all = { preset: 'mode-a', quality: 'hq', upscaleTo: 'screen', ...choice } as const
+      session.intent({ type: 'shaders', open, retry, ...all })
       settle()
     }
+    const modeA = (): void => ask({})
     /** Plays `seconds` with `fps` of `due` frames drawn, one clock report a second. */
     const watch = (seconds: number, fps: number, due = 24): void => {
       for (let i = 0; i < seconds; i++) {
@@ -376,8 +395,10 @@ describe('createMpvSession', () => {
       play()
       modeA()
       modeA()
-      modeA('../../evil')
-      modeA('constructor')
+      for (const field of ['preset', 'quality', 'upscaleTo'])
+        for (const value of ['../../evil', 'constructor', '__proto__', 1, null])
+          // With another field that is fine, which must not get through either.
+          ask({ preset: 'mode-b', [field]: value } as Partial<ShaderChoice>)
       expect(log).toEqual([
         'change-list glsl-shaders clr ',
         'change-list glsl-shaders append x;y.glsl',
@@ -414,6 +435,7 @@ describe('createMpvSession', () => {
       session.shaderError()
       modeA()
       log = []
+      reports = []
       session.shaderError()
       session.shaderError()
       settle()
@@ -461,7 +483,9 @@ describe('createMpvSession', () => {
           event({ type: 'seek' }),
           event({ type: 'playback-restart' })
         )
-      ]
+      ],
+      // A few frames are lost while the surface is made again.
+      ['a change of size', () => (session.resize({ width: 1920, height: 1080 }), watch(2, 0))]
     ])('does not take %s for slowness', (_what, disturb) => {
       play()
       modeA()
@@ -469,6 +493,217 @@ describe('createMpvSession', () => {
       disturb()
       watch(20, 24)
       expect(slow()).toBe(false)
+    })
+
+    describe('with auto (#853)', () => {
+      const auto = (choice: Partial<ShaderChoice> = {}, retry = false, open = 1): void =>
+        ask({ quality: 'auto', ...choice }, retry, open)
+      const KEY = 'mode-a|1920x1080|1|to30|screen'
+      const levels = (): string[] =>
+        reports.flatMap((r) =>
+          r.type === 'shaders-level' ? [r.level] : r.type === 'shaders-off' ? ['off'] : []
+        )
+      const running = (): string | undefined =>
+        log.filter((l) => l.startsWith('change-list')).at(-1)
+
+      it('goes down level by level where the others switch off', () => {
+        play()
+        auto()
+        watch(80, 12)
+        expect(levels()).toEqual(['hq', 'fast', 'light', 'off'])
+        expect(reports.filter((r) => r.type === 'shaders-level').map((r) => r.stepped)).toEqual([
+          false,
+          true,
+          true
+        ])
+        expect(results).toEqual([
+          { key: KEY, level: 'hq', next: 'fast' },
+          { key: KEY, level: 'fast', next: 'light' },
+          { key: KEY, level: 'light', next: 'off' }
+        ])
+      })
+
+      it.each(['hq', 'fast'] as const)('%s stays or goes off, and teaches nothing', (quality) => {
+        play()
+        ask({ quality })
+        watch(20, 12)
+        expect(levels()).toEqual([quality, 'off'])
+        expect(results).toEqual([])
+      })
+
+      it('keeps its choice when any part of a new one is unknown', () => {
+        play()
+        auto()
+        for (const field of ['preset', 'quality', 'upscaleTo'])
+          for (const value of ['../../evil', 'constructor', '__proto__', 1])
+            auto({ preset: 'mode-b', [field]: value } as Partial<ShaderChoice>)
+        watch(15, 12)
+        expect(levels()).toEqual(['hq', 'fast'])
+        expect(results).toEqual([{ key: KEY, level: 'hq', next: 'fast' }])
+      })
+
+      it('goes past Fast when HQ is far too slow', () => {
+        play()
+        auto()
+        watch(15, 5)
+        expect(levels()).toEqual(['hq', 'light'])
+      })
+
+      it('says once that a level keeps up', () => {
+        play()
+        auto()
+        watch(60, 24)
+        expect(levels()).toEqual(['hq'])
+        expect(results).toEqual([{ key: KEY, level: 'hq', next: null }])
+      })
+
+      it('starts where it is known to, before the page hears that the file is loaded', () => {
+        starts[KEY] = 'light'
+        play()
+        auto()
+        session.open(2, 'b')
+        settle()
+        event({ type: 'start-file', entry })
+        // A page that asks before the file is open has to wait for its size.
+        auto({ preset: 'mode-b' }, false, 2)
+        starts['mode-b|1920x1080|1|to30|screen'] = 'fast'
+        reports = []
+        event({ type: 'file-loaded' })
+        settle()
+        expect(types()).toEqual(['shaders-level', 'loaded'])
+        expect(levels()).toEqual(['fast'])
+        expect(running()).toContain('fast-b')
+      })
+
+      /** The next file, with everything that it sends and reports. */
+      const next = (open: number): void => {
+        log = []
+        reports = []
+        session.open(open, 'b')
+        settle()
+        event({ type: 'start-file', entry })
+        event({ type: 'file-loaded' })
+        settle()
+      }
+
+      it('keeps the level for the next file of the same kind, and no other', () => {
+        play()
+        auto()
+        watch(15, 12)
+        next(2)
+        expect(running()).toBeUndefined()
+        values['track-list'] = [video(1280, 720)]
+        next(3)
+        expect(running()).toContain('z.glsl')
+        values['track-list'] = [video(1920, 1080)]
+        next(4)
+        expect(running()).toContain('fast-a')
+      })
+
+      it.each<[string, () => unknown, Partial<ShaderChoice>?]>([
+        ['the size of the file', () => (values['track-list'] = [video(1280, 720)])],
+        ['its frame rate', () => (values['track-list'] = [video(1920, 1080, 60)])],
+        ['how far it enlarges', () => {}, { upscaleTo: '2x' as const }],
+        ['the mode', () => {}, { preset: 'mode-b' as const }]
+      ])('knows cases apart by %s', (_what, change, choice: Partial<ShaderChoice> = {}) => {
+        starts[KEY] = 'light'
+        change()
+        play()
+        auto(choice)
+        expect(levels()).toEqual(['hq'])
+      })
+
+      it('looks again once a new size has settled', () => {
+        starts['mode-a|1920x1080|0|to30|screen'] = 'fast'
+        play()
+        auto()
+        session.resize({ width: 1920, height: 1080 })
+        clock += 500
+        property('time-pos', 1)
+        expect(levels()).toEqual(['hq'])
+        clock += 500
+        property('time-pos', 2)
+        expect(levels()).toEqual(['hq', 'fast'])
+      })
+
+      it('says so when it starts with none, and tries the lightest on a retry', () => {
+        starts[KEY] = 'off'
+        play()
+        auto()
+        expect(levels()).toEqual(['off'])
+        auto({}, true)
+        expect(levels()).toEqual(['off', 'light'])
+        // The page repeats the choice when it has changed as well.
+        auto()
+        expect(levels()).toEqual(['off', 'light'])
+      })
+
+      it('tells of a known off for another mode as well', () => {
+        starts['mode-b|1920x1080|1|to30|screen'] = 'off'
+        starts[KEY] = 'off'
+        play()
+        auto()
+        auto({ preset: 'off' })
+        auto({ preset: 'mode-b' })
+        expect(levels()).toEqual(['off', 'off'])
+      })
+
+      it('gives an explicit choice its own try after auto went off', () => {
+        play()
+        auto()
+        watch(80, 12)
+        reports = []
+        ask({ quality: 'hq' }, true)
+        expect(levels()).toEqual(['hq'])
+      })
+
+      it('uses what is known about a new graphics device for the next file', () => {
+        play()
+        auto()
+        session.rebuilt({ [KEY]: 'light' })
+        settle()
+        expect(levels()).toEqual(['hq'])
+        next(2)
+        expect(levels()).toEqual(['light'])
+      })
+
+      it('teaches nothing when a shader does not compile, and stays off', () => {
+        play()
+        auto()
+        session.shaderError()
+        settle()
+        auto({ preset: 'mode-b' })
+        expect(levels()).toEqual(['hq', 'off'])
+        expect(results).toEqual([])
+        auto({}, true)
+        expect(levels()).toEqual(['hq', 'off', 'hq'])
+      })
+
+      it('runs without a size, and teaches nothing', () => {
+        values['track-list'] = []
+        play()
+        auto()
+        watch(15, 12)
+        expect(levels()).toEqual(['hq', 'fast'])
+        expect(results).toEqual([])
+      })
+
+      it('does not take the first compile of a level for a stall', () => {
+        play()
+        auto()
+        watch(13, 12)
+        expect(levels()).toEqual(['hq', 'fast'])
+        const still = (seconds: number): void => {
+          for (let i = 0; i < seconds; i++) {
+            clock += 1000
+            session.checkStall()
+          }
+        }
+        still(6)
+        expect(types()).not.toContain('error')
+        still(12)
+        expect(types()).toContain('error')
+      })
     })
   })
 

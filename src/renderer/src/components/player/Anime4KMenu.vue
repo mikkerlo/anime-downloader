@@ -3,19 +3,31 @@
 // plays (#829); otherwise PlayerView shows a "No GPU" hint. Phase 5 slice
 // 5e (#118).
 
+import { SHADER_QUALITIES, type RunningLevel, type ShaderQuality } from '@shared/anime4k';
 import type { Anime4KPreset } from '../../composables/use-anime4k';
+import { SHADER_LEVEL_LABEL, SHADER_QUALITY_LABEL } from '../../lib/shader-labels';
 
-defineProps<{
+const props = defineProps<{
   open: boolean;
   preset: Anime4KPreset;
   presetLabel: string;
   gpuName: string;
+  /** Null in Built-in, which has only one (#853). */
+  quality?: ShaderQuality | null;
+  /** What mpv runs now. */
+  level?: RunningLevel;
 }>();
 
 const emit = defineEmits<{
   'toggle-menu': [];
   select: [preset: Anime4KPreset];
+  'select-quality': [quality: ShaderQuality];
 }>();
+
+const qualityLabel = (quality: ShaderQuality): string =>
+  quality === 'auto' && props.quality === 'auto' && props.preset !== 'off' && props.level
+    ? `Auto: ${SHADER_LEVEL_LABEL[props.level]}`
+    : SHADER_QUALITY_LABEL[quality];
 
 const presets: { key: Anime4KPreset; label: string }[] = [
   { key: 'off', label: 'Off' },
@@ -45,6 +57,17 @@ const presets: { key: Anime4KPreset; label: string }[] = [
       >
         {{ p.label }}
       </button>
+      <div v-if="quality" class="preset-quality" data-testid="a4k-quality">
+        <button
+          v-for="q in SHADER_QUALITIES"
+          :key="q"
+          class="preset-option"
+          :class="{ selected: quality === q }"
+          @click="emit('select-quality', q)"
+        >
+          {{ qualityLabel(q) }}
+        </button>
+      </div>
       <div class="preset-gpu-info">GPU: {{ gpuName }}</div>
     </div>
   </div>
@@ -52,6 +75,13 @@ const presets: { key: Anime4KPreset; label: string }[] = [
 
 <style scoped src="@renderer/assets/player-menus.css"></style>
 <style scoped>
+.preset-quality {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-soft);
+  margin-top: 4px;
+  padding-top: 4px;
+}
 .preset-gpu-info {
   padding: 6px 12px;
   color: var(--text-3);

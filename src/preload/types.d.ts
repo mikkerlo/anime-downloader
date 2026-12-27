@@ -62,6 +62,8 @@ interface Api {
   mpvGetStatus: (load: boolean) => Promise<MpvStatus>
   /** Plays a file through mpv in this page, in place of the one before (#825). */
   mpvOpen: (request: MpvOpenRequest) => Promise<MpvOpenResult>
+  /** Clears what Anime4K's `auto` has learned, from the next player on (#853). */
+  mpvForgetShaderLevels: () => Promise<void>
   /** Opens the notices of the shipped mpv in the system's text viewer. */
   mpvOpenNotices: () => Promise<boolean>
   /** Resolves once mpv has let go of the file. */

@@ -61,7 +61,9 @@ const DENIED_KEYS = [
   'recentlyViewed',
   // Applied to every following request by its own channel (#801); a bare
   // write would persist a domain main never uses.
-  'smotretDomain'
+  'smotretDomain',
+  // Learned by main while mpv plays, and capped there (#853).
+  'anime4kLearned'
 ] as const
 
 /**
@@ -99,7 +101,8 @@ const OWNING_CHANNEL: Readonly<Record<(typeof DENIED_KEYS)[number], string>> = {
   trackerMirror: CHANNELS.TRACKER_SET_MIRROR,
   trackerFeatureSource: CHANNELS.TRACKER_SET_FEATURE_SOURCE,
   recentlyViewed: CHANNELS.RECENTLY_VIEWED_RECORD,
-  smotretDomain: CHANNELS.SMOTRET_SET_DOMAIN
+  smotretDomain: CHANNELS.SMOTRET_SET_DOMAIN,
+  anime4kLearned: CHANNELS.MPV_FORGET_SHADER_LEVELS
 }
 
 /**
@@ -145,7 +148,7 @@ export function register({ store, coldStorageService }: AppDeps): void {
     // and staying invisible is how the `autoSave('downloadDir')` echo survived
     // until #449. Throwing rejects the `invoke`, which surfaces as an
     // unhandled rejection at the `void` call sites and throws into the `await`
-    // ones. Only these four keys, the tracker keys, `recentlyViewed` and `smotretDomain` — and the dot paths that
+    // ones. Only these four keys, the tracker keys, `recentlyViewed`, `smotretDomain` and `anime4kLearned` — and the dot paths that
     // land *on* them, see `REFUSED` — ever throw, so no unrelated setting
     // changes behaviour. `get-setting` still reads the four (the Storage tab
     // reads `storageMode` through it); it refuses only the vault's blobs.

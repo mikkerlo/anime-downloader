@@ -6,7 +6,8 @@
 // once and are sent as intents. What comes back changes only what mpv decides:
 // the clock, the end of the file, a stall, an error.
 
-import type { MpvIntent, MpvReport, MpvShaderPreset, MpvShadersOff } from '@shared/mpv-protocol'
+import type { RunningLevel, ShaderChoice } from '@shared/anime4k'
+import type { MpvIntent, MpvReport, MpvShadersOff } from '@shared/mpv-protocol'
 import type { PlayerMedia, PlayerMediaError, PlayerMediaEvent } from './player-media'
 
 const HAVE_NOTHING = 0
@@ -63,6 +64,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
   private readonly nextOpen: () => number
   private readonly isRealEnd: (missing: number) => Promise<boolean>
   private readonly onShadersOff: (why: MpvShadersOff) => void
+  private readonly onShadersLevel: (level: RunningLevel, stepped: boolean) => void
 
   private open_ = 0
   /** mpv has reported this open. Until then nothing may be sent for it. */
@@ -82,7 +84,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
   private error_: PlayerMediaError | null = null
   private volume_ = 1
   private muted_ = false
-  private shaders: MpvShaderPreset = 'off'
+  private shaders: ShaderChoice = { preset: 'off', quality: 'auto', upscaleTo: 'screen' }
   /** Subtitle text that came before mpv reported this open. */
   private lateSubtitles: string | null = null
   private width = 0
@@ -103,6 +105,8 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     isRealEnd?: (missing: number) => Promise<boolean>
     /** mpv has switched the shaders off by itself. */
     onShadersOff?: (why: MpvShadersOff) => void
+    /** What runs now. `stepped`: the level before was too slow. */
+    onShadersLevel?: (level: RunningLevel, stepped: boolean) => void
   }) {
     super()
     this.send = deps.send
@@ -111,6 +115,7 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     this.nextOpen = deps.nextOpen ?? (() => this.open_ + 1)
     this.isRealEnd = deps.isRealEnd ?? (async () => true)
     this.onShadersOff = deps.onShadersOff ?? (() => {})
+    this.onShadersLevel = deps.onShadersLevel ?? (() => {})
   }
 
   /** A source change, like a new `src`. Returns the number of this open. */
@@ -201,8 +206,10 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
         this.onStalled(report.stalled)
         break
       case 'shaders-off':
-        this.shaders = 'off'
         this.onShadersOff(report.why)
+        break
+      case 'shaders-level':
+        this.onShadersLevel(report.level, report.stepped)
         break
       case 'ended':
         void this.onEnded(report.missing)
@@ -336,14 +343,15 @@ export class MpvMedia extends EventTarget implements PlayerMedia {
     else this.lateSubtitles = text
   }
 
-  /** Anime4K's shaders. Kept from one file to the next, like the volume. */
-  setShaders(preset: MpvShaderPreset): void {
-    this.shaders = preset
-    this.sendShaders()
+  /** Anime4K's shaders. Kept from one file to the next, like the volume.
+   *  `retry`: the user asks again after mpv has switched them off. */
+  setShaders(choice: ShaderChoice, retry = false): void {
+    this.shaders = choice
+    this.sendShaders(retry)
   }
 
-  private sendShaders(): void {
-    if (this.live) this.send({ type: 'shaders', open: this.open_, preset: this.shaders })
+  private sendShaders(retry = false): void {
+    if (this.live) this.send({ type: 'shaders', open: this.open_, retry, ...this.shaders })
   }
 
   private rejectWaiters(why: string): void {

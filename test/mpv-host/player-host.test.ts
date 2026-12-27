@@ -42,7 +42,8 @@ const START: MpvStartRequest = {
   type: 'start',
   files: { addon: 'a.node', library: 'l.dll', notices: 'n.txt' },
   options: [['config', 'no']],
-  shaders: { off: [], 'mode-a': ['a1'], 'mode-b': [], 'mode-c': [] },
+  shaders: { off: [], 'hq/mode-a/screen': ['a1'], 'fast/mode-a/screen': ['f1'] },
+  shaderStarts: {},
   width: 800,
   height: 450,
   pagePid: 77
@@ -98,12 +99,29 @@ describe('createPlayerHost', () => {
     expect(Player.last.paused).toBe(false)
   })
 
+  it('tells main what a level of Anime4K did, by the size the page has now (#853)', async () => {
+    start()
+    host.handle({ type: 'open', open: 1, path: 'a.mkv', subtitles: '' })
+    await vi.advanceTimersByTimeAsync(300)
+    port.emit('message', { data: { type: 'size', width: 3840, height: 2160 } })
+    const choice = { preset: 'mode-a', quality: 'auto', upscaleTo: 'screen', retry: false }
+    port.emit('message', { data: { type: 'shaders', open: 1, ...choice } })
+    port.emit('message', { data: { type: 'play', open: 1 } })
+    Player.last.drawnFps = 12
+    await vi.advanceTimersByTimeAsync(15_000)
+    const results = posted.filter((r) => r.type === 'shader-result')
+    // 1080p at 4K, and not at the 800x450 of the start.
+    const key = 'mode-a|1920x1080|1|to30|screen'
+    expect(results).toEqual([{ type: 'shader-result', key, level: 'hq', next: 'fast' }])
+  })
+
   it('takes an error about a shader to the session, and no other error', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     start()
     host.handle({ type: 'open', open: 1, path: 'a.mkv', subtitles: '' })
     await vi.advanceTimersByTimeAsync(300)
-    port.emit('message', { data: { type: 'shaders', open: 1, preset: 'mode-a' } })
+    const choice = { preset: 'mode-a', quality: 'auto', upscaleTo: 'screen', retry: false }
+    port.emit('message', { data: { type: 'shaders', open: 1, ...choice } })
     const error = (text: string, level = 'error'): void =>
       Player.last.onEvent({ type: 'log', level, name: 'libmpv_render', text })
     const off = (): unknown[] =>
@@ -153,14 +171,14 @@ describe('createPlayerHost', () => {
     const get = Player.last.getProperty.bind(Player.last)
     const values: Record<string, unknown> = { vid: 1, 'track-list': [{ type: 'video' }] }
     Player.last.getProperty = (name) => (name in values ? JSON.stringify(values[name]) : get(name))
-    host.handle({ type: 'rebuild' })
+    host.handle({ type: 'rebuild', shaderStarts: {} })
     expect(errors()).toEqual([])
     values.vid = false
-    host.handle({ type: 'rebuild' })
+    host.handle({ type: 'rebuild', shaderStarts: {} })
     expect(errors()).toHaveLength(1)
     // A file of sound alone, with a cover, never had one.
     values['track-list'] = [{ type: 'video', albumart: true }, { type: 'audio' }]
-    host.handle({ type: 'rebuild' })
+    host.handle({ type: 'rebuild', shaderStarts: {} })
     expect(errors()).toHaveLength(1)
   })
 
@@ -173,9 +191,9 @@ describe('createPlayerHost', () => {
   it('tells main about a lost device, and again when the new one fails', () => {
     start()
     Player.last.onEvent({ type: 'render-failed', error: 'removed' })
-    host.handle({ type: 'rebuild' })
+    host.handle({ type: 'rebuild', shaderStarts: {} })
     Player.refuse = 'still gone'
-    host.handle({ type: 'rebuild' })
+    host.handle({ type: 'rebuild', shaderStarts: {} })
     expect(posted.slice(1)).toEqual([
       { type: 'render-failed', reason: 'removed' },
       { type: 'render-failed', reason: 'still gone' }

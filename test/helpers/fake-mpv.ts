@@ -48,6 +48,8 @@ export class FakeMpv implements Player {
   /** What the file says, and what a second of it really has. */
   containerFps = 24
   fps = 24
+  /** The picture's size in the file. */
+  size = { width: 1920, height: 1080 }
   /** Frames drawn a second while playing. mpv drops the rest. */
   drawnFps = Infinity
   /** The clock stands still without a word. */
@@ -95,12 +97,19 @@ export class FakeMpv implements Player {
     if (name === 'paused-for-cache') return ready ? this.stalled : null
     if (name === 'container-fps') return ready ? this.containerFps : null
     if (name === 'frame-drop-count') return ready ? Math.floor(this.dropped) : null
-    if (name === 'dwidth') return ready ? 1920 : null
-    if (name === 'dheight') return ready ? 1080 : null
+    if (name === 'dwidth') return ready ? this.size.width : null
+    if (name === 'dheight') return ready ? this.size.height : null
+    if (name === 'track-list') return ready ? [this.videoTrack()] : []
     if (name === 'demuxer-cache-state')
       return ready ? { 'seekable-ranges': [{ start: 0, end: this.file!.duration }] } : null
     const set = this.values.get(name)
     return set ?? null
+  }
+
+  private videoTrack(): Record<string, unknown> {
+    const { width, height } = this.size
+    const size = { 'demux-w': width, 'demux-h': height, 'demux-fps': this.containerFps }
+    return { type: 'video', selected: true, albumart: false, ...size }
   }
 
   private publish(): void {

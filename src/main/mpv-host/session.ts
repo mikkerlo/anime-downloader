@@ -7,7 +7,18 @@
 // quick seeks can't land in the wrong order.
 
 import type { MpvEvent, MpvPlayer } from '../../../native/mpv/index'
-import type { MpvIntent, MpvReport, MpvShaderPreset, MpvShadersOff } from '@shared/mpv-protocol'
+import {
+  isOneOf,
+  SHADER_PRESETS,
+  SHADER_QUALITIES,
+  shaderListName,
+  UPSCALE_TARGETS,
+  type RunningLevel,
+  type ShaderChoice,
+  type ShaderLevel
+} from '@shared/anime4k'
+import type { MpvIntent, MpvReport } from '@shared/mpv-protocol'
+import { levelBelow, lowestLevel, stepClass, type Size } from './shader-ladder'
 import { createShaderWatch } from './shader-watch'
 import { createStallWatch } from './stall-watch'
 
@@ -19,6 +30,10 @@ export type SessionPlayer = Pick<
 /** `demuxer-cache-state` changes many times a second. */
 const BUFFERED_EVERY_MS = 500
 const END_FILE_ERROR = 4
+/** A list that is new to this PC is compiled first, and the picture waits for it. */
+const COMPILE_MS = 10_000
+/** A window that is being dragged has its size for longer than this at the end. */
+const SIZE_SETTLED_MS = 1000
 
 type Outgoing<T = MpvReport> = T extends { open: number } ? Omit<T, 'open'> : never
 
@@ -29,8 +44,10 @@ export interface MpvSession {
   event(event: MpvEvent): void
   /** Once a second: ends a playback that has stopped without mpv saying so. */
   checkStall(): void
-  /** mpv draws on a new graphics device. */
-  rebuilt(): void
+  /** mpv draws on a new graphics device, with what is known about that one. */
+  rebuilt(shaderStarts: Record<string, ShaderLevel>): void
+  /** The picture's size in physical pixels. */
+  resize(size: Size): void
   /** The page couldn't use a frame. */
   frameFailed(): void
   /** mpv has logged an error about a shader. It draws on without it. */
@@ -42,7 +59,12 @@ export interface MpvSession {
 
 export function createMpvSession(deps: {
   player: SessionPlayer
-  shaders: Record<MpvShaderPreset, string[]>
+  /** The files of each list, by `shaderListName`. */
+  shaders: Record<string, string[]>
+  /** Where `auto` starts, by case. */
+  shaderStarts?: Record<string, ShaderLevel>
+  output: Size
+  onShaderResult?: (result: { key: string; level: RunningLevel; next: ShaderLevel | null }) => void
   report: (report: MpvReport) => void
   onPlaying?: (playing: boolean) => void
   now?: () => number
@@ -78,9 +100,24 @@ export function createMpvSession(deps: {
   let wantSubtitles: string | null = null
   /** The selected track is one that was added here. */
   let subtitlesAdded = false
-  /** Kept from one file to the next, as mpv keeps its list. */
-  let shaders: MpvShaderPreset = 'off'
-  /** What is left to send for a change of preset, one command after the other. */
+  /** What the page asked for. Kept from one file to the next. */
+  let choice: ShaderChoice = { preset: 'off', quality: 'auto', upscaleTo: 'screen' }
+  /** The list mpv has, which it keeps from one file to the next, and its level. */
+  let shaderList = 'off'
+  let level: ShaderLevel = 'off'
+  /** The level the page knows of, while it wants one. */
+  let told: ShaderLevel | null = null
+  let shaderStarts = deps.shaderStarts ?? {}
+  /** Where a level that was too slow led in this player, by quality and case. */
+  const steppedTo = new Map<string, ShaderLevel>()
+  /** Levels that `onShaderResult` knows to be fast enough. */
+  const keptUp = new Set<string>()
+  let compileFailed = false
+  let output = deps.output
+  /** When the size last changed, until the level has been looked up for it. */
+  let resizedAt: number | null = null
+  let compilingUntil = -Infinity
+  /** What is left to send for a change of list, one command after the other. */
   let shaderCommands: string[][] = []
   const shaderWatch = createShaderWatch(now)
   let visible = true
@@ -179,28 +216,88 @@ export function createMpvSession(deps: {
     )
   }
 
-  function changeShaders(preset: MpvShaderPreset): void {
-    // Looked up by its own name only: the page's message names no file.
-    if (!Object.hasOwn(deps.shaders, preset) || preset === shaders) return
-    shaders = preset
-    // `append` takes one path as it is, whatever characters are in it.
-    shaderCommands = [
-      ['change-list', 'glsl-shaders', 'clr', ''],
-      ...deps.shaders[preset].map((file) => ['change-list', 'glsl-shaders', 'append', file])
-    ]
-    shaderWatch.restart()
+  /** What the cost depends on: the file, the output and the choice. Null without a picture. */
+  function shaderCase(): { key: string; steps: number } | null {
+    // Known as soon as the file is open. `video-params` waits for the first frame.
+    const tracks = get('track-list')
+    const video = Array.isArray(tracks)
+      ? tracks.find((t) => t?.type === 'video' && t.selected && !t.albumart)
+      : null
+    const width = video?.['demux-w']
+    const height = video?.['demux-h']
+    if (!(width > 0 && height > 0)) return null
+    const steps = stepClass({ width, height }, output)
+    const rate = video['demux-fps'] > 30 ? 'over30' : 'to30'
+    return {
+      key: [choice.preset, `${width}x${height}`, steps, rate, choice.upscaleTo].join('|'),
+      steps
+    }
+  }
+
+  /** `stepped`: because the level before was too slow. */
+  function useLevel(value: ShaderLevel, stepped = false): void {
+    const list = shaderListName(value, choice.preset, choice.upscaleTo)
+    if (!Object.hasOwn(deps.shaders, list)) return
+    level = value
+    if (list !== shaderList) {
+      shaderList = list
+      // `append` takes one path as it is, whatever characters are in it.
+      shaderCommands = [
+        ['change-list', 'glsl-shaders', 'clr', ''],
+        ...deps.shaders[list].map((file) => ['change-list', 'glsl-shaders', 'append', file])
+      ]
+      shaderWatch.restart()
+      stallWatch.restart()
+      if (value !== 'off') compilingUntil = now() + COMPILE_MS
+    }
+    if (choice.preset === 'off') told = null
+    else if (told !== value) {
+      told = value
+      if (value === 'off')
+        report({ type: 'shaders-off', why: compileFailed ? 'failed' : 'too-slow' })
+      else report({ type: 'shaders-level', level: value, stepped })
+    }
+  }
+
+  /** Finds the level for the open file and the choice, and moves there. */
+  function lookUpLevel(retry = false): void {
+    resizedAt = null
+    if (choice.preset === 'off') return useLevel('off')
+    if (retry) compileFailed = false
+    if (compileFailed) return useLevel('off')
+    const of = shaderCase()
+    const first = choice.quality === 'auto' ? 'hq' : choice.quality
+    if (!of) return useLevel(first)
+    const memory = `${choice.quality}|${of.key}`
+    const known =
+      steppedTo.get(memory) ?? (choice.quality === 'auto' ? shaderStarts[of.key] : undefined)
+    if (known !== 'off' || !retry) return useLevel(known ?? first)
+    const again = choice.quality === 'auto' ? lowestLevel(choice, of.steps) : first
+    steppedTo.set(memory, again)
+    useLevel(again)
   }
 
   function checkShaders(): void {
-    if (shaders === 'off' || !visible || paused) return
+    if (resizedAt !== null && now() - resizedAt >= SIZE_SETTLED_MS) lookUpLevel()
+    if (level === 'off' || !visible || paused) return
     const { delivered } = player.stats()
-    if (shaderWatch.tooSlow(delivered, number('frame-drop-count'))) shadersOff('too-slow')
-  }
-
-  function shadersOff(why: MpvShadersOff): void {
-    if (shaders === 'off') return
-    changeShaders('off')
-    report({ type: 'shaders-off', why })
+    const result = shaderWatch.check(delivered, number('frame-drop-count'))
+    if (!result) return
+    const of = shaderCase()
+    const auto = choice.quality === 'auto'
+    if (!result.tooSlow) {
+      const what = `${of?.key}|${level}`
+      if (!auto || !of || keptUp.has(what)) return
+      keptUp.add(what)
+      deps.onShaderResult?.({ key: of.key, level, next: null })
+      return
+    }
+    const next = auto ? levelBelow(level, result.share, choice, of?.steps ?? 0) : 'off'
+    if (of) {
+      steppedTo.set(`${choice.quality}|${of.key}`, next)
+      if (auto) deps.onShaderResult?.({ key: of.key, level, next })
+    }
+    useLevel(next, true)
   }
 
   function tellPlaying(): void {
@@ -357,8 +454,19 @@ export function createMpvSession(deps: {
       if (intent.type === 'play' || intent.type === 'pause') wantPaused = intent.type === 'pause'
       else if (intent.type === 'seek') wantSeek = { id: intent.id, time: intent.time }
       else if (intent.type === 'subtitles') wantSubtitles = intent.text
-      else if (intent.type === 'shaders') changeShaders(intent.preset)
-      else {
+      else if (intent.type === 'shaders') {
+        const { preset, quality, upscaleTo, retry } = intent
+        // All or nothing. The page names no file, only what these lists have.
+        if (
+          !isOneOf(SHADER_PRESETS, preset) ||
+          !isOneOf(SHADER_QUALITIES, quality) ||
+          !isOneOf(UPSCALE_TARGETS, upscaleTo)
+        )
+          return
+        choice = { preset, quality, upscaleTo }
+        // Before the file is open, its size isn't known. `file-loaded` does it then.
+        if (loaded) lookUpLevel(retry === true)
+      } else {
         volume = { volume: intent.volume, muted: intent.muted }
         volumeStep = 0
       }
@@ -382,6 +490,7 @@ export function createMpvSession(deps: {
       } else if (open !== 0) {
         if (event.type === 'file-loaded') {
           loaded = true
+          lookUpLevel()
           report({ type: 'loaded', duration: number('duration') })
         } else if (event.type === 'seek') {
           if (seeking?.stage === 'accepted') seeking.stage = 'moved'
@@ -397,7 +506,8 @@ export function createMpvSession(deps: {
       step()
     },
     checkStall() {
-      if (!playing || waiting || seeking || wantSeek || wantPaused) return stallWatch.restart()
+      if (!playing || waiting || seeking || wantSeek || wantPaused || now() < compilingUntil)
+        return stallWatch.restart()
       const { delivered, skipped } = player.stats()
       const what = stallWatch.check({
         time: number('time-pos'),
@@ -411,7 +521,9 @@ export function createMpvSession(deps: {
         what === 'clock' ? 'mpv stopped playing' : "mpv's picture no longer reaches the window"
       report({ type: 'error', message })
     },
-    rebuilt() {
+    rebuilt(starts) {
+      // For the next file. The one that plays has its level.
+      shaderStarts = starts
       if (closed || !loaded || get('vid') !== false) return
       const tracks = get('track-list')
       // Sound without a picture: no frame is due, so no frame is lost either.
@@ -422,9 +534,16 @@ export function createMpvSession(deps: {
       failedFrames++
     },
     shaderError() {
-      if (closed) return
-      shadersOff('failed')
+      if (closed || level === 'off') return
+      compileFailed = true
+      useLevel('off')
       step()
+    },
+    resize(size) {
+      if (size.width === output.width && size.height === output.height) return
+      output = size
+      resizedAt = now()
+      shaderWatch.restart()
     },
     setVisible(value) {
       visible = value

@@ -5,8 +5,9 @@ import type { AppDeps } from './index'
 
 export function register({
   mpvService,
-  mpvPlayerService
-}: Pick<AppDeps, 'mpvService' | 'mpvPlayerService'>): void {
+  mpvPlayerService,
+  shaderLevels
+}: Pick<AppDeps, 'mpvService' | 'mpvPlayerService' | 'shaderLevels'>): void {
   ipcMain.handle(CHANNELS.MPV_GET_STATUS, (_event, load: unknown) =>
     mpvService.getStatus(load === true)
   )
@@ -18,5 +19,6 @@ export function register({
   ipcMain.handle(CHANNELS.MPV_OPEN, (event, request: unknown) =>
     mpvPlayerService.open(event.sender, request)
   )
+  ipcMain.handle(CHANNELS.MPV_FORGET_SHADER_LEVELS, () => shaderLevels.forget())
   ipcMain.handle(CHANNELS.MPV_CLOSE, (event) => mpvPlayerService.close(event.sender.id))
 }

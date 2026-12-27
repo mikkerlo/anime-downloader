@@ -12,6 +12,7 @@ import {
 } from '../../../src/main/services/mpv-player'
 import { mpvOptions } from '../../../src/main/services/mpv-player/options'
 import { shaderFiles } from '../../../src/main/services/mpv-player/shaders'
+import type { ShaderLevel } from '../../../src/shared/anime4k'
 import type { MpvProcess } from '../../../src/main/mpv-host'
 import type { MpvHostReply, MpvHostRequest } from '../../../src/main/mpv-host/protocol'
 
@@ -60,6 +61,8 @@ let answer: typeof normal
 let page: FakePage
 let pressKey: (key: MpvMediaKey) => void
 const keepAwake = vi.fn()
+const learned = vi.fn()
+const startsFor = vi.fn((): Record<string, ShaderLevel> => ({ key: 'fast' }))
 const releaseKeys = vi.fn()
 
 const service = (over: Partial<MpvPlayerDeps> = {}): ReturnType<typeof createMpvPlayerService> =>
@@ -73,6 +76,7 @@ const service = (over: Partial<MpvPlayerDeps> = {}): ReturnType<typeof createMpv
     getAdapter: async () => ({ vendorId: 1, deviceId: 2 }),
     createChannel: () => ({ port1: 'port1', port2: 'port2' }) as never,
     shaderCacheDir: '/data/cache',
+    shaderLevels: { startsFor, result: learned, forget: () => {} },
     keepAwake,
     grabMediaKeys: (onKey) => {
       pressKey = onKey
@@ -104,6 +108,8 @@ beforeEach(() => {
   answer = normal
   page = new FakePage(1)
   keepAwake.mockClear()
+  learned.mockClear()
+  startsFor.mockClear()
   releaseKeys.mockClear()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
@@ -363,7 +369,11 @@ describe('the graphics device goes away', () => {
     await mpv.open(as(page), request(1))
     made[0].emit('message', { type: 'render-failed', reason: 'device removed' })
     await vi.waitFor(() =>
-      expect(made[0].got.at(-1)).toEqual({ type: 'rebuild', adapter: { software: true } })
+      expect(made[0].got.at(-1)).toEqual({
+        type: 'rebuild',
+        adapter: { software: true },
+        shaderStarts: { key: 'fast' }
+      })
     )
     for (let i = 0; i < 5; i++)
       made[0].emit('message', { type: 'render-failed', reason: 'device removed' })
@@ -380,7 +390,11 @@ describe('the graphics device goes away', () => {
       answer = new Promise(() => {})
       made[0].emit('message', { type: 'render-failed', reason: 'device removed' })
       await vi.advanceTimersByTimeAsync(6000)
-      expect(made[0].got.at(-1)).toEqual({ type: 'rebuild', adapter: undefined })
+      expect(made[0].got.at(-1)).toEqual({
+        type: 'rebuild',
+        adapter: undefined,
+        shaderStarts: { key: 'fast' }
+      })
     } finally {
       vi.useRealTimers()
     }
@@ -415,6 +429,32 @@ describe('the options', () => {
   })
 })
 
+describe('what Anime4K’s auto has learned', () => {
+  const slow = { type: 'shader-result', key: 'k', level: 'hq', next: 'fast' } as const
+
+  it('goes to the mpv process with the start, for this adapter', async () => {
+    await service().open(as(page), request(1))
+    expect(startsFor).toHaveBeenCalledWith({ vendorId: 1, deviceId: 2 })
+    expect(made[0].got[0]).toMatchObject({ type: 'start', shaderStarts: { key: 'fast' } })
+  })
+
+  it('counts a level once for each player, however often it fails there', async () => {
+    const mpv = service()
+    await mpv.open(as(page), request(1))
+    made[0].emit('message', slow)
+    made[0].emit('message', slow)
+    made[0].emit('message', { ...slow, level: 'fast', next: null })
+    expect(learned.mock.calls.map((c) => c.slice(1))).toEqual([
+      ['k', 'hq', 'fast'],
+      ['k', 'fast', null]
+    ])
+    await mpv.close(1)
+    await mpv.open(as(page), request(2))
+    made[1].emit('message', slow)
+    expect(learned).toHaveBeenCalledTimes(3)
+  })
+})
+
 describe('the shaders', () => {
   const shipped = path.resolve(import.meta.dirname, '../../../native/mpv')
   const names = Object.fromEntries(
@@ -424,14 +464,32 @@ describe('the shaders', () => {
     ])
   )
 
-  it('are Anime4K’s HQ presets, in their order', () => {
-    const rest = ['AutoDownscalePre_x2', 'AutoDownscalePre_x4', 'Upscale_CNN_x2_M']
-    expect(names).toEqual({
-      off: [],
-      'mode-a': ['Clamp_Highlights', 'Restore_CNN_VL', 'Upscale_CNN_x2_VL', ...rest],
-      'mode-b': ['Clamp_Highlights', 'Restore_CNN_Soft_VL', 'Upscale_CNN_x2_VL', ...rest],
-      'mode-c': ['Clamp_Highlights', 'Upscale_Denoise_CNN_x2_VL', ...rest]
-    })
+  const x2 = 'AutoDownscalePre_x2'
+  const x4 = 'AutoDownscalePre_x4'
+  it.each<[string, string[], string[]]>([
+    ['hq/mode-a', ['Restore_CNN_VL', 'Upscale_CNN_x2_VL', x2], [x4, 'Upscale_CNN_x2_M']],
+    ['hq/mode-b', ['Restore_CNN_Soft_VL', 'Upscale_CNN_x2_VL', x2], [x4, 'Upscale_CNN_x2_M']],
+    ['hq/mode-c', ['Upscale_Denoise_CNN_x2_VL', x2], [x4, 'Upscale_CNN_x2_M']],
+    ['fast/mode-a', ['Restore_CNN_M', 'Upscale_CNN_x2_M', x2], [x4, 'Upscale_CNN_x2_S']],
+    ['fast/mode-b', ['Restore_CNN_Soft_M', 'Upscale_CNN_x2_M', x2], [x4, 'Upscale_CNN_x2_S']],
+    ['fast/mode-c', ['Upscale_Denoise_CNN_x2_M', x2], [x4, 'Upscale_CNN_x2_S']],
+    ['light/mode-a', ['Restore_CNN_S', 'Upscale_CNN_x2_S', x2], []],
+    ['light/mode-b', ['Restore_CNN_Soft_S', 'Upscale_CNN_x2_S', x2], []],
+    ['light/mode-c', ['Upscale_Denoise_CNN_x2_M', x2], []]
+  ])('%s has its first step, and the second only up to the screen', (name, first, second) => {
+    expect(names[`${name}/screen`]).toEqual(['Clamp_Highlights', ...first, ...second])
+    expect(names[`${name}/2x`]).toEqual(['Clamp_Highlights', ...first])
+  })
+
+  it('are 19 lists, and each to 2x enlarges once', () => {
+    expect(Object.keys(names)).toHaveLength(19)
+    expect(names.off).toEqual([])
+    for (const [name, files] of Object.entries(names))
+      if (name.endsWith('/2x'))
+        expect(
+          files.filter((f) => /^Upscale_.*x2/.test(f)),
+          name
+        ).toHaveLength(1)
   })
 
   it('are all in the repository, and no others', () => {

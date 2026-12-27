@@ -11,6 +11,7 @@
 // dispatch for shader presets (that lives in `usePlayerKeyboard`).
 
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import type { ShaderPreset } from '@shared/anime4k'
 
 const FULLSCREEN_QUAD_VERT = `
 @vertex
@@ -36,13 +37,15 @@ fn main(@builtin(position) coord: vec4f) -> @location(0) vec4f {
 }
 `
 
-export type Anime4KPreset = 'off' | 'mode-a' | 'mode-b' | 'mode-c'
+export type Anime4KPreset = ShaderPreset
 
 export function useAnime4K(deps: {
   /** Live <video> element getter — re-resolved at start time, not captured. */
   getVideoEl: () => HTMLVideoElement | null
   /** Live <canvas> element getter — the WebGPU pipeline output sink. */
   getCanvasEl: () => HTMLCanvasElement | null
+  /** Off for this player whatever the preset says: the graphics card is too slow (#853). */
+  suspended?: Ref<boolean>
 }): {
   anime4kPreset: Ref<Anime4KPreset>
   webgpuAvailable: Ref<boolean>
@@ -58,7 +61,9 @@ export function useAnime4K(deps: {
   const webgpuAvailable = ref(false)
   const gpuName = ref('')
 
-  const anime4kActive = computed(() => webgpuAvailable.value && anime4kPreset.value !== 'off')
+  const anime4kActive = computed(
+    () => webgpuAvailable.value && anime4kPreset.value !== 'off' && !deps.suspended?.value
+  )
 
   const presetLabel = computed(() => {
     const labels: Record<string, string> = {
@@ -93,6 +98,7 @@ export function useAnime4K(deps: {
     const video = deps.getVideoEl()
     const canvas = deps.getCanvasEl()
     if (!video || !canvas || !gpuDevice || anime4kPreset.value === 'off') return
+    if (deps.suspended?.value) return
     if (!video.videoWidth || !video.videoHeight) return
 
     try {

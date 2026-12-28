@@ -230,7 +230,7 @@ export interface World {
   itemOutcomes(): Promise<ItemOutcome[]>
   /** The attached libraries, as step 5 lists them. */
   libraries(): AttachedLibraryInfo[]
-  /** The route the detail page takes offline: `GET_ANIME`, then `find-local-file` under `getAnimeName`. */
+  /** The route the detail page takes offline: `GET_ANIME`, then `find-local-file` under `fileTitleOf`. */
   playOffline(
     animeId: number,
     ep: string,
@@ -575,7 +575,7 @@ export function buildWorld(spec: WorldSpec, routers: Iterable<Router> = []): Wor
       getFfprobePath: () => (spec.ffmpeg === false ? '' : ffprobe),
       probeDuration,
       sanitizeFilename,
-      getDisplayName: (a) => a.titles?.romaji || a.titles?.ru || a.title
+      displayName: (a) => a.titles?.romaji || a.titles?.ru || a.title
     }),
     // Detail lines in entry order; production runs 2 at a time.
     concurrency: 1

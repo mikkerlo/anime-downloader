@@ -574,7 +574,7 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
           getFfprobePath: () => ffprobe,
           probeDuration: async () => ({ duration: 1420 }),
           sanitizeFilename,
-          getDisplayName: (a) => a.titles?.romaji || a.titles?.ru || a.title
+          displayName: (a) => a.titles?.romaji || a.titles?.ru || a.title
         }),
         concurrency: 1
       })

@@ -111,7 +111,6 @@ export interface AppDeps {
   deleteFfmpeg: () => Promise<void>
   sumShowFiles: (animeName: string) => Promise<{ bytes: number; files: number }>
   checkFfmpeg: () => Promise<FfmpegInfo>
-  getDisplayName: (anime: AnimeSearchResult) => string
   shikimoriSyncService: ShikimoriSyncService
   /**
    * The fan-out writer (#692): every list change goes through its

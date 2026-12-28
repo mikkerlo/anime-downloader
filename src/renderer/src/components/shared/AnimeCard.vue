@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { getAnimeName, getPosterSrc, POSTER_SCHEME } from '../../utils';
+import { displayTitle } from '@shared/anime-title';
+import { getPosterSrc, POSTER_SCHEME } from '../../utils';
 import { useLibraryStore } from '../../stores/library';
 import type { CardListRate } from '../../stores/trackers';
 import { cardStatusLabel, cardStatusTitle, listColor } from '../../lib/list-status';
@@ -184,7 +185,7 @@ const statusTitle = computed(() =>
       </button>
     </div>
     <div class="acard-info">
-      <div class="acard-title" :title="anime.title">{{ getAnimeName(anime) }}</div>
+      <div class="acard-title" :title="anime.title">{{ displayTitle(anime) }}</div>
       <div class="acard-meta">
         <span v-if="anime.typeTitle">{{ anime.typeTitle }}</span>
         <span v-if="anime.year"> · {{ anime.year }}</span>

@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import { displayTitle } from '@shared/anime-title'
 import { filenameAliases } from '@shared/filename'
 import * as path from 'path'
 import { ipcMain } from 'electron'
@@ -15,8 +16,7 @@ export function register({
   animeCacheService,
   skipAnalysisService,
   sumShowFiles,
-  invalidateFileCache,
-  getDisplayName
+  invalidateFileCache
 }: AppDeps): void {
   ipcMain.handle(CHANNELS.CLEANUP_GET_SIZE, async (_event, _animeId: number, animeName: string) => {
     return await sumShowFiles(animeName)
@@ -61,7 +61,7 @@ export function register({
     const out: Record<string, { animeName: string }> = {}
     for (const id of Object.keys(snoozed)) {
       const entry = downloaded[id] || lib[id] || recent[id]
-      out[id] = { animeName: entry ? getDisplayName(entry) : `Anime ${id}` }
+      out[id] = { animeName: entry ? displayTitle(entry) : `Anime ${id}` }
     }
     return out
   })

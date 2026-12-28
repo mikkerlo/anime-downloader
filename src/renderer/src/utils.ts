@@ -20,13 +20,6 @@ export function formatEta(item: DownloadProgressItem): string {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-export function getAnimeName(anime: {
-  title: string
-  titles?: { ru?: string; romaji?: string }
-}): string {
-  return anime.titles?.romaji || anime.titles?.ru || anime.title
-}
-
 export function qualityLabel(height: number): string {
   return height + 'p'
 }

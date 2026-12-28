@@ -99,7 +99,7 @@ const remoteError = (message: string): string =>
  * O1: "ok" means the player will find the file (mikkerlo, #657: Prepare for
  * offline "is meant to tell me what I can play on the train"). For every entry
  * counted ok whose title has cached details, the offline route (`GET_ANIME`,
- * then `player:find-local-file` under `getAnimeName` of its answer) returns
+ * then `player:find-local-file` under `fileTitleOf` of its answer) returns
  * that entry's file. The same for every item of an attached library that
  * step 5 counts ok: the player returns the drive's file, or this PC's copy of
  * it, which the player prefers. No `.mkv` clause (#659's Q1).

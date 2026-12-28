@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
-import { getAnimeName as _getAnimeName, getPosterSrc, POSTER_SCHEME } from '../../utils';
+import { displayTitle, fileTitleOf } from '@shared/anime-title';
+import { getPosterSrc, POSTER_SCHEME } from '../../utils';
 import { storeToRefs } from 'pinia';
 import CleanupModal from '../shared/CleanupModal.vue';
 import ExportDialog from '../shared-library/ExportDialog.vue';
@@ -69,7 +70,7 @@ const fallbackSnapshot = computed<AnimeSearchResult | null>(
     null
 );
 const fallbackTitle = computed(() =>
-  fallbackSnapshot.value ? _getAnimeName(fallbackSnapshot.value) : `Title #${props.animeId}`
+  fallbackSnapshot.value ? displayTitle(fallbackSnapshot.value) : `Title #${props.animeId}`
 );
 const fallbackPoster = computed(() =>
   fallbackSnapshot.value?.posterUrlSmall
@@ -228,7 +229,7 @@ const { mode: playerMode } = storeToRefs(playerEngine);
 const downloads = useEpisodeDownloads({
   anime,
   getAnimeId: () => props.animeId,
-  getAnimeName: () => getAnimeName(),
+  getFileTitle: () => fileTitle(),
   episodeMeta,
   fileStatus,
   downloadGroups,
@@ -622,7 +623,7 @@ async function toggleAutoDl(): Promise<void> {
       anime.value.id,
       enable,
       enable && anime.value.myAnimeListId
-        ? { malId: anime.value.myAnimeListId, animeName: getAnimeName() }
+        ? { malId: anime.value.myAnimeListId, animeName: fileTitle() }
         : undefined
     );
     if (enable && !result) {
@@ -656,9 +657,9 @@ watch(
   { immediate: true }
 );
 
-function getAnimeName(): string {
-  if (!anime.value) return '';
-  return _getAnimeName(anime.value);
+/** The key for this title's files; the heading shows `displayTitle` (#859). */
+function fileTitle(): string {
+  return anime.value ? fileTitleOf(anime.value) : '';
 }
 
 watch([translationType, selectedAuthor], () => {
@@ -800,7 +801,7 @@ const ratings = computed(() =>
                 />
               </svg>
             </button>
-            <h1>{{ getAnimeName() }}</h1>
+            <h1>{{ displayTitle(anime) }}</h1>
             <button
               v-if="sharedStore.canSyncTitle(animeId)"
               class="btn btn-ghost btn-sm"
@@ -1289,7 +1290,7 @@ const ratings = computed(() =>
     <CleanupModal
       v-if="cleanupModalOpen && anime"
       :anime-id="props.animeId"
-      :anime-name="getAnimeName()"
+      :anime-name="fileTitle()"
       @closed="cleanupModalOpen = false"
       @deleted="onCleanupDeleted"
     />

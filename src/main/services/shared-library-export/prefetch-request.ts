@@ -3,6 +3,7 @@
 // to be open on the title: the token check, `downloadedAnime` before the
 // enqueue, and the same `DownloadRequest` fields, folder name included.
 
+import { fileTitleOf } from '@shared/anime-title'
 import { addDownloadedAnime } from '../../lib/downloaded-anime'
 
 export const TOKEN_REQUIRED = 'API token is required for downloads. Set it in Settings.'
@@ -23,11 +24,6 @@ export function prefetchGate(opts: {
   if (opts.offline) return 'offline'
   if (typeof opts.token !== 'string' || opts.token === '') return 'no-token'
   return 'ok'
-}
-
-/** The download folder's name: the renderer's `getAnimeName` (romaji, ru, title). */
-export function downloadName(anime: Pick<AnimeSearchResult, 'title' | 'titles'>): string {
-  return anime.titles?.romaji || anime.titles?.ru || anime.title
 }
 
 /** `detail` as the `AnimeSearchResult` `downloadedAnime` holds. */
@@ -73,7 +69,7 @@ export function prefetchRequest(anime: AnimeSearchResult, pick: PrefetchPick): D
   return {
     translationId: pick.option.translationId,
     height: pick.option.height,
-    animeName: downloadName(anime),
+    animeName: fileTitleOf(anime),
     episodeLabel: pick.label,
     episodeInt: pick.episodeInt,
     animeId: anime.id,

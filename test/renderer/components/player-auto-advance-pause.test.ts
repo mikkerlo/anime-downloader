@@ -358,7 +358,7 @@ async function mountRoom(elementAt: number, duration = DURATION): Promise<RoomRi
         getDuration: () => duration,
         getAnimeId: () => 1,
         getMalId: () => null,
-        getAnimeName: () => 'Test Anime',
+        getFileTitle: () => 'Test Anime',
         getCurrentEpisodeInt: () => '4',
         getActiveEpisodeLabel: () => '4',
         activeTranslationId: ref(1),

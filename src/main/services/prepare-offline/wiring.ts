@@ -37,7 +37,7 @@ export interface LocalIntegrityWiring {
   getFfprobePath: () => string
   probeDuration: typeof probeDurationFn
   sanitizeFilename: (name: string) => string
-  getDisplayName: (anime: AnimeSearchResult) => string
+  displayName: (anime: AnimeSearchResult) => string
 }
 
 export function localIntegrityDeps(w: LocalIntegrityWiring): LocalIntegrityStepDeps {
@@ -49,7 +49,7 @@ export function localIntegrityDeps(w: LocalIntegrityWiring): LocalIntegrityStepD
     animeRecords: (id) => animeRecordsFrom(store, id),
     playerRecord: (id) => playerRecordFrom(store, id),
     subscriptionName: (id) => subscriptionNameFrom(store, id),
-    displayName: w.getDisplayName,
+    displayName: w.displayName,
     sanitizeFilename: w.sanitizeFilename,
     roots: () => {
       const cold = coldStorageService.isAdvanced() ? coldStorageService.getColdStorageDir() : ''

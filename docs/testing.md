@@ -1764,7 +1764,7 @@ test's author had in mind. #655 and #657 were both states no test built.
 - **Oracles** (`test/helpers/offline-oracles.ts`) each return a list of
   violations, `{ scenario, entry, oracle, actual }`. O1: ok means the offline
   player route (`GET_ANIME`, then `player:find-local-file` under
-  `getAnimeName`) finds that entry's file; for an attached library's item that
+  `fileTitleOf`) finds that entry's file; for an attached library's item that
   step 5 counts ok, the drive's file or this PC's copy of it. O2: no recorded
   entry with its file on disk, no record-less entry whose file is on disk
   under one of the title's names (from any record the store holds for it,

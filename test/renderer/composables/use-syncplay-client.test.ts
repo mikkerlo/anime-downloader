@@ -107,7 +107,7 @@ function makeDeps(
     getDuration: () => overrides.duration ?? 0,
     getAnimeId: () => overrides.animeId ?? 1,
     getMalId: () => overrides.malId ?? null,
-    getAnimeName: () => overrides.animeName ?? 'Test Anime',
+    getFileTitle: () => overrides.animeName ?? 'Test Anime',
     getCurrentEpisodeInt: () => overrides.episodeInt ?? '1',
     getActiveEpisodeLabel: () => overrides.episodeLabel ?? '1',
     activeTranslationId: ref(overrides.translationId ?? 1),

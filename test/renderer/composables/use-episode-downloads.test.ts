@@ -122,7 +122,7 @@ function makeDeps(overrides: Partial<Parameters<typeof useEpisodeDownloads>[0]> 
   return {
     anime: ref<AnimeDetail | null>(null),
     getAnimeId: () => 1,
-    getAnimeName: () => 'TestAnime',
+    getFileTitle: () => 'TestAnime',
     episodeMeta: ref<Record<string, EpisodeMeta[]>>({}),
     fileStatus: ref<Record<string, FileEntry[]>>({}),
     downloadGroups: ref<Map<string, EpisodeGroup>>(new Map()),
@@ -847,7 +847,7 @@ describe('useEpisodeDownloads — rescan broadcast', () => {
     const fileStatus = ref<Record<string, FileEntry[]>>({})
     const deps = makeDeps({
       anime: ref({ id: 1 } as unknown as AnimeDetail),
-      getAnimeName: () => MID,
+      getFileTitle: () => MID,
       filteredEpisodes: computed(() => [mkEpisode(1, '1'), mkEpisode(6, '6')]),
       fileStatus
     })

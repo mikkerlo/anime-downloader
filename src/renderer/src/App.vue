@@ -8,7 +8,7 @@ import { useSettingsStore } from './stores/settings';
 import { useSyncplayStore } from './stores/syncplay';
 import { useShikimoriStore } from './stores/shikimori';
 import { useKeyboardShortcuts, type ShortcutAction } from './composables/keyboard-shortcuts';
-import { loadTitleLanguage, shownName } from './composables/use-title-language';
+import { shownName } from './composables/use-title-language';
 import { useNavInputs } from './composables/use-nav-inputs';
 import Sidebar from './components/shared/Sidebar.vue';
 import CleanupModal from './components/shared/CleanupModal.vue';
@@ -37,9 +37,6 @@ import { foundText, newerReplicaText, useSharedLibrariesStore } from './stores/s
 import { useSyncStore } from './stores/sync';
 import { useTrackersStore } from './stores/trackers';
 import { formatBytes } from './utils';
-
-// Asked for before any view asks for its titles.
-void loadTitleLanguage();
 
 const libraryStore = useLibraryStore();
 const playerStore = usePlayerStore();

@@ -282,7 +282,7 @@ Global reactive logic that doesn't belong on a Pinia store goes into `src/render
 
 Every screen shows a title under the name `titleLanguage` picks (#859). `src/shared/anime-title.ts` holds the rule: `russian` is Russian, romaji, English; `english` is English, romaji, Russian; `romaji` is romaji, English, Russian; smotret's combined `title` comes last and is never split. The Debug tab's MP4 sample shows the folder name on purpose.
 
-- `composables/use-title-language.ts` holds one ref for the whole renderer, loaded by App at setup and set by Settings > General, so a change shows at once with nothing re-fetched. `shownTitle(anime)` is for a smotret record, `shownName(title, names)` for a payload, `nameTooltip` lists every different name.
+- `composables/use-title-language.ts` holds one ref for the whole renderer, loaded by `main.ts` before the app mounts and set by Settings > General, so a change shows at once with nothing re-fetched. `shownTitle(anime)` is for a smotret record, `shownName(title, names)` for a payload, `nameTooltip` lists every different name.
 - Main sends `names` beside the string a payload always had. Main picks by itself only where it writes the sentence: notifications, the sync history, the conflict review, the snoozed list, and the labels of an export, a copy to this PC and Prepare for offline (`src/main/lib/title-names.ts`).
 - A screen with only an id and a folder name (Downloads, Settings > Storage, the auto-download list, the export tree) reads names through `useStoredNames`.
 - The title page lists every other name under the heading, the Japanese one included (`data-testid="detail-other-name"`).

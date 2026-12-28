@@ -14,5 +14,8 @@ import '@fontsource/jetbrains-mono/700.css'
 
 import './assets/theme.css'
 import App from './App.vue'
+import { loadTitleLanguage } from './composables/use-title-language'
 
-createApp(App).use(createPinia()).mount('#app')
+// Before the first screen, which would draw its titles in the default language
+// and then switch (#859). A failed read is caught there: the app still mounts.
+void loadTitleLanguage().then(() => createApp(App).use(createPinia()).mount('#app'))

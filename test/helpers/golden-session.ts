@@ -580,7 +580,9 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
         concurrency: 1
       })
     )
-    prepare.registerStep(createAttachedIntegrityStep({ ...attached, shownName: (_id, name) => name }))
+    prepare.registerStep(
+      createAttachedIntegrityStep({ ...attached, shownName: (_id, name) => name })
+    )
     prepare.registerStep(
       createLibrarySyncStep({
         list: () => attached.list(),

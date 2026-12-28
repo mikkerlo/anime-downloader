@@ -1,5 +1,5 @@
 // The language titles are shown in (#859): one ref for the whole renderer, so
-// every screen changes at once when the setting does. App loads it at startup;
+// every screen changes at once when the setting does. `main.ts` loads it before the app mounts;
 // Settings > General writes it. What it means is in `src/shared/anime-title.ts`.
 //
 // These are for the screen only. The name that finds a title's files is

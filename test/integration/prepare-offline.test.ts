@@ -1181,7 +1181,12 @@ describe('steps 5 and 6: Shared Libraries (fixture library)', () => {
     })
     const runAll = vi.fn()
     svc.registerStep(
-      createAttachedIntegrityStep({ list: () => [], items: () => [], checkItem: vi.fn(), shownName })
+      createAttachedIntegrityStep({
+        list: () => [],
+        items: () => [],
+        checkItem: vi.fn(),
+        shownName
+      })
     )
     svc.registerStep(createLibrarySyncStep({ list: () => [], runAll }))
     svc.start()

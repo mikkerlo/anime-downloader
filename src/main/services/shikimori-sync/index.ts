@@ -30,6 +30,7 @@ export interface CalendarEntry {
   malId: number
   animeId: number | null
   name: string
+  names?: TitleNames
   posterUrl: string
   kind: string
   episodeInt: string

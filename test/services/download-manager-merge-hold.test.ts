@@ -393,7 +393,8 @@ describe('DownloadManager merge hold (#516)', () => {
         getFfmpegInfo: () => Promise.resolve({ available: true }),
         getFfmpegPath: () => FFMPEG,
         getFfprobePath: () => FFPROBE,
-        notify: () => {}
+        notify: () => {},
+        shownName: (_id, name) => name
       })
       dm.setFileLockCheck(lock.isLocked)
       dm.setMergeHoldCheck(spinGuard(presence.isOpen))

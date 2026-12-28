@@ -14,6 +14,7 @@
 //   tracked set (`anilistCalendarSyncHooks`), and snapshotted per user to
 //   `userData/anilist-snapshots.json`.
 
+import { mergeNames } from '@shared/anime-title'
 import type { AnimeSearchResult } from '../../smotret-api'
 import type { StorageService } from '../../store/types'
 import type { CalendarEntry } from '../../services/shikimori-sync'
@@ -27,7 +28,13 @@ import {
   type SnapshotRecord
 } from '../display-snapshots'
 import { appStatusFromAnilist } from '../scores'
-import { titleOf, type AniListCachedRow, type AniListMedia, type AniListUser } from './provider'
+import {
+  namesOf,
+  titleOf,
+  type AniListCachedRow,
+  type AniListMedia,
+  type AniListUser
+} from './provider'
 
 /** The calendar's TTL: Shikimori's `CALENDAR_CACHE_TTL_MS`. */
 export const ANILIST_CALENDAR_TTL_MS = 5 * 60 * 1000
@@ -105,6 +112,7 @@ export function toCalendarEntries(
       malId: media.idMal,
       animeId: s?.id ?? null,
       name: titleOf(media as AniListMedia),
+      names: mergeNames(s?.titles, namesOf(media as AniListMedia)),
       posterUrl: s?.posterUrlSmall || media.coverImage?.large || '',
       kind: media.format ? media.format.toLowerCase() : '',
       episodeInt: String(media.nextAiringEpisode.episode),

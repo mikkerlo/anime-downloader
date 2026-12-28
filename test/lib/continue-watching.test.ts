@@ -5,6 +5,7 @@ import {
   type ContinueWatchingInputs,
   type ContinueWatchingRate
 } from '../../src/main/lib/continue-watching'
+import { displayTitle } from '../../src/shared/anime-title'
 import type { AnimeSearchResult, AnimeDetail } from '../../src/main/smotret-api'
 import type { AnimeCacheEntry } from '../../src/main/services/anime-cache'
 import type { CachedRateEntry } from '../../src/main/lib/shikimori-rate-cache'
@@ -539,5 +540,30 @@ describe('buildContinueWatchingEntries — unresolvedIds + finalize', () => {
       }
     ]
     expect(finalizeContinueWatchingEntries(draft, {})).toEqual([])
+  })
+})
+
+// Home sends every name and the screen picks (#859). Under Romaji the row used
+// to show `titles.ru`.
+describe('names', () => {
+  it('a resume row has its record’s', () => {
+    const inputs = emptyInputs()
+    inputs.watchProgress = { '7:1': { position: 30, duration: 100, updatedAt: 1000 } }
+    inputs.library = { '7': stubAnime(7) }
+    const [row] = buildContinueWatchingEntries(inputs).entries
+    expect(row.names).toEqual({ ru: 'Рус 7', romaji: 'Romaji 7' })
+    expect(displayTitle({ title: row.animeName, titles: row.names }, 'romaji')).toBe('Romaji 7')
+  })
+
+  it('a next row: smotret’s first, the tracker fills what it lacks', () => {
+    const inputs = emptyInputs()
+    const row = anilist(5, 'watching', 1, {
+      episodesAired: 9,
+      smotretAnime: stubAnime(50, { titles: { ru: 'Рус' } })
+    })
+    row.anime.names = { romaji: 'Tracker romaji', en: 'Tracker English', ru: 'Other' }
+    inputs.rates = [row]
+    const [entry] = buildContinueWatchingEntries(inputs).entries
+    expect(entry.names).toEqual({ ru: 'Рус', romaji: 'Tracker romaji', en: 'Tracker English' })
   })
 })

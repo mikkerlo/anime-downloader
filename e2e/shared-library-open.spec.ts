@@ -122,7 +122,8 @@ test('open a Shared Library, see its titles, and play an .mp4 and an .mkv from t
       .toBeGreaterThan(0)
     await hit.locator('.acard').click()
     await expect(page.getByTestId('attached-detail')).toBeVisible()
-    await expect(page.getByTestId('attached-detail').locator('h1')).toHaveText('Frieren')
+    // Its romaji name, the default title language (#859).
+    await expect(page.getByTestId('attached-detail').locator('h1')).toHaveText('Sousou no Frieren')
 
     expect(tree(drive)).toEqual(before)
   } finally {

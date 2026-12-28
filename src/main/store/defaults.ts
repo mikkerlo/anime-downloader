@@ -1,3 +1,4 @@
+import { DEFAULT_TITLE_LANGUAGE, type TitleLanguage } from '@shared/anime-title'
 import type { LearnedLevel, ShaderQuality, UpscaleTo } from '@shared/anime4k'
 import type * as shikimori from '../shikimori'
 import type { AnimeSearchResult } from '../smotret-api'
@@ -83,6 +84,7 @@ export const STORE_DEFAULTS = {
   skipFingerprintCache: {} as Record<string, CachedFingerprint>,
   enableLocalSkipDetection: true,
   calendarView: 'week' as 'week' | 'month',
+  titleLanguage: DEFAULT_TITLE_LANGUAGE as TitleLanguage,
   syncplay: {
     lastHost: 'syncplay.pl',
     lastPort: 8999,

@@ -86,6 +86,8 @@ export interface ImportJobDeps {
   localEntries: (item: ImportItem) => { key: string; translationId: number; author: string }[]
   mergeStatus: (translationId: number) => string | null
   sanitizeFilename: (name: string) => string
+  /** The title's name to show; `item.title` is its name on disk (#859). */
+  shownName: (animeId: number, nameOnDisk: string) => string
   /** Writes the title (when this PC has none) and the episode; `dropKeys` leave the registry. */
   register: (item: ImportItem, dropKeys: string[]) => Promise<void>
   retryMs: number
@@ -327,7 +329,7 @@ export class ImportJob {
     const canKeepBoth = !same.some(isVideo)
     const choice = await this.ask({
       key: item.key,
-      label: this.labelOf(item),
+      label: `${this.deps.shownName(item.animeId, item.title)} — ${item.label}`,
       localSize: Math.max(0, ...conflict.filter(isVideo).map((f) => f.size)),
       driveSize: item.size,
       canKeepBoth,
@@ -366,10 +368,6 @@ export class ImportJob {
     this.rec.decisions[item.key] = d
     await this.deps.persist(this.rec)
     return d
-  }
-
-  labelOf(item: ImportItem): string {
-    return `${item.title} — ${item.label}`
   }
 
   private async copyFile(

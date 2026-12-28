@@ -598,12 +598,19 @@ export function serializeMeta(meta: SharedLibraryMeta): string {
   return toFileText(emit(META_SCHEMA, meta))
 }
 
-/** The value `ApplyDeps.sharedSearchResult` returns: only `AnimeSearchResult`'s fields. */
-export function toAnimeSearchResult(searchResult: AnimeSearchResult): AnimeSearchResult {
+/**
+ * The value `ApplyDeps.sharedSearchResult` returns: only `AnimeSearchResult`'s
+ * fields. The English name is in `meta.titles` alone (#859), so it comes in beside.
+ */
+export function toAnimeSearchResult(
+  searchResult: AnimeSearchResult,
+  metaTitles?: SharedLibraryMeta['titles']
+): AnimeSearchResult {
   const titles: AnimeSearchResult['titles'] = {}
   for (const k of ['ru', 'romaji', 'ja'] as const) {
     if (searchResult.titles[k] !== undefined) titles[k] = searchResult.titles[k]
   }
+  if (metaTitles?.en) titles.en = metaTitles.en
   return {
     id: searchResult.id,
     title: searchResult.title,

@@ -29,6 +29,7 @@ export function franchiseGraph(franchise: shikimori.ShikiFranchise): ChronologyG
       key: n.id,
       malId: n.id,
       title: n.name,
+      names: shikimori.shikimoriNames(n),
       imageUrl: n.image_url,
       url: n.url,
       kind: n.kind,

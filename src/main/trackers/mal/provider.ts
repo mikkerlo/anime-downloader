@@ -4,6 +4,7 @@
 // session's token and retries once on a `401 invalid_token` (`auth.ts`).
 // `docs/trackers.md` § MyAnimeList has the tables.
 
+import { mergeNames } from '@shared/anime-title'
 import { malApiBase } from '../../lib/api-bases'
 import type { RateValues } from '../../lib/shikimori-rate'
 import type { AnimeSearchResult } from '../../smotret-api'
@@ -260,10 +261,19 @@ function posterOf(node: MalNode | undefined): string | null {
   return typeof url === 'string' && /^https?:\/\//.test(url) ? url : null
 }
 
-function animeOf(node: MalNode | undefined): TrackerRateEntryPayload['anime'] {
+/** MAL's list carries its main title only: romaji, for most titles (#859). */
+export function malNames(node: { title?: string } | null | undefined): TitleNames {
+  return node?.title ? { romaji: node.title } : {}
+}
+
+function animeOf(
+  node: MalNode | undefined,
+  smotretAnime: AnimeSearchResult | null
+): TrackerRateEntryPayload['anime'] {
   const total = node?.num_episodes ? node.num_episodes : null
   return {
     title: node?.title ?? '',
+    names: mergeNames(smotretAnime?.titles, malNames(node)),
     poster: posterOf(node),
     // `posterOf` already picks `large`, MAL's biggest picture.
     posterOriginal: posterOf(node),
@@ -287,7 +297,7 @@ function payloadOf(
     remoteId: row.node.id,
     values: malValues(row.list_status),
     updatedAt: parseUpdatedAt(row.list_status.updated_at),
-    anime: animeOf(row.node),
+    anime: animeOf(row.node, smotretAnime),
     smotretAnime
   }
 }

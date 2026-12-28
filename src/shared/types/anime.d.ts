@@ -20,10 +20,20 @@ interface AnimeCacheResult {
   stale: boolean
 }
 
+/**
+ * A title's names by language (#859): smotret-anime's, with what it lacks from
+ * the tracker. The screen picks one (`displayTitle`, `src/shared/anime-title.ts`).
+ */
+interface TitleNames {
+  ru?: string
+  romaji?: string
+  en?: string
+}
+
 interface AnimeSearchResult {
   id: number
   title: string
-  titles: { ru?: string; romaji?: string; ja?: string }
+  titles: { ru?: string; romaji?: string; ja?: string; en?: string }
   posterUrlSmall: string
   numberOfEpisodes: number
   type: string
@@ -189,6 +199,7 @@ interface ContinueWatchingEntry {
   kind: 'resume' | 'next'
   animeId: number
   animeName: string
+  names?: TitleNames
   posterUrl: string
   episodeInt: string
   episodeLabel: string

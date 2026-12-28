@@ -560,7 +560,8 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
           store,
           isCachable: scope.isCachable,
           smotretApi: smotretApi as never,
-          animeCacheService
+          animeCacheService,
+          displayName: (a) => a.titles?.romaji || a.titles?.ru || a.title
         }),
         concurrency: 1
       })
@@ -579,7 +580,9 @@ export async function runGoldenSession(): Promise<GoldenCapture> {
         concurrency: 1
       })
     )
-    prepare.registerStep(createAttachedIntegrityStep(attached))
+    prepare.registerStep(
+      createAttachedIntegrityStep({ ...attached, shownName: (_id, name) => name })
+    )
     prepare.registerStep(
       createLibrarySyncStep({
         list: () => attached.list(),

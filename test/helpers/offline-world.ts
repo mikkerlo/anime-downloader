@@ -615,12 +615,21 @@ export function buildWorld(spec: WorldSpec, routers: Iterable<Router> = []): Wor
     }),
     'local-integrity': createLocalIntegrityStep(integrityDeps),
     metadata: createMetadataStep({
-      ...metadataDeps({ store, isCachable: scope.isCachable, smotretApi, animeCacheService }),
+      ...metadataDeps({
+        store,
+        isCachable: scope.isCachable,
+        smotretApi,
+        animeCacheService,
+        displayName: (a) => a.titles?.romaji || a.titles?.ru || a.title
+      }),
       concurrency: 1
     }),
     // Steps 5 and 6: hand-written deps, as `index.ts`'s inline ones. Step 5
     // gets the service itself, as there; no row runs a sync yet.
-    'attached-integrity': createAttachedIntegrityStep(attachedLibraryService),
+    'attached-integrity': createAttachedIntegrityStep({
+      ...attachedLibraryService,
+      shownName: (_id, name) => name
+    }),
     'library-sync': createLibrarySyncStep({
       list: () => attachedLibraryService.list(),
       runAll: async () => {
@@ -939,7 +948,8 @@ export function buildWorld(spec: WorldSpec, routers: Iterable<Router> = []): Wor
           const one = createAttachedIntegrityStep({
             list: () => [lib],
             items: () => [item],
-            checkItem: (id, i) => attachedLibraryService.checkItem(id, i)
+            checkItem: (id, i) => attachedLibraryService.checkItem(id, i),
+            shownName: (_id, name) => name
           })
           const r = await run(one)
           let outcome: Outcome

@@ -20,6 +20,7 @@ import { createShikimoriSyncService } from '../../src/main/services/shikimori-sy
 import type { AnimeDetail } from '../../src/main/smotret-api'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 import { shikimoriOnlyTrackers } from '../helpers/tracker-fan-out'
+import { withoutNames } from '../helpers/without-names'
 
 const DIR = path.resolve(__dirname, '../fixtures/t4b-golden')
 const RECORD = process.env.T4B_GOLDEN_RECORD === '1'
@@ -144,7 +145,7 @@ describe('T4b golden: the Shikimori replies stay byte-identical (#698)', () => {
   it('home:get-continue-watching', async () => {
     const { handler, getAnimeCalls } = harness()
     const reply = await handler(CHANNELS.HOME_GET_CONTINUE_WATCHING)({})
-    golden('continue-watching.json', { reply, getAnimeCalls })
+    golden('continue-watching.json', { reply: withoutNames(reply), getAnimeCalls })
   })
 
   it('search:local', async () => {

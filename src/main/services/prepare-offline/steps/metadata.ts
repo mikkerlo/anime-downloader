@@ -13,6 +13,8 @@ export interface MetadataStepDeps {
   getEpisodesBatch(episodeIds: number[]): Promise<{ data: EpisodeDetail[] }>
   refreshAnimeDetail(id: number, detail: AnimeDetail): Promise<{ posterOk: boolean }>
   updateEpisodes(id: number, details: EpisodeDetail[]): void
+  /** The title's name to show (#859). */
+  displayName(anime: AnimeDetail): string
   concurrency?: number
 }
 
@@ -36,11 +38,10 @@ export function cachableIdsFrom(
   return [...ids].filter((id) => isCachable(id))
 }
 
-function nameOf(detail: AnimeDetail | null, id: number): string {
-  return detail?.titles?.romaji || detail?.title || `#${id}`
-}
-
 export function createMetadataStep(deps: MetadataStepDeps): PrepareStep {
+  const nameOf = (detail: AnimeDetail | null, id: number): string =>
+    (detail && deps.displayName(detail)) || `#${id}`
+
   return {
     id: 'metadata',
     label: 'Library metadata',

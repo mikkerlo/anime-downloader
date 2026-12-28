@@ -2,14 +2,16 @@
 //
 // Every renderer call that uses a title's name as a key for its files (#859),
 // against the literal folder names. Moving one of them to the display name
-// would strand the episodes that are already downloaded.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+// would strand the episodes that are already downloaded. Under every title
+// language: the setting must not reach them.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import AnimeDetailView from '../../../src/renderer/src/components/views/AnimeDetailView.vue'
 import LibraryView from '../../../src/renderer/src/components/views/LibraryView.vue'
 import CleanupModal from '../../../src/renderer/src/components/shared/CleanupModal.vue'
 import { useOpenEpisode } from '../../../src/renderer/src/composables/use-open-episode'
+import { setTitleLanguage } from '../../../src/renderer/src/composables/use-title-language'
 import { usePlayerStore } from '../../../src/renderer/src/stores/player'
 import { offlineApi } from '../../helpers/offline-api'
 import { trackerAccounts } from '../../helpers/tracker-accounts'
@@ -110,14 +112,19 @@ async function detailPage(): Promise<VueWrapper> {
   return w
 }
 
-describe.each(FILE_TITLE_CASES)('the key for a title’s files: $what', (c) => {
+const LANGUAGES = ['russian', 'english', 'romaji'] as const
+const ROWS = LANGUAGES.flatMap((language) => FILE_TITLE_CASES.map((c) => ({ ...c, language })))
+
+describe.each(ROWS)('the key for a title’s files, in $language: $what', (c) => {
   let api: ReturnType<typeof installApi>
 
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.stubGlobal('alert', vi.fn())
     api = installApi(c)
+    setTitleLanguage(c.language)
   })
+  afterEach(() => setTitleLanguage(undefined))
 
   it('title page: looks files up, enqueues, subscribes and cleans up under it', async () => {
     const w = await detailPage()

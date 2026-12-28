@@ -7,6 +7,7 @@ import { useTrackersStore } from '../../stores/trackers';
 import { useRecentlyViewedStore } from '../../stores/recently-viewed';
 import AnimeCard from '../shared/AnimeCard.vue';
 import { getPosterSrc, POSTER_SCHEME } from '../../utils';
+import { nameTooltip, shownName, shownTitle } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
@@ -329,14 +330,16 @@ onUnmounted(() => {
                 <img
                   v-if="showPoster(e)"
                   :src="posterSrc(e)"
-                  :alt="e.animeName"
+                  :alt="shownName(e.animeName, e.names)"
                   @error="onPosterError(e)"
                   @load="onPosterLoad(e, $event)"
                 />
                 <div v-else class="cw-poster-fallback"></div>
               </div>
               <div class="cw-body">
-                <div class="cw-title">{{ e.animeName || 'Unknown anime' }}</div>
+                <div class="cw-title" :title="nameTooltip(e.animeName, e.names)">
+                  {{ shownName(e.animeName, e.names) || 'Unknown anime' }}
+                </div>
                 <div class="cw-ep">
                   <span class="chip" :class="e.kind === 'resume' ? 'accent' : 'blue'">{{
                     e.kind === 'resume' ? 'Resume' : 'Up next'
@@ -366,7 +369,7 @@ onUnmounted(() => {
             <button
               v-if="e.animeId"
               class="cw-dismiss"
-              :aria-label="`Dismiss ${e.animeName || 'this show'}`"
+              :aria-label="`Dismiss ${shownName(e.animeName, e.names) || 'this show'}`"
               @click.stop="dismiss(e)"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -427,7 +430,7 @@ onUnmounted(() => {
                 class="cw-dismiss rv-remove"
                 data-testid="rv-remove"
                 title="Remove from Recently viewed"
-                :aria-label="`Remove ${v.anime.title} from Recently viewed`"
+                :aria-label="`Remove ${shownTitle(v.anime)} from Recently viewed`"
                 @click.stop="recentlyViewed.remove(v.anime.id)"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

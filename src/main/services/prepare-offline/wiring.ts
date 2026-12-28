@@ -73,6 +73,7 @@ export interface MetadataWiring {
   isCachable: (animeId: number) => boolean
   smotretApi: Pick<SmotretApi, 'getAnime' | 'getEpisodesBatch'>
   animeCacheService: Pick<AnimeCacheService, 'refreshAnimeDetail' | 'updateEpisodes'>
+  displayName: (anime: AnimeSearchResult) => string
 }
 
 export function metadataDeps(w: MetadataWiring): MetadataStepDeps {
@@ -82,7 +83,8 @@ export function metadataDeps(w: MetadataWiring): MetadataStepDeps {
     getAnime: (id) => smotretApi.getAnime(id),
     getEpisodesBatch: (ids) => smotretApi.getEpisodesBatch(ids),
     refreshAnimeDetail: (id, detail) => animeCacheService.refreshAnimeDetail(id, detail),
-    updateEpisodes: (id, details) => animeCacheService.updateEpisodes(id, details)
+    updateEpisodes: (id, details) => animeCacheService.updateEpisodes(id, details),
+    displayName: w.displayName
   }
 }
 

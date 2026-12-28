@@ -175,7 +175,8 @@ function makeHarness(settings: Partial<Settings> = {}): Harness {
       }),
     getFfmpegPath: () => h.ffmpegPath,
     getFfprobePath: () => '/bin/ffprobe',
-    notify: (title, body) => calls.push(`notify(${title}|${body})`)
+    notify: (title, body) => calls.push(`notify(${title}|${body})`),
+    shownName: (_id, name) => name
   }
 
   const h: Harness = {

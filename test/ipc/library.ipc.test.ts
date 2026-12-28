@@ -26,7 +26,10 @@ function anime(id: number): AnimeSearchResult {
   } as AnimeSearchResult
 }
 
-function registerRouter(initial: Record<string, unknown> = {}): {
+function registerRouter(
+  initial: Record<string, unknown> = {},
+  drives: unknown[] = []
+): {
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
   store: InMemoryStorage
   deleteEntry: Mock
@@ -40,7 +43,8 @@ function registerRouter(initial: Record<string, unknown> = {}): {
   const deleteEntry = vi.fn()
   register({
     store,
-    animeCacheService: { deleteEntry, isCachable: () => false }
+    animeCacheService: { deleteEntry, isCachable: () => false },
+    attachedLibraryService: { list: () => drives }
   } as unknown as AppDeps)
 
   const handlers = new Map<string, (...args: unknown[]) => unknown>(
@@ -327,6 +331,31 @@ describe('library IPC — membership clocks and tombstones (#572)', () => {
       titles: { '7': { starred: dead(ahead + 1), priority: dead(ahead + 1) } },
       priorityOrder: at(ahead + 1),
       rates: {}
+    })
+  })
+})
+
+// The names for screens that hold an id and a folder name only (#859).
+describe('library IPC — library-get-names', () => {
+  it('every record this PC has, per field, then an attached drive’s', async () => {
+    const { invoke } = registerRouter(
+      {
+        downloadedAnime: { '1': { ...anime(1), titles: { romaji: 'Sousou no Frieren' } } },
+        library: { '1': { ...anime(1), titles: { ru: 'Фрирен', romaji: 'Other' } } }
+      },
+      [
+        {
+          titles: [
+            { animeId: 1, anime: { ...anime(1), titles: { en: 'Frieren', ru: 'Drive' } } },
+            { animeId: 2, anime: { ...anime(2), titles: { en: 'On a drive' } } }
+          ]
+        }
+      ]
+    )
+    expect(await invoke(CHANNELS.LIBRARY_GET_NAMES, [1, 2, 3])).toEqual({
+      1: { romaji: 'Sousou no Frieren', ru: 'Фрирен', en: 'Frieren' },
+      2: { en: 'On a drive' },
+      3: {}
     })
   })
 })

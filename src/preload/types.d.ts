@@ -89,6 +89,7 @@ interface Api {
   libraryGetStatus: (
     ids: number[]
   ) => Promise<Record<number, { starred: boolean; downloaded: boolean }>>
+  libraryGetNames: (ids: number[]) => Promise<Record<number, TitleNames>>
   libraryIsDownloaded: (id: number) => Promise<boolean>
   libraryGetPriority: () => Promise<string[]>
   librarySetPriority: (anime: AnimeSearchResult, priority: boolean) => Promise<string[]>
@@ -100,7 +101,12 @@ interface Api {
   cleanupGetSnoozed: () => Promise<Record<string, { animeName: string }>>
   cleanupSetSnoozed: (animeId: number, snoozed: boolean) => Promise<void>
   onCleanupPrompt: (
-    callback: (data: { animeId: number; animeName: string; malId: number }) => void
+    callback: (data: {
+      animeId: number
+      animeName: string
+      names?: TitleNames
+      malId: number
+    }) => void
   ) => Unsubscribe
   /** The window's Browser Back/Forward `app-command` (#805). */
   onNavCommand: (callback: (dir: NavDirection) => void) => Unsubscribe

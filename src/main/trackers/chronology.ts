@@ -15,6 +15,7 @@
 // - Sorted by `date` (unix seconds, null last), joined to smotret and the
 //   status map, with promos, CMs and music videos dropped (never current).
 
+import { mergeNames } from '@shared/anime-title'
 import type { AnimeSearchResult } from '../smotret-api'
 import { pickMedia } from './anilist/id-map'
 
@@ -39,6 +40,7 @@ export interface ChronologyNode {
   key: number
   malId: number | null
   title: string
+  names?: TitleNames
   imageUrl: string
   url: string
   kind: string | null
@@ -180,6 +182,7 @@ export async function buildChronology(
           kind: deps.kindOf(n, smotret?.type),
           date: n.date
         },
+        names: mergeNames(smotret?.titles, n.names),
         smotretAnime: smotret,
         isCurrent: n.key === graph.current,
         watchStatus: deps.statusByMalId.get(n.malId) ?? null

@@ -29,7 +29,9 @@ export function buildMeta(
   }
   const raw: Record<string, unknown> = { animeId }
   if (detail?.myAnimeListId !== undefined) raw.malId = detail.myAnimeListId
-  if (sr?.titles) raw.titles = { ...titles }
+  // English only here (#859): `searchResult.titles` is fixed by the v1 schema.
+  const en = sr?.titles?.en
+  if (sr?.titles) raw.titles = { ...titles, ...(en ? { en } : {}) }
   if (detail?.genres) raw.genres = detail.genres.map((g) => ({ id: g.id, title: g.title }))
   if (sr?.year !== undefined) raw.year = sr.year
   if (sr?.type !== undefined) raw.type = sr.type

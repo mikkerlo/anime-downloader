@@ -20,6 +20,7 @@
 // - The merged activity joins both sources' MAL ids in one smotret lookup; a
 //   failed lookup leaves the batch `smotretAnime: null` instead of failing both.
 
+import { mergeNames } from '@shared/anime-title'
 import { CAPABILITY_MATRIX, TRACKER_ORDER } from '@shared/trackers/feature-source'
 import { friendProfileUrl } from '@shared/trackers/friend-links'
 import { trackerTitleUrl } from '@shared/trackers/title-links'
@@ -33,6 +34,7 @@ import type {
   AniListSnapshots
 } from '../../trackers/anilist/calendar'
 import {
+  namesOf,
   titleOf,
   type AniListFriend,
   type AniListMedia,
@@ -157,6 +159,7 @@ export function anilistActivityEntry(
     friendAvatar: user.avatar?.medium ?? '',
     malId,
     animeName: titleOf(media),
+    names: namesOf(media),
     animeImage: media.coverImage?.large ?? '',
     description: anilistActivityDescription(a.status, a.progress),
     createdAt: new Date(a.createdAt * 1000).toISOString(),
@@ -291,7 +294,10 @@ export function createTrackerFriends(deps: TrackerFriendsDeps): TrackerFriends {
     if (watchMalIds.length > 0) {
       const malMap = await lookupByMalIds(watchMalIds)
       for (const c of cards) {
-        if (c.watching) c.watching.animeId = malMap[c.watching.malId]?.id ?? null
+        if (!c.watching) continue
+        const smotret = malMap[c.watching.malId]
+        c.watching.animeId = smotret?.id ?? null
+        c.watching.names = mergeNames(smotret?.titles, c.watching.names)
       }
     }
     store.set('shikimoriFriends', cards)
@@ -353,7 +359,10 @@ export function createTrackerFriends(deps: TrackerFriendsDeps): TrackerFriends {
     activities: readonly shikimori.ShikiFriendActivity[],
     malMap: Readonly<Record<number, AnimeSearchResult>>
   ): ShikiFriendActivityEntry[] {
-    return activities.map((a) => ({ ...a, smotretAnime: malMap[a.malId] ?? null }))
+    return activities.map((a) => {
+      const smotretAnime = malMap[a.malId] ?? null
+      return { ...a, names: mergeNames(smotretAnime?.titles, a.names), smotretAnime }
+    })
   }
 
   async function shikimoriRates(malId: number): Promise<ShikiFriendRate[]> {
@@ -459,10 +468,10 @@ export function createTrackerFriends(deps: TrackerFriendsDeps): TrackerFriends {
       malIds: entries.flatMap((e) => (e.malId === null ? [] : [e.malId])),
       commit: (malMap) => {
         const record: AniListCachedFriendsActivity = {
-          data: entries.map((e) => ({
-            ...e,
-            smotretAnime: e.malId === null ? null : (malMap[e.malId] ?? null)
-          })),
+          data: entries.map((e) => {
+            const smotretAnime = e.malId === null ? null : (malMap[e.malId] ?? null)
+            return { ...e, names: mergeNames(smotretAnime?.titles, e.names), smotretAnime }
+          }),
           fetchedAt: Date.now(),
           userId: session.userId
         }

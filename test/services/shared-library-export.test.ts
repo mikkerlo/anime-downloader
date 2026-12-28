@@ -1070,6 +1070,14 @@ describe('the meta snapshot on re-export', () => {
     expect(read.status).toBe('ok')
   })
 
+  it('writes the English name to `meta.titles` only (#859)', () => {
+    const withEn = { ...detail, titles: { ...detail.titles, en: 'The Show' } }
+    const meta = buildMeta(7, withEn, null)
+    expect(meta!.titles).toEqual({ ...detail.titles, en: 'The Show' })
+    // `searchResult.titles` is fixed by the v1 schema.
+    expect(meta!.searchResult!.titles).toEqual(detail.titles)
+  })
+
   it('writes a new meta file and copies the poster from poster-cache', async () => {
     env = makeExportEnv()
     const root = path.join(env.drive, 'Lib')

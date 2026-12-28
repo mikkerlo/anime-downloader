@@ -40,6 +40,8 @@ export interface ImportSource {
    * `library` and `recentAnimeMeta`.
    */
   localAnime: (animeId: number) => AnimeSearchResult | null
+  /** The title's name to show; `ImportTitleInfo.name` is its name on disk (#859). */
+  shownName: (animeId: number, nameOnDisk: string) => string
 }
 
 /** `fileTitleOf`, or null for a title without any name. */
@@ -59,7 +61,7 @@ export function snapshotRecord(
   episodeCount: number
 ): AnimeSearchResult {
   const base: AnimeSearchResult = meta?.searchResult
-    ? toAnimeSearchResult(meta.searchResult)
+    ? toAnimeSearchResult(meta.searchResult, meta.titles)
     : {
         id: animeId,
         title: name,
@@ -72,11 +74,12 @@ export function snapshotRecord(
         season: ''
       }
   if (!meta?.searchResult && meta?.titles) {
-    const { ru, romaji, ja } = meta.titles
+    const { ru, romaji, ja, en } = meta.titles
     base.titles = {
       ...(ru !== undefined ? { ru } : {}),
       ...(romaji !== undefined ? { romaji } : {}),
-      ...(ja !== undefined ? { ja } : {})
+      ...(ja !== undefined ? { ja } : {}),
+      ...(en !== undefined ? { en } : {})
     }
   }
   return { ...base, id: animeId, posterUrlSmall: `anime-poster://${animeId}` }
@@ -218,7 +221,11 @@ export async function buildImportTree(
       const label = episodeLabel(meta, it.episodeInt)
       const named = nameItem(root, info.name, it)
       if (!named.ok) {
-        rejected.push({ key, label: `${info.name} — ${label}`, reason: UNSAFE_NAME })
+        rejected.push({
+          key,
+          label: `${src.shownName(animeId, info.name)} — ${label}`,
+          reason: UNSAFE_NAME
+        })
         continue
       }
       let resolved: Awaited<ReturnType<typeof resolveItem>>
@@ -230,7 +237,7 @@ export async function buildImportTree(
       if (resolved.path === 'escapes' || resolved.subtitlePath === 'escapes') {
         rejected.push({
           key,
-          label: `${info.name} — ${label}`,
+          label: `${src.shownName(animeId, info.name)} — ${label}`,
           reason: 'Can’t copy: the file leads outside the library'
         })
         continue

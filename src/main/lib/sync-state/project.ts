@@ -72,7 +72,7 @@ export interface RateTracker {
     values: { episodes: number; status: string; score: number; rewatches: number }
     updatedAt: number | null
     smotretAnime: { id?: number } | null
-    anime?: { title?: string }
+    anime?: { title?: string; names?: TitleNames }
   }
 }
 

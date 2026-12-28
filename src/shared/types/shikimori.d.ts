@@ -131,6 +131,7 @@ interface ShikiFriendWatching {
   malId: number
   animeId: number | null
   title: string
+  names?: TitleNames
   image: string
   episode: number
   total: number
@@ -155,6 +156,7 @@ interface ShikiFriendActivityEntry {
   friendAvatar: string
   malId: number
   animeName: string
+  names?: TitleNames
   animeImage: string
   description: string
   createdAt: string
@@ -169,12 +171,15 @@ interface RecommendationEntry {
   malId: number
   animeId: number | null
   title: string
+  names?: TitleNames
   posterUrl: string
   kind: string | null
   /** The source tracker's community score (0–10) shown as a badge. */
   communityScore: number
   /** Why it was recommended, e.g. «Because you liked X». */
   reason: string
+  /** That X, so the chip follows the title language (#859); absent for another reason. */
+  reasonSeed?: { title: string; names: TitleNames }
   /**
    * Belongs in the "Airing now for you" row (#206). Row membership, not pool
    * provenance — optional because cached feeds from older versions lack it.
@@ -186,6 +191,7 @@ interface CalendarEntry {
   malId: number
   animeId: number | null
   name: string
+  names?: TitleNames
   posterUrl: string
   kind: string
   episodeInt: string
@@ -219,6 +225,7 @@ interface ShikiRelatedAnimeInfo {
 interface ShikiRelatedEntry {
   relation: string | null
   shikiAnime: ShikiRelatedAnimeInfo
+  names?: TitleNames
   smotretAnime: AnimeSearchResult | null
   isCurrent: boolean
   watchStatus: ShikiUserRateStatus | null

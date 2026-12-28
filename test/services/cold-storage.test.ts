@@ -4,10 +4,14 @@ import * as os from 'os'
 import { join } from 'path'
 import { createColdStorageService } from '../../src/main/services/cold-storage'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
+import { FILE_TITLE_CASES } from '../helpers/file-title-cases'
 
 interface BuildOpts {
   initial?: Record<string, unknown>
   downloadsFallbackDir?: string
+  parseEpisodeFromFilename?: Parameters<
+    typeof createColdStorageService
+  >[0]['parseEpisodeFromFilename']
   scanEpisodeFiles?: Parameters<typeof createColdStorageService>[0]['scanEpisodeFiles']
   invalidateFileCache?: (animeName: string) => void
   broadcasts?: { channel: string; args: unknown[] }[]
@@ -20,7 +24,7 @@ function buildSvc(opts: BuildOpts = {}) {
     store,
     downloadsFallbackDir: opts.downloadsFallbackDir ?? '/users/me/Downloads',
     sanitizeFilename: (s) => s,
-    parseEpisodeFromFilename: () => null,
+    parseEpisodeFromFilename: opts.parseEpisodeFromFilename ?? (() => null),
     scanEpisodeFiles: opts.scanEpisodeFiles ?? (() => ({})),
     invalidateFileCache: opts.invalidateFileCache ?? (() => {}),
     broadcast: (channel, ...args) => broadcasts.push({ channel, args }),
@@ -1027,3 +1031,38 @@ async function svcMoveEpisode(
 ): Promise<void> {
   await svc.moveEpisodeToColdStorage(animeName, episodeInt, author)
 }
+
+// The Storage tab's Delete sends the name the scan gave it (#859): the folder's,
+// whatever language titles are shown in.
+describe.each(['russian', 'english', 'romaji'])(
+  'the scan’s name under titleLanguage %s',
+  (language) => {
+    let root = ''
+    beforeEach(() => {
+      root = fs.mkdtempSync(join(os.tmpdir(), 'cold-title-'))
+    })
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
+
+    it('is the folder, and deletes the episode', async () => {
+      const { title, titles, folder } = FILE_TITLE_CASES[0]
+      const file = join(root, folder, `${folder} - 01.mkv`)
+      fs.mkdirSync(join(root, folder))
+      fs.writeFileSync(file, 'x')
+      const { svc } = buildSvc({
+        initial: {
+          titleLanguage: language,
+          storageMode: 'simple',
+          downloadDir: root,
+          watchProgress: {},
+          downloadedEpisodes: {},
+          downloadedAnime: { '1': { id: 1, title, titles } }
+        },
+        parseEpisodeFromFilename: () => ({ episodeInt: '1', ext: 'mkv' })
+      })
+      const [usage] = (await svc.scanUsage()).perAnime
+      expect(usage.animeName).toBe('Sousou no Frieren')
+      svc.deleteEpisodeFiles(usage.animeName, '1', 1)
+      expect(fs.existsSync(file)).toBe(false)
+    })
+  }
+)

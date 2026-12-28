@@ -11,6 +11,8 @@ export interface AttachedIntegrityStepDeps {
     libraryId: string,
     item: Pick<SharedLibraryItem, 'path' | 'subtitlePath' | 'size'>
   ): Promise<AttachedItemCheck>
+  /** The title's name to show (`shownTitle`, #859). */
+  shownName(animeId: number, nameOnDisk: string): string
 }
 
 export const NO_LIBRARY_REASON = 'No Shared Library attached'
@@ -54,7 +56,10 @@ export function createAttachedIntegrityStep(deps: AttachedIntegrityStepDeps): Pr
           const check = await deps.checkItem(lib.libraryId, item)
           if (check !== 'ok') {
             bad++
-            const title = names.get(item.animeId) ?? `#${item.animeId}`
+            const title = deps.shownName(
+              item.animeId,
+              names.get(item.animeId) ?? `#${item.animeId}`
+            )
             details.push({
               text: `${lib.name}: ${title} episode ${item.episodeInt} (${item.author}): ${CHECK_TEXT[check]}`,
               status: 'warning',

@@ -548,3 +548,35 @@ describe('buildCorpus: attached Shared Libraries (#583)', () => {
     expect(searchLocal(buildCorpus(snapshot({ attached: 'x' as never })), 'zzz')).toEqual([])
   })
 })
+
+describe('English names (#859)', () => {
+  it('finds a title by one, its own or the one a drive’s snapshot has', () => {
+    const corpus = buildCorpus(
+      snapshot({
+        library: { 1: anime(1, 'Фрирен', { romaji: 'Sousou no Frieren', en: 'Beyond Journey' }) },
+        downloadedAnime: {},
+        animeCache: {},
+        attached: [
+          {
+            libraryId: '9c2d4e6f-1a3b-4c5d-8e7f-0a1b2c3d4e5f',
+            name: 'Stick',
+            titles: [
+              {
+                animeId: 2,
+                name: 'Shingeki',
+                meta: {
+                  animeId: 2,
+                  titles: { en: 'Attack on Titan' },
+                  searchResult: anime(2, 'Shingeki', { romaji: 'Shingeki no Kyojin' })
+                }
+              }
+            ]
+          }
+        ] as never
+      })
+    )
+    expect(searchLocal(corpus, 'beyond journey').map((r) => r.id)).toEqual([1])
+    const [onDrive] = searchLocal(corpus, 'attack on titan')
+    expect(onDrive.titles).toEqual({ romaji: 'Shingeki no Kyojin', en: 'Attack on Titan' })
+  })
+})

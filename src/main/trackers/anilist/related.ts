@@ -20,6 +20,7 @@ import {
 } from '../chronology'
 import type { AniListPriority } from './limiter'
 import {
+  namesOf,
   titleOf,
   type AniListCachedRow,
   type AniListMedia,
@@ -72,6 +73,7 @@ export function anilistChronologyNode(m: RelationNode): ChronologyNode {
     key: m.id,
     malId: typeof m.idMal === 'number' ? m.idMal : null,
     title: titleOf(m as AniListMedia),
+    names: namesOf(m as AniListMedia),
     imageUrl: m.coverImage?.large ?? '',
     url: m.siteUrl ?? `https://anilist.co/anime/${m.id}`,
     kind: anilistKind(m.format),

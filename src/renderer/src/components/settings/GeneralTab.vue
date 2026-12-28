@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
 import { storeToRefs } from 'pinia';
+import { DEFAULT_TITLE_LANGUAGE, titleLanguageOf, type TitleLanguage } from '@shared/anime-title';
 import { useSettingsStore } from '../../stores/settings';
 import { AIRING_UNAVAILABLE_HINT, useTrackersStore } from '../../stores/trackers';
 import { useOfflineStore } from '../../stores/offline';
 import { usePrepareOfflineStore } from '../../stores/prepare-offline';
 import { useSettingsAutosave } from '../../composables/use-settings-autosave';
+import { setTitleLanguage, useStoredNames } from '../../composables/use-title-language';
 import { usePrimaryTrackerLabel } from '../../composables/use-primary-tracker-label';
 import SettingsGroup from './SettingsGroup.vue';
 import SettingsRow from './SettingsRow.vue';
@@ -38,12 +40,14 @@ const openNotices = (): void => void window.api.mpvOpenNotices();
 const translationType = ref('subRu');
 const notificationMode = ref('off');
 const calendarView = ref<'week' | 'month'>('week');
+const titleLanguage = ref<TitleLanguage>(DEFAULT_TITLE_LANGUAGE);
 const speedLimitPreset = ref('0');
 const customSpeedLimit = ref(1);
 const concurrentDownloads = ref(2);
 
 const autoDownloadEnabled = ref(true);
 const autoDlSubscriptions = ref<AutoDownloadSubscription[]>([]);
+const { nameOf } = useStoredNames(() => autoDlSubscriptions.value.map((s) => s.animeId));
 const autoDlSubscriptionsExpanded = ref(false);
 const autoDlRunning = ref(false);
 const autoDlLastResult = ref<AutoDlTickResult | null>(null);
@@ -133,6 +137,7 @@ onMounted(async () => {
   notificationMode.value = ((await window.api.getSetting('notificationMode')) as string) || 'off';
   calendarView.value =
     ((await window.api.getSetting('calendarView')) as 'week' | 'month') || 'week';
+  titleLanguage.value = titleLanguageOf(await window.api.getSetting('titleLanguage'));
   concurrentDownloads.value = ((await window.api.getSetting('concurrentDownloads')) as number) || 2;
   const savedSpeedLimit = ((await window.api.getSetting('downloadSpeedLimit')) as number) || 0;
   const PRESETS = [0, 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024];
@@ -169,6 +174,11 @@ watch(calendarView, (val) => {
   if (!loaded.value) return;
   autoSave('calendarView', val);
   window.dispatchEvent(new Event('calendar-view-changed'));
+});
+watch(titleLanguage, (val) => {
+  if (!loaded.value) return;
+  setTitleLanguage(val);
+  autoSave('titleLanguage', val);
 });
 watch(concurrentDownloads, (val) => {
   if (loaded.value) autoSave('concurrentDownloads', val);
@@ -236,6 +246,21 @@ watch(autoDownloadEnabled, (val) => {
           <select id="calendar-view" v-model="calendarView">
             <option value="week">Week (7 days)</option>
             <option value="month">Month (4 weeks)</option>
+          </select>
+          <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+          </svg>
+        </div>
+      </SettingsRow>
+      <SettingsRow
+        label="Preferred title language"
+        desc="The name shown for a title on every screen. Without one in this language, the next is shown. Downloaded folders and files keep their names."
+      >
+        <div class="select-wrap">
+          <select id="title-language" v-model="titleLanguage">
+            <option value="russian">Russian</option>
+            <option value="english">English</option>
+            <option value="romaji">Romaji (Japanese in Latin letters)</option>
           </select>
           <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
@@ -365,7 +390,7 @@ watch(autoDownloadEnabled, (val) => {
             class="auto-dl-sub-list"
           >
             <li v-for="sub in autoDlSubscriptions" :key="sub.animeId">
-              <span class="auto-dl-sub-name">{{ sub.animeName }}</span>
+              <span class="auto-dl-sub-name">{{ nameOf(sub.animeId, sub.animeName) }}</span>
               <span class="auto-dl-sub-meta">
                 next: Ep {{ sub.lastEnqueuedEpisodeInt + 1 }} · checked
                 {{ autoDlLastCheckedLabel(sub.lastCheckedAt) }}

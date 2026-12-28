@@ -218,6 +218,7 @@ describe('the AniList activity entry', () => {
       friendAvatar: '',
       malId: 901,
       animeName: 'Romaji 1',
+      names: { romaji: 'Romaji 1' },
       animeImage: 'c.jpg',
       description: 'watched episode 2',
       createdAt: '2025-11-25T19:46:40.000Z',

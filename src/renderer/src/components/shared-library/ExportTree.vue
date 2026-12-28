@@ -5,6 +5,7 @@
 // be, while pre-fetch is on (#577): the export downloads them first, in the
 // translation picked for each.
 import { computed, ref } from 'vue';
+import { useStoredNames } from '../../composables/use-title-language';
 import { formatBytes } from '../../utils';
 import {
   missingOnDrive,
@@ -43,6 +44,8 @@ const props = withDefaults(
     emptyLabel: 'No downloaded episodes to export.'
   }
 );
+// `name` is the folder on the drive; the row shows the title's name (#859).
+const { nameOf } = useStoredNames(() => props.titles.map((t) => t.animeId));
 
 const emit = defineEmits<{
   'update:selected': [selected: Set<string>];
@@ -132,7 +135,7 @@ function episodeNote(e: ExportTreeEpisode): string {
           :disabled="nodeKeys(t, prefetchOn, onDriveSet).length === 0"
           @change="click(nodeKeys(t, prefetchOn, onDriveSet))"
         />
-        <span class="name">{{ t.name }}</span>
+        <span class="name">{{ nameOf(t.animeId, t.name) }}</span>
         <span class="size">{{ formatBytes(titleSize(t)) }}</span>
       </div>
       <div v-if="isOpen(`t${t.animeId}`)" class="children">

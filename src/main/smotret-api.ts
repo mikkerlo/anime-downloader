@@ -8,7 +8,7 @@ const USER_AGENT = 'smotret-anime-dl'
 export interface AnimeSearchResult {
   id: number
   title: string
-  titles: { ru?: string; romaji?: string; ja?: string }
+  titles: { ru?: string; romaji?: string; ja?: string; en?: string }
   posterUrlSmall: string
   numberOfEpisodes: number
   type: string

@@ -312,6 +312,18 @@ describe('meta/<animeId>.json and searchResult', () => {
     expect(JSON.stringify(narrowed)).not.toMatch(/rating|studio|zh/)
     expect(serializeMeta(meta)).toBe(fixtureText('golden-metadata', 'meta/101.json'))
   })
+
+  it('takes the English name from `meta.titles`, its only place in the file (#859)', async () => {
+    const r = await readMeta(fixture('golden-metadata'), 101)
+    const { searchResult } = (r as { meta: SharedLibraryMeta }).meta
+    expect(toAnimeSearchResult(searchResult!, { en: 'Frieren', ru: 'Other' }).titles).toEqual({
+      ru: 'Фрирен',
+      romaji: 'Sousou no Frieren',
+      ja: '葬送のフリーレン',
+      en: 'Frieren'
+    })
+    expect(toAnimeSearchResult(searchResult!, {}).titles).not.toHaveProperty('en')
+  })
 })
 
 describe('the serializer emits allow-listed fields plus the bag, and nothing else', () => {

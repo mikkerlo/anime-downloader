@@ -44,6 +44,7 @@ import {
 } from '../../src/main/trackers/mal/related'
 import type { MalRelatedRead } from '../../src/main/trackers/mal/provider'
 import type { ShikiFranchise } from '../../src/main/shikimori'
+import { withoutNames } from '../helpers/without-names'
 
 const utc = (y: number, m: number, d: number): number => Date.UTC(y, m - 1, d) / 1000
 
@@ -75,7 +76,7 @@ describe('buildChronology — the Shikimori characterization (captured on main)'
       franchiseGraph(franchiseFixture() as unknown as ShikiFranchise),
       shikimoriDeps(store, PLAIN_SMOTRET)
     )
-    expect(out).toEqual(capturedChronology().plain)
+    expect(withoutNames(out)).toEqual(capturedChronology().plain)
   })
 
   it('the rich franchise: kinds, caches, exclusions, the unreachable node and the null date', async () => {
@@ -84,7 +85,7 @@ describe('buildChronology — the Shikimori characterization (captured on main)'
       franchiseGraph(structuredClone(RICH_FRANCHISE) as unknown as ShikiFranchise),
       shikimoriDeps(store, RICH_SMOTRET)
     )
-    expect(out).toEqual(capturedChronology().rich)
+    expect(withoutNames(out)).toEqual(capturedChronology().rich)
     // Shikimori's dates pass through unchanged: unix seconds, null last.
     expect(out.map((e) => e.shikiAnime.date)).toEqual(
       capturedChronology().rich.map((e) => e.shikiAnime.date)

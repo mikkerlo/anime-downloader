@@ -270,7 +270,7 @@ function snapshotAnime(
   episodeCount: number
 ): AnimeSearchResult {
   const base: AnimeSearchResult = meta?.searchResult
-    ? toAnimeSearchResult(meta.searchResult)
+    ? toAnimeSearchResult(meta.searchResult, meta.titles)
     : {
         id: animeId,
         title: name,
@@ -283,11 +283,12 @@ function snapshotAnime(
         season: ''
       }
   if (!meta?.searchResult && meta?.titles) {
-    const { ru, romaji, ja } = meta.titles
+    const { ru, romaji, ja, en } = meta.titles
     base.titles = {
       ...(ru !== undefined ? { ru } : {}),
       ...(romaji !== undefined ? { romaji } : {}),
-      ...(ja !== undefined ? { ja } : {})
+      ...(ja !== undefined ? { ja } : {}),
+      ...(en !== undefined ? { en } : {})
     }
   }
   // The drive's poster URL is untrusted and would load from any host; the card

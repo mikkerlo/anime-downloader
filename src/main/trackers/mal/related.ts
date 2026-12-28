@@ -17,7 +17,7 @@ import {
   type ChronologyNode
 } from '../chronology'
 import type { TrackerRef } from '../types'
-import type { MalRelatedRead } from './provider'
+import { malNames, type MalRelatedRead } from './provider'
 
 /** The most `GET /anime/{id}` reads a walk makes. */
 export const MAL_WALK_CAP = 15
@@ -57,6 +57,7 @@ export function malChronologyNode(read: MalRelatedRead): ChronologyNode {
     key: read.id,
     malId: read.id,
     title: read.title ?? '',
+    names: malNames(read),
     imageUrl: pictureOf(read.main_picture),
     url: urlOf(read.id),
     kind: malKind(read.media_type),
@@ -74,6 +75,7 @@ function discoveredNode(node: {
     key: node.id,
     malId: node.id,
     title: node.title ?? '',
+    names: malNames(node),
     imageUrl: pictureOf(node.main_picture),
     url: urlOf(node.id),
     kind: null,

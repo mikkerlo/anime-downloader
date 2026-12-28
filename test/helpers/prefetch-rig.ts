@@ -315,7 +315,8 @@ export function makePrefetchRig(
         }),
       getFfmpegPath: () => FFMPEG,
       getFfprobePath: () => FFMPEG,
-      notify: () => {}
+      notify: () => {},
+      shownName: (_id, name) => name
     })
     const real = dm.mergeCompleted.bind(dm)
     dm.mergeCompleted = async (...args) => {

@@ -8,6 +8,7 @@
 // `rankRecommendations` here. Keeping the scoring side-effect free makes the
 // ranking unit-testable without mocking `electron` or `fetch`.
 
+import { becauseYouLiked } from '@shared/anime-title'
 import type { ShikiUserRateStatus } from './shikimori'
 
 /**
@@ -31,6 +32,7 @@ export interface TasteRate {
 /** A seed title that surfaced a candidate through its tracker's recommendations. */
 export interface CandidateSeed {
   title: string
+  names?: TitleNames
   /** The user's 1–10 score for the seed (0 when watched-but-unscored). */
   score: number
 }
@@ -39,6 +41,7 @@ export interface CandidateSeed {
 export interface RecommendationCandidate {
   malId: number
   title: string
+  names?: TitleNames
   posterUrl: string
   kind: string | null
   /**
@@ -58,6 +61,7 @@ export interface RecommendationCandidate {
 export interface RankedRecommendation {
   malId: number
   title: string
+  names?: TitleNames
   posterUrl: string
   kind: string | null
   communityScore: number
@@ -67,6 +71,8 @@ export interface RankedRecommendation {
   genreScore: number
   /** Human-readable explanation shown as a chip in the UI. */
   reason: string
+  /** The seed `reason` names, for a screen in another title language (#859). */
+  reasonSeed?: { title: string; names: TitleNames }
   /** Sourced from the currently-airing pool (#206). */
   airing?: boolean
 }
@@ -163,7 +169,7 @@ function bestSeed(seeds: CandidateSeed[]): CandidateSeed | null {
 
 function buildReason(candidate: RecommendationCandidate, taste: TasteProfile): string {
   const seed = bestSeed(candidate.seeds)
-  if (seed) return `Because you liked «${seed.title}»`
+  if (seed) return becauseYouLiked(seed.title)
   const matched = candidate.genres.filter((g) => taste.genreWeights.get(g)! > 0).slice(0, 2)
   if (matched.length > 0) return `Matches your top genres: ${matched.join(', ')}`
   return 'Popular with viewers like you'
@@ -195,12 +201,14 @@ export function rankRecommendations(
     ranked.push({
       malId: c.malId,
       title: c.title,
+      names: c.names,
       posterUrl: c.posterUrl,
       kind: c.kind,
       communityScore: c.communityScore,
       matchScore,
       genreScore: genre,
       reason: buildReason(c, taste),
+      ...(seed?.names ? { reasonSeed: { title: seed.title, names: seed.names } } : {}),
       airing: c.airing
     })
   }

@@ -75,6 +75,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.LIBRARY_GET_STATUS, ids) as Promise<
       Record<number, { starred: boolean; downloaded: boolean }>
     >,
+  libraryGetNames: (ids: number[]) =>
+    ipcRenderer.invoke(CHANNELS.LIBRARY_GET_NAMES, ids) as Promise<Record<number, TitleNames>>,
   libraryIsDownloaded: (id: number) => ipcRenderer.invoke(CHANNELS.LIBRARY_IS_DOWNLOADED, id),
   libraryGetPriority: () => ipcRenderer.invoke(CHANNELS.LIBRARY_GET_PRIORITY) as Promise<string[]>,
   librarySetPriority: (anime: unknown, priority: boolean) =>
@@ -99,9 +101,12 @@ const api = {
     >,
   cleanupSetSnoozed: (animeId: number, snoozed: boolean) =>
     ipcRenderer.invoke(CHANNELS.CLEANUP_SET_SNOOZED, animeId, snoozed) as Promise<void>,
-  onCleanupPrompt: subscribe<{ animeId: number; animeName: string; malId: number }>(
-    EVENT_CHANNELS.CLEANUP_PROMPT
-  ),
+  onCleanupPrompt: subscribe<{
+    animeId: number
+    animeName: string
+    names?: TitleNames
+    malId: number
+  }>(EVENT_CHANNELS.CLEANUP_PROMPT),
   onNavCommand: subscribe<NavDirection>(EVENT_CHANNELS.NAV_COMMAND),
   getSetting: (key: string) => ipcRenderer.invoke(CHANNELS.GET_SETTING, key),
   setSetting: (key: string, value: unknown) => ipcRenderer.invoke(CHANNELS.SET_SETTING, key, value),

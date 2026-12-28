@@ -100,6 +100,8 @@ export interface SharedLibraryExportDeps {
   /** The hot + cold scan the episode list uses (`scanEpisodeFilesAsync`). */
   scanEpisodeFiles: (animeName: string) => Promise<FileCheckResult>
   sanitizeFilename: (name: string) => string
+  /** The title's name to show in labels (`shownTitle`, #859); its name on disk by default. */
+  shownName?: (animeId: number, nameOnDisk: string) => string
   mergeStatus: (translationId: number) => string | null
   presence: Pick<PlayerPresenceService, 'isOpen' | 'onRelease'>
   actor: () => SharedLibraryActor
@@ -497,7 +499,10 @@ export function createSharedLibraryExportService(
   function view(job: ExportJob): ExportJobView {
     const rec = job.rec
     const files = jobFiles(rec)
-    const titleName = new Map(rec.titles.map((t) => [t.animeId, t.name]))
+    // `name` is the folder on the drive; labels show the title's name (#859).
+    const titleName = new Map(
+      rec.titles.map((t) => [t.animeId, deps.shownName?.(t.animeId, t.name) ?? t.name])
+    )
     const label = (key: string): string => {
       // A pre-fetched item is in `items` only once it is planned (#577).
       const item = rec.items.find((i) => i.key === key) ?? rec.prefetch?.find((p) => p.key === key)

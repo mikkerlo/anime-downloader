@@ -351,3 +351,25 @@ describe('AniList and MyAnimeList inputs (#711)', () => {
     expect(airingRow.map((r) => r.malId)).toEqual([52991])
   })
 })
+
+// For You's reason names a seed (#859): the sentence stays for an older screen,
+// and the seed's names let the screen say it in the chosen language.
+describe('names', () => {
+  it('a seed’s names reach the ranked entry with the candidate’s', () => {
+    const names = { ru: 'Семя', romaji: 'Tane' }
+    const [r] = rankRecommendations(
+      [candidate({ names: { en: 'Candidate EN' }, seeds: [{ title: 'Семя', names, score: 9 }] })],
+      buildTasteProfile([])
+    )
+    expect(r).toMatchObject({
+      names: { en: 'Candidate EN' },
+      reason: 'Because you liked «Семя»',
+      reasonSeed: { title: 'Семя', names }
+    })
+  })
+
+  it('no seed: no `reasonSeed`', () => {
+    const [r] = rankRecommendations([candidate({})], buildTasteProfile([]))
+    expect(r).not.toHaveProperty('reasonSeed')
+  })
+})

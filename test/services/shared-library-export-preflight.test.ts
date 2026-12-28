@@ -166,6 +166,8 @@ describe('FAT32: a file over 4 GiB − 1 bytes is skipped, one of exactly 4 GiB 
     const ep = env.addEpisode({ animeId: 8, title: 'Show', episodeInt: '1', translationId: 12 })
     const sizes: Record<string, number> = { [movie.video]: 4_500_000_000, [ep.video]: 668_000_000 }
     const svc = env.restart({
+      // Labels only: the folder on the drive stays `Film` (#859).
+      shownName: (_id, name) => `Shown ${name}`,
       xfs: {
         stat: async (p) => {
           const st = await fs.promises.stat(p)
@@ -187,7 +189,7 @@ describe('FAT32: a file over 4 GiB − 1 bytes is skipped, one of exactly 4 GiB 
     const job = svc.list()[0]
     expect(job.status).toBe('completed')
     expect(job.skipped).toEqual([
-      { key: movie.key, label: 'Film — Episode 1', reason: 'too-large-for-filesystem' }
+      { key: movie.key, label: 'Shown Film — Episode 1', reason: 'too-large-for-filesystem' }
     ])
     expect(job.filesTotal).toBe(1)
     const lib = await readLibrary(path.join(env.drive, 'Lib'))

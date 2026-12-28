@@ -225,7 +225,8 @@ describe('DownloadManager — episode metadata on video landing (#412)', () => {
       getFfmpegInfo: () => Promise.resolve({ available: false }),
       getFfmpegPath: () => '',
       getFfprobePath: () => '',
-      notify: () => {}
+      notify: () => {},
+      shownName: (_id, name) => name
     })
 
   describe('path 3 — the user never retries the failed subtitle', () => {

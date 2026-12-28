@@ -66,7 +66,8 @@ type Account = Partial<
 function stubApi(
   t: ExportTarget | ((req: ExportPlanRequest) => ExportTarget),
   pf: ExportPreflight | null = null,
-  account: Account = {}
+  account: Account = {},
+  libraryGetNames: () => Promise<unknown> = async () => ({})
 ): void {
   api = {
     exportPlan: vi.fn(async (req: ExportPlanRequest) => ({
@@ -78,7 +79,8 @@ function stubApi(
     exportPickTarget: vi.fn(async () => '/drive'),
     exportStart: vi.fn(async () => ({ ok: false, reason: 'refused by main' })),
     exportListJobs: vi.fn(async () => []),
-    onExportJobUpdated: () => () => {}
+    onExportJobUpdated: () => () => {},
+    libraryGetNames
   }
   ;(window as unknown as { api: unknown }).api = api
 }
@@ -87,9 +89,10 @@ async function open(
   t: ExportTarget | ((req: ExportPlanRequest) => ExportTarget),
   preselect = true,
   pf: ExportPreflight | null = null,
-  account: Account = {}
+  account: Account = {},
+  names?: () => Promise<unknown>
 ) {
-  stubApi(t, pf, account)
+  stubApi(t, pf, account, names)
   const w = mount(ExportDialog, { props: { animeIds: [1], preselect } })
   await flushPromises()
   await w.find('[data-testid="export-pick"]').trigger('click')
@@ -554,6 +557,12 @@ describe('ExportDialog preflight panel (#575)', () => {
     expect(w.find('[data-testid="pf-overflow"]').exists()).toBe(false)
     expect(w.find('[data-testid="pf-skipped"]').exists()).toBe(true)
     expect(startButton(w).disabled).toBe(true)
+  })
+
+  it('names a title as the tree does, in the title language (#859)', async () => {
+    const names = async (): Promise<unknown> => ({ 1: { romaji: 'Shown Alpha' } })
+    const w = await open(target({}), true, preflight({ skipped: ['1:2:11'] }), {}, names)
+    expect(w.find('[data-testid="pf-skipped"]').text()).toContain('Shown Alpha — E2 (A)')
   })
 
   it('a blocker disables Export and says why', async () => {

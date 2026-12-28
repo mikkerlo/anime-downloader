@@ -233,14 +233,15 @@ test.describe('the "Lists" group and the list page', () => {
       await expect(view.locator('header h2')).toHaveText('Shikimori')
       // "To Watch" (the default filter): the watching title with unwatched episodes.
       const card = view.locator('.results-grid .fallback-card')
-      await expect(card.locator('.acard-title')).toHaveText('Сидированный')
+      // Romaji is the default title language (#859).
+      await expect(card.locator('.acard-title')).toHaveText('Seeded Romaji')
       await expect(card.locator('img.poster')).toHaveAttribute(
         'src',
         `${SHIKIMORI_ORIGIN}/system/animes/original/5001.jpg`
       )
-      // Recent activity: `russian || name`, and an empty smotret poster falls to the codec's.
+      // Recent activity: an empty smotret poster falls to the codec's.
       const rows = view.locator('.act-row')
-      await expect(rows.locator('.act-title')).toHaveText(['Сидированный', 'Name Only'])
+      await expect(rows.locator('.act-title')).toHaveText(['Seeded Romaji', 'Name Only'])
       await expect(rows.nth(1).locator('img')).toHaveAttribute(
         'src',
         `${SHIKIMORI_ORIGIN}/system/animes/original/5002.jpg`

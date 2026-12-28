@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileTitleOf } from '../src/shared/anime-title'
 import { titleNames } from '../src/main/lib/anime-record'
-import { displayName } from '../src/main/services/shared-library-export/plan'
+import { manifestTitle } from '../src/main/services/shared-library-export/plan'
 import { titleInfo } from '../src/main/services/shared-library-import/plan'
 import { FILE_TITLE_CASES } from './helpers/file-title-cases'
 
@@ -50,7 +50,7 @@ describe('the name on disk', () => {
     expect(fileTitleOf(anime)).toBe(folder)
     expect(titleNames(anime)[0]).toBe(folder)
     // The title's name in a drive's manifest.
-    expect(displayName(anime, 7)).toBe(folder)
+    expect(manifestTitle(anime, 7)).toBe(folder)
     // The folder a copy from a drive goes into, from this PC's own record.
     const info = titleInfo(
       { localAnime: () => anime } as unknown as Parameters<typeof titleInfo>[0],

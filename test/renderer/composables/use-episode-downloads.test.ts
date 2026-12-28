@@ -860,3 +860,99 @@ describe('useEpisodeDownloads — rescan broadcast', () => {
     expect(Object.keys(fileStatus.value).sort()).toEqual(['1', '6'])
   })
 })
+
+// #859: the record has none of the key's letters here, so a call that takes a
+// name from the record instead of `getFileTitle` goes red by itself.
+describe('useEpisodeDownloads — every call for a file uses the name on disk', () => {
+  const KEY = 'Name on disk'
+  const FILE = { type: 'mkv', filePath: '/x.mkv', author: 'A', translationId: 10 }
+
+  function setup() {
+    const row = mkRow({ selectedTrId: 10 })
+    const api = {
+      getSetting: vi.fn(async () => 'token'),
+      fileCheckEpisodes: vi.fn(async () => ({})),
+      downloadedEpisodesGet: vi.fn(async () => ({})),
+      downloadedAnimeAdd: vi.fn(async () => undefined),
+      downloadEnqueue: vi.fn(async (_: DownloadRequest[]) => undefined),
+      downloadCancelByEpisode: vi.fn(async () => undefined),
+      fileDeleteEpisode: vi.fn(async () => undefined),
+      playerGetLocalSubtitles: vi.fn(async () => null),
+      playerGetStreamUrl: vi.fn(async () => ({ streamUrl: 'u', availableStreams: [] })),
+      playerFindLocalFile: vi.fn(async () => ({ filePath: '/x.part', isPartial: true })),
+      onFileEpisodesChanged: vi.fn((_: (name: string, data: unknown) => void) => noopSub())
+    }
+    setApi(api as unknown as Partial<Api>)
+    const deps = makeDeps({
+      anime: ref({
+        id: 1,
+        title: 'Title',
+        titles: { ru: 'Russian', romaji: 'Romaji', en: 'English' }
+      } as unknown as AnimeDetail),
+      getFileTitle: () => KEY,
+      filteredEpisodes: computed(() => [row.episode]),
+      episodeRows: computed(() => [row]),
+      playerMode: ref<'system' | 'builtin'>('builtin')
+    })
+    const withFile = (): void => {
+      deps.fileStatus.value = { '1': [FILE] as unknown as FileEntry[] }
+      deps.episodeMeta.value = {
+        '1': [{ translationId: 10, author: 'A' }] as unknown as EpisodeMeta[]
+      }
+    }
+    return { row, api, deps, withFile, dl: useEpisodeDownloads(deps) }
+  }
+
+  it('looking files up, and a rescan', async () => {
+    const { dl, api, deps } = setup()
+    await dl.checkFileStatus()
+    expect(api.fileCheckEpisodes).toHaveBeenCalledWith(KEY, ['1'])
+
+    dl.subscribeFileEpisodesChanged()
+    api.onFileEpisodesChanged.mock.calls[0][0](KEY, { [`${KEY} - 01`]: [FILE] })
+    expect(Object.keys(deps.fileStatus.value)).toEqual(['1'])
+  })
+
+  it('downloading one episode or all', async () => {
+    const { dl, api, row } = setup()
+    await dl.downloadEpisode(row)
+    await dl.downloadAll()
+    expect(api.downloadEnqueue.mock.calls.map(([r]) => r[0].animeName)).toEqual([KEY, KEY])
+  })
+
+  it('finding its downloads in the queue', () => {
+    const { dl } = setup()
+    dl.updateDownloadGroups([
+      { animeName: KEY, episodeLabel: 'Episode 1' } as unknown as EpisodeGroup
+    ])
+    expect(dl.getGroup('Episode 1')).toBeDefined()
+  })
+
+  it('cancelling one episode or all', async () => {
+    const { dl, api } = setup()
+    await dl.cancelEpisodeDownload('Episode 1')
+    await dl.cancelAllDownloads()
+    expect(api.downloadCancelByEpisode.mock.calls).toEqual([[KEY, 'Episode 1'], [KEY]])
+  })
+
+  it('deleting an episode', async () => {
+    const { dl, api, row, withFile } = setup()
+    withFile()
+    await dl.deleteFile(row)
+    expect(api.fileDeleteEpisode).toHaveBeenCalledWith(KEY, '1', 1, 10)
+  })
+
+  it('playing a file, a stream and an unfinished download', async () => {
+    const { dl, api, deps, row, withFile } = setup()
+    const open = vi.spyOn(deps.playerStore, 'openPlayer')
+    withFile()
+    await dl.openFile(row)
+    await dl.playStream(row)
+    deps.downloadGroups.value = new Map([
+      ['Episode 1', { video: { translationId: 10 } } as unknown as EpisodeGroup]
+    ])
+    await dl.playPartial(row)
+    expect(api.playerFindLocalFile).toHaveBeenCalledWith(KEY, '1', 10, 'Episode 1')
+    expect(open.mock.calls.map(([p]) => p.animeName)).toEqual([KEY, KEY, KEY])
+  })
+})

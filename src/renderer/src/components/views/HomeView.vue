@@ -9,6 +9,7 @@ import AnimeCard from '../shared/AnimeCard.vue';
 import { getPosterSrc, POSTER_SCHEME } from '../../utils';
 import { nameTooltip, shownName, shownTitle } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
+import TitleName from '../shared/TitleName';
 
 const libraryStore = useLibraryStore();
 // Back/Forward restores this page's scroll (#805).
@@ -319,7 +320,7 @@ onUnmounted(() => {
           <button class="cta-btn" @click="libraryStore.navigate('search')">Browse Search</button>
         </div>
         <div v-else class="cw-grid">
-          <div v-for="e in visibleEntries" :key="entryKey(e)" class="cw-card-wrap">
+          <div v-for="e in visibleEntries" :key="entryKey(e)" class="cw-card-wrap" data-peek>
             <button
               class="cw-card"
               :class="{ disabled: !e.animeId }"
@@ -338,7 +339,7 @@ onUnmounted(() => {
               </div>
               <div class="cw-body">
                 <div class="cw-title" :title="nameTooltip(e.animeName, e.names)">
-                  {{ shownName(e.animeName, e.names) || 'Unknown anime' }}
+                  <TitleName :title="e.animeName || 'Unknown anime'" :names="e.names" />
                 </div>
                 <div class="cw-ep">
                   <span class="chip" :class="e.kind === 'resume' ? 'accent' : 'blue'">{{

@@ -13,6 +13,7 @@ import { useShikimoriStore } from '../../stores/shikimori';
 import { useTrackersStore } from '../../stores/trackers';
 import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
+import TitleName from '../shared/TitleName';
 
 const libraryStore = useLibraryStore();
 // Back/Forward restores this page's scroll (#805).
@@ -472,6 +473,7 @@ watch(
                   v-for="entry in recentActivity"
                   :key="entryKey(entry)"
                   class="act-row"
+                  data-peek
                   @click="openActivity(entry)"
                 >
                   <span class="act-ico" :class="LIST_META[entry.values.status]?.chip ?? 'neutral'">
@@ -495,7 +497,7 @@ watch(
                       class="act-title"
                       :title="nameTooltip(entry.anime.title, entry.anime.names)"
                     >
-                      {{ shownName(entry.anime.title, entry.anime.names) }}
+                      <TitleName :title="entry.anime.title" :names="entry.anime.names" />
                     </div>
                     <div class="act-detail">
                       <span
@@ -561,7 +563,7 @@ watch(
               />
             </template>
             <template v-else>
-              <div class="acard fallback-card">
+              <div class="acard fallback-card" data-peek>
                 <div class="poster-wrap">
                   <img
                     :src="posterUrl(entry)"
@@ -576,7 +578,7 @@ watch(
                     class="acard-title"
                     :title="nameTooltip(entry.anime.title, entry.anime.names)"
                   >
-                    {{ shownName(entry.anime.title, entry.anime.names) }}
+                    <TitleName :title="entry.anime.title" :names="entry.anime.names" />
                   </div>
                   <div class="acard-meta">
                     <span v-if="entry.anime.kind">{{ entry.anime.kind }}</span>

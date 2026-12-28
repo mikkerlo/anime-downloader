@@ -11,7 +11,7 @@ import {
 /**
  * The preferred title language (#859) on the built app: one title has the same
  * name on Home, in the Library and on its page, a change in Settings shows
- * without a restart, and it persists. The smotret stub answers 404 to
+ * without a restart, and it persists. Holding Shift shows the next name. The smotret stub answers 404 to
  * everything, so the profile is seeded. Made-up id and names only.
  */
 
@@ -100,6 +100,17 @@ test('a title has the name in the chosen language on every screen', async () => 
     }
 
     await expectEverywhere([NAMES.romaji, NAMES.en, NAMES.ru, NAMES.ja])
+
+    // Hold Shift for the next name: it stays when the pointer leaves the card.
+    await nav('Library')
+    const title = page.locator('.library-view .acard-title')
+    await page.locator('.library-view .acard .poster-wrap').hover()
+    await page.keyboard.down('Shift')
+    await expect(title).toHaveText(NAMES.en)
+    await page.mouse.move(2, 2)
+    await expect(title).toHaveText(NAMES.en)
+    await page.keyboard.up('Shift')
+    await expect(title).toHaveText(NAMES.romaji)
 
     await nav('Settings')
     await page.locator('.settings-tab', { hasText: 'General' }).click()

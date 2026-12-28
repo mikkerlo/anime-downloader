@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useLibraryStore } from '../../stores/library';
+import TitleName from '../shared/TitleName';
 
 const props = defineProps<{
   shikiRelated: ShikiRelatedEntry[];
@@ -86,6 +87,7 @@ function open(entry: ShikiRelatedEntry): void {
           v-for="entry in props.shikiRelated"
           :key="entry.shikiAnime.id"
           class="chrono-row"
+          data-peek
           :class="{
             clickable: entry.smotretAnime && !entry.isCurrent,
             unavailable: !entry.smotretAnime,
@@ -114,7 +116,7 @@ function open(entry: ShikiRelatedEntry): void {
               }}</template>
             </div>
             <div class="chrono-title" :title="nameTooltip(entry.shikiAnime.name, entry.names)">
-              {{ shownName(entry.shikiAnime.name, entry.names) }}
+              <TitleName :title="entry.shikiAnime.name" :names="entry.names" />
             </div>
             <div
               v-if="entry.watchStatus || (!entry.smotretAnime && !entry.isCurrent)"

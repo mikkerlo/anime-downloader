@@ -7,6 +7,7 @@ import { useLibraryStore } from '../../stores/library';
 import { useTrackersStore } from '../../stores/trackers';
 import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
+import TitleName from '../shared/TitleName';
 
 // The reason's seed in the chosen language (#859). A feed cached before it had
 // `reasonSeed`, and every other reason, is main's own sentence.
@@ -152,6 +153,7 @@ onMounted(() => load());
               v-for="rec in section.items"
               :key="rec.malId"
               class="acard rec-card"
+              data-peek
               :class="{ clickable: rec.animeId !== null }"
               @click="open(rec)"
             >
@@ -172,7 +174,7 @@ onMounted(() => load());
               </div>
               <div class="acard-info">
                 <div class="acard-title" :title="nameTooltip(rec.title, rec.names)">
-                  {{ shownName(rec.title, rec.names) }}
+                  <TitleName :title="rec.title" :names="rec.names" />
                 </div>
                 <div class="rec-reason" :title="reasonOf(rec)">{{ reasonOf(rec) }}</div>
               </div>

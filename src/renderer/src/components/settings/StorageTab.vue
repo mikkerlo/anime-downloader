@@ -14,6 +14,7 @@ import SharedLibrariesTable from '../shared-library/SharedLibrariesTable.vue';
 import { useLibraryStore } from '../../stores/library';
 import { useSharedLibrariesStore } from '../../stores/shared-libraries';
 import { useSyncStore } from '../../stores/sync';
+import TitleName from '../shared/TitleName';
 
 const openShared = ref(false);
 // The merge's review sheet and history (#585), next to the Shared Libraries table.
@@ -142,7 +143,7 @@ const snoozedEntries = ref<{ animeId: number; animeName: string }[]>([]);
 const snoozedLoading = ref(false);
 
 // `animeName` is the folder, which Delete needs; the rows show the title's name (#859).
-const { nameOf } = useStoredNames(() => [
+const { namesOf } = useStoredNames(() => [
   ...(storageUsage.value?.perAnime ?? []).map((a) => a.animeId),
   ...cleanupLog.value.map((e) => e.animeId),
   ...(cleanupPending.value ?? []).map((c) => c.animeId)
@@ -850,9 +851,11 @@ watch(autoCleanupDays, (val) => {
 
         <div v-if="storageUsage && storageUsage.perAnime.length > 0" class="usage-list">
           <div v-for="anime in storageUsage.perAnime" :key="anime.animeId" class="usage-anime">
-            <div class="usage-anime-row" @click="toggleAnimeExpand(anime.animeId)">
+            <div class="usage-anime-row" data-peek @click="toggleAnimeExpand(anime.animeId)">
               <img v-if="anime.posterUrlSmall" :src="anime.posterUrlSmall" class="usage-poster" />
-              <div class="usage-anime-name">{{ nameOf(anime.animeId, anime.animeName) }}</div>
+              <div class="usage-anime-name">
+                <TitleName :title="anime.animeName" :names="namesOf(anime.animeId)" />
+              </div>
               <div class="usage-anime-meta">
                 <span>{{ anime.fileCount }} file(s)</span>
                 <span class="usage-anime-size">{{ formatBytes(anime.bytes) }}</span>
@@ -937,9 +940,11 @@ watch(autoCleanupDays, (val) => {
             {{ cleanupLogExpanded ? 'Hide history' : `Show history (${cleanupLog.length})` }}
           </button>
           <div v-if="cleanupLogExpanded" class="cleanup-log-list">
-            <div v-for="(entry, i) in cleanupLog" :key="i" class="cleanup-log-row">
+            <div v-for="(entry, i) in cleanupLog" :key="i" class="cleanup-log-row" data-peek>
               <span class="cleanup-log-time">{{ formatRelativeTime(entry.ranAt) }}</span>
-              <span class="cleanup-log-name">{{ nameOf(entry.animeId, entry.animeName) }}</span>
+              <span class="cleanup-log-name"
+                ><TitleName :title="entry.animeName" :names="namesOf(entry.animeId)"
+              /></span>
               <span class="cleanup-log-ep">Ep {{ entry.episodeInt }}</span>
               <span class="cleanup-log-size">{{ formatBytes(entry.bytes) }}</span>
             </div>
@@ -1007,8 +1012,11 @@ watch(autoCleanupDays, (val) => {
             v-for="c in cleanupPending"
             :key="`${c.animeId}:${c.episodeInt}`"
             class="cleanup-modal-row"
+            data-peek
           >
-            <span class="cleanup-modal-name">{{ nameOf(c.animeId, c.animeName) }}</span>
+            <span class="cleanup-modal-name"
+              ><TitleName :title="c.animeName" :names="namesOf(c.animeId)"
+            /></span>
             <span class="cleanup-modal-ep">Ep {{ c.episodeInt }}</span>
             <span class="cleanup-modal-size">{{ formatBytes(c.bytes) }}</span>
           </div>

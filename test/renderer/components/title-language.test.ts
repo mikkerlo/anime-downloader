@@ -23,6 +23,7 @@ import {
   titleLanguage,
   useStoredNames
 } from '../../../src/renderer/src/composables/use-title-language'
+import { useTitlePeek } from '../../../src/renderer/src/composables/use-title-peek'
 import { offlineApi } from '../../helpers/offline-api'
 import { accountsState, trackersApi } from '../../helpers/trackers-api'
 
@@ -215,6 +216,26 @@ describe.each(SCREENS)('$what', (s) => {
   })
 })
 
+/** Shift over the first card of a mounted screen, as App listens for it. */
+async function peek(w: VueWrapper): Promise<void> {
+  mount(defineComponent(() => (useTitlePeek({ suppressWhen: ref(null) }), () => null)))
+  const card = w.find('[data-peek]').element
+  document.elementFromPoint = () => card
+  // The screen isn't attached to the page, so nothing bubbles from it to window.
+  window.dispatchEvent(new PointerEvent('pointermove'))
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }))
+  await nextTick()
+}
+
+describe.each(SCREENS.filter((s) => s.view !== CleanupModal))('Shift on $what', (s) => {
+  it('shows the next name', async () => {
+    const w = await open(s, NAMES)
+    expect(w.find(s.at).text()).toBe(ROMAJI)
+    await peek(w)
+    expect(w.find(s.at).text()).toBe(EN)
+  })
+})
+
 describe('Friends', () => {
   const card = (names?: TitleNames): TrackerFriendCard => ({
     source: 'shikimori',
@@ -260,6 +281,8 @@ describe('Friends', () => {
     const w = mount(FriendsView)
     await flushPromises()
     expect(w.find('.fc-w-title').text()).toBe(shown)
+    await peek(w)
+    expect(w.find('.fc-w-title').text()).toBe(names ? ROMAJI : OLD)
   })
 })
 
@@ -361,6 +384,8 @@ describe('screens that know the folder only', () => {
     const w = mount(DownloadsView)
     await flushPromises()
     expect(w.find('.dl-title').text()).toBe(RU)
+    await peek(w)
+    expect(w.find('.dl-title').text()).toBe(ROMAJI)
   })
 
   it('the export tree', async () => {
@@ -371,6 +396,8 @@ describe('screens that know the folder only', () => {
     } as never)
     await flushPromises()
     expect(w.find('.name').text()).toBe(RU)
+    await peek(w)
+    expect(w.find('.name').text()).toBe(ROMAJI)
   })
 
   it('reads each id once, keeps the folder until then, and retries a failed read', async () => {

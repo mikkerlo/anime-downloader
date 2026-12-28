@@ -10,6 +10,7 @@ import ImportJobCard from '../shared-library/ImportJobCard.vue';
 import { formatBytes, formatSpeed, formatEta } from '../../utils';
 import { useStoredNames } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
+import TitleName from '../shared/TitleName';
 
 const downloadsStore = useDownloadsStore();
 // Back/Forward restores this page's scroll (#805).
@@ -17,7 +18,7 @@ const scrollRoot = ref<HTMLElement | null>(null);
 useScrollRestoration(scrollRoot, 'downloads:');
 const { groups } = storeToRefs(downloadsStore);
 // A group's `animeName` is its folder; the card shows the title's name (#859).
-const { nameOf } = useStoredNames(() => groups.value.map((g) => g.animeId));
+const { namesOf } = useStoredNames(() => groups.value.map((g) => g.animeId));
 // Shared Library export jobs (#574) and copies to this PC (#579) sit above the download queue.
 const { jobs: exportJobs } = storeToRefs(useExportStore());
 const { jobs: importJobs } = storeToRefs(useImportStore());
@@ -230,7 +231,13 @@ async function mergeFinished(): Promise<void> {
         </div>
 
         <div class="dl-list">
-          <div v-for="g in groups" :key="g.translationId" class="dl-card" :class="groupStatus(g)">
+          <div
+            v-for="g in groups"
+            :key="g.translationId"
+            class="dl-card"
+            data-peek
+            :class="groupStatus(g)"
+          >
             <div class="dl-head">
               <div class="dl-poster" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -238,7 +245,9 @@ async function mergeFinished(): Promise<void> {
                 </svg>
               </div>
               <div class="dl-head-info">
-                <span class="dl-title">{{ nameOf(g.animeId, g.animeName) }}</span>
+                <span class="dl-title"
+                  ><TitleName :title="g.animeName" :names="namesOf(g.animeId)"
+                /></span>
                 <span class="dl-ep">{{ g.episodeLabel }} · {{ g.quality }}p</span>
               </div>
               <span class="dl-status" :class="groupStatus(g)">{{ statusLabel(g) }}</span>

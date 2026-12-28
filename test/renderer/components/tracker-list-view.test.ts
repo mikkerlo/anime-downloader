@@ -220,9 +220,11 @@ function norm(el: Element): string {
   return clone.outerHTML
 }
 
-/** Without the tooltips on titles: they list all the names since #859. */
-const withoutTooltips = (html: string): string =>
-  html.replace(/(<div class="(?:act|acard)-title") title="[^"]*"/g, '$1')
+/** Without what #859 added: tooltips on titles, and the `data-peek` mark on cards. */
+const without859 = (html: string): string =>
+  html
+    .replace(/(<div class="(?:act|acard)-title") title="[^"]*"/g, '$1')
+    .replace(/ data-peek=""/g, '')
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -290,10 +292,10 @@ describe('TrackerListView: a Shikimori primary, as ShikimoriView was', () => {
     const w = await mountView()
 
     expect(norm(w.find('header').element)).toBe(mainDom.header)
-    expect(withoutTooltips(norm(w.find('.body').element))).toBe(withoutTooltips(mainDom.toWatch))
+    expect(without859(norm(w.find('.body').element))).toBe(without859(mainDom.toWatch))
     await filterSelect(w).setValue('')
     await flushPromises()
-    expect(withoutTooltips(norm(w.find('.body').element))).toBe(withoutTooltips(mainDom.all))
+    expect(without859(norm(w.find('.body').element))).toBe(without859(mainDom.all))
   })
 
   it('card titles are russian || name, posters image.original made absolute, To Watch as before', async () => {

@@ -199,8 +199,12 @@ test('the size and the frame rate of a file are known when it is open', async ()
   const video = tracks.find((t) => t.type === 'video')!
   assert.equal(video.selected, true)
   for (const name of ['demux-w', 'demux-h', 'demux-fps']) assert(Number(video[name]) > 0, name)
-  const level = reports.find((r) => r.type === 'shaders-level')
-  assert.equal(level?.type === 'shaders-level' && level.level, 'fast')
+  // The page sends its choice once it hears that the file has started, which can be
+  // after a small file is loaded.
+  const level = (): MpvReport | undefined => reports.find((r) => r.type === 'shaders-level')
+  for (let i = 0; i < 200 && !level(); i++) await sleep(5)
+  const found = level()
+  assert.equal(found?.type === 'shaders-level' && found.level, 'fast')
   while (media.readyState < 4) await sleep(20)
   dispose()
 })
@@ -220,8 +224,14 @@ test('every list of Anime4K compiles and draws', async () => {
     for (const command of [['clr', ''], ...wanted.map((file) => ['append', file])])
       player.command(['change-list', 'glsl-shaders', ...command])
     const list = (): string[] => JSON.parse(player.getProperty('glsl-shaders'))
-    for (let i = 0; i < 200 && list().length !== wanted.length; i++) await sleep(20)
-    assert.deepEqual(list(), wanted)
+    // One read for the wait and the check: the list before can be as long, and mpv
+    // clears it only after the first read.
+    let now = list()
+    for (let i = 0; i < 200 && now.join() !== wanted.join(); i++) {
+      await sleep(20)
+      now = list()
+    }
+    assert.deepEqual(now, wanted)
     const before = player.stats().delivered
     for (let i = 0; player.stats().delivered < before + 10; i++) {
       assert(i < 1000, `${name} draws nothing`)

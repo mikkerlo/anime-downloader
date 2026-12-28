@@ -159,6 +159,12 @@ This software is based in part on the work of the Independent JPEG Group.
 You may replace the file with another build of the same library, and the app
 will use it. The complete source and the scripts that build it are here:
 ${LIBMPV.page}
+
+The app also downloads and starts FFmpeg (ffmpeg.exe and ffprobe.exe), which are
+separate programs under the GNU General Public License, version 3 or later. Their
+licence texts are installed next to them, in the folder "ffmpeg" of the app's data.
+The complete source and the scripts that build them are here:
+https://github.com/mikkerlo/anime-dl-ffmpeg/releases
 `
 
 async function generate() {

@@ -48,6 +48,7 @@ jobs:
               - 'native/**'
               - 'scripts/*mpv.mjs'
               - 'scripts/make-notices.mjs'
+              - 'scripts/ci-install-ffmpeg-win.mjs'
             mpv:
               - 'native/**'
               - 'scripts/*mpv.mjs'
@@ -186,6 +187,42 @@ jobs:
           path: dist/extracted/
           if-no-files-found: ignore
           retention-days: 3
+
+  # The app's own ffmpeg on Windows is another build than the Linux one that
+  # `quality` installs (#848), so the tests that need a real ffmpeg run here too.
+  # CI is set, so they fail rather than skip without it.
+  windows-ffmpeg:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install the app's ffmpeg and a full one
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          dir="$(cygpath -w "$RUNNER_TEMP")\\ffmpeg"
+          node scripts/ci-install-ffmpeg-win.mjs "$dir"
+          echo "$dir\\full" >> "$GITHUB_PATH"
+          echo "APP_FFMPEG_DIR=$dir\\app" >> "$GITHUB_ENV"
+
+      - run: >
+          npx vitest run
+          test/streaming/seek-anchor-real-ffmpeg.test.ts
+          test/streaming/first-picture-real-ffmpeg.test.ts
+          test/streaming/keyframe-tracker-real-ffmpeg.test.ts
+          test/streaming/h264-encoder-idr.test.ts
+          test/services/merge-incomplete-input-real-ffmpeg.test.ts
+          test/integration/shared-library-disconnect.test.ts
 
   comment-artifacts:
     needs: build

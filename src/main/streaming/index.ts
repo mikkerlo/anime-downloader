@@ -344,6 +344,9 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
           'h264_qsv',
           '-preset',
           'veryfast',
+          // ffmpeg 6.1's default. 9.1 has none (#848).
+          '-b:v',
+          '1M',
           '-pix_fmt',
           'nv12',
           '-profile:v',
@@ -957,7 +960,7 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
 
     // A run settles once, on `close` (#631). Node doesn't order a child's
     // `exit` against its stdout `end`, which is also why `readFirstProbeLine`
-    // waits for `close` (src/main/streaming/index.ts:472), and only at `close`
+    // waits for `close` (src/main/streaming/index.ts:475), and only at `close`
     // are the exit code and all of this run's stdout and stderr in. A drive
     // gone under the open fd (#582) doesn't fail the run: ffmpeg logs "Error
     // during demuxing: Input/output error", treats it as the end of its input

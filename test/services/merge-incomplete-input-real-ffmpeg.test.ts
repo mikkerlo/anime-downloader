@@ -9,11 +9,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { DownloadManager, type DownloadItem } from '../../src/main/download-manager'
-
-const hasFfmpeg =
-  (spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf-8' }).stdout ?? '').includes(
-    'libx264'
-  ) && spawnSync('ffprobe', ['-version']).status === 0
+import { APP_FFMPEG, APP_FFPROBE, hasFfmpeg } from '../helpers/real-ffmpeg'
 
 if (process.env.CI && !hasFfmpeg) throw new Error('CI must have ffmpeg with libx264')
 
@@ -117,7 +113,7 @@ describe.skipIf(!hasFfmpeg)('merging a cut-short .mp4 with the real ffmpeg (#815
     const video: DownloadItem = { ...base, id: 'v', kind: 'video', filename: 'Серия 1.mp4' }
     const sub: DownloadItem = { ...base, id: 's', kind: 'subtitle', filename: 'Серия 1.ass' }
     ;(dm as unknown as { queue: DownloadItem[] }).queue = [video, sub]
-    await dm.mergeCompleted('ffmpeg', 'ffprobe', codec)
+    await dm.mergeCompleted(APP_FFMPEG, APP_FFPROBE, codec)
     return video
   }
 
@@ -156,7 +152,7 @@ describe.skipIf(!hasFfmpeg)('merging a cut-short .mp4 with the real ffmpeg (#815
 
   it('the merged file has video, audio and the named, default subtitle', async () => {
     await merge('full', 'copy')
-    expect(probe(at('mkv'), '-show_entries', 'stream=codec_name').split('\n')).toEqual([
+    expect(probe(at('mkv'), '-show_entries', 'stream=codec_name').split(/\r?\n/)).toEqual([
       'h264',
       'aac',
       'ass'

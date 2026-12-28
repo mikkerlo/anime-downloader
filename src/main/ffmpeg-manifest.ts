@@ -24,6 +24,7 @@ export interface FfmpegBuild {
 }
 
 const FFBINARIES = 'https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v6.1'
+const OWN = 'https://github.com/mikkerlo/anime-dl-ffmpeg/releases/download/v9.1-1'
 
 type Hashes = [archive: string, program: string]
 
@@ -40,16 +41,29 @@ function ffbinaries(slug: string, hashes: Record<FfmpegProgram, Hashes>): Ffmpeg
 }
 
 export const FFMPEG_BUILDS: Record<string, FfmpegBuild> = {
-  'win-64': ffbinaries('win-64', {
-    ffmpeg: [
-      'b0fb4bcef9d4b5f7a77d2e4854f80d4ce3e43809bc29fd1f97caa1b467f96993',
-      'ba242553f0ff60ad788069d5d376c1b4f7a2f3a3566416e0ed950ca7920da5fa'
-    ],
-    ffprobe: [
-      '3c0ea2856cf65edff23a2d4e76b1ceabba65fe8b1bed684ee2eeba24aa9427c3',
-      'ae5db42a4b7d7fa719a325082e447adb5df674a69935117eb9dff2292a1f23ec'
+  // Our own build (GPL-3.0-or-later): https://github.com/mikkerlo/anime-dl-ffmpeg
+  'win-64': {
+    tag: 'anime-dl-ffmpeg-9.1-1-win-x64',
+    downloads: {
+      ffmpeg: {
+        url: `${OWN}/ffmpeg-9.1-1-win-x64.zip`,
+        archive: '3ad1abf397bf1278167c5e6de9382925a7fcc65e8be0d9b81fd081877797b23a',
+        program: '65e80e902ace9fe33edc4634c62481138326966cc2720f5f9a2d393b25af68fc'
+      },
+      ffprobe: {
+        url: `${OWN}/ffprobe-9.1-1-win-x64.zip`,
+        archive: 'a6c2c2952e8752ed7f273bb01de521ffc32cda304613c5920e6204f78901555e',
+        program: 'fbf880e84592ba79b425a612cf535356c5544934378b980a1147d659ac2d4e03'
+      }
+    },
+    // ffbinaries 6.1, which the app installed up to 7.13.1.
+    earlier: [
+      {
+        ffmpeg: 'ba242553f0ff60ad788069d5d376c1b4f7a2f3a3566416e0ed950ca7920da5fa',
+        ffprobe: 'ae5db42a4b7d7fa719a325082e447adb5df674a69935117eb9dff2292a1f23ec'
+      }
     ]
-  }),
+  },
   'macos-64': ffbinaries('macos-64', {
     ffmpeg: [
       'ffcd56ce5ef50c4d36d675b0ee80674f5a0869f94746460ff5d058a33cbd3128',

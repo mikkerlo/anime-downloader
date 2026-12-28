@@ -25,6 +25,7 @@ import type { AppDeps } from '../../src/main/ipc'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
 import { cleanup, tempRoot } from '../helpers/shared-library'
 import { FIXTURE_LIBRARY_ID, copyFixtureLibrary } from '../helpers/attached-library'
+import { APP_FFMPEG, APP_FFPROBE, hasFfmpeg } from '../helpers/real-ffmpeg'
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown
 
@@ -114,11 +115,6 @@ describe('anime-video:// mid-play', () => {
   })
 })
 
-const hasFfmpeg =
-  (spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf-8' }).stdout ?? '').includes(
-    'libx264'
-  ) && spawnSync('ffprobe', ['-version']).status === 0
-
 describe.skipIf(!hasFfmpeg)('MSE mid-play (real ffmpeg)', () => {
   let longMkv: string
 
@@ -158,8 +154,8 @@ describe.skipIf(!hasFfmpeg)('MSE mid-play (real ffmpeg)', () => {
     const tmpDir = path.join(tempRoot(), 'remux')
     const streamingService = createStreamingService({
       tmpDir,
-      getFfmpegPath: () => 'ffmpeg',
-      getFfprobePath: () => 'ffprobe',
+      getFfmpegPath: () => APP_FFMPEG,
+      getFfprobePath: () => APP_FFPROBE,
       classifyExit: (input, hint) => svc.classifyMissing(input, hint),
       channels: {
         streamChunk: EVENT_CHUNK,
@@ -177,7 +173,7 @@ describe.skipIf(!hasFfmpeg)('MSE mid-play (real ffmpeg)', () => {
       coldStorageService: {},
       mp4StatsService: {},
       // No ffprobe: no subtitle extraction writing into the tmpDir.
-      getFfmpegPath: () => 'ffmpeg',
+      getFfmpegPath: () => APP_FFMPEG,
       getFfprobePath: () => '',
       attachedLibraryService: svc
     } as unknown as AppDeps)
@@ -237,7 +233,8 @@ describe.skipIf(!hasFfmpeg)('MSE mid-play (real ffmpeg)', () => {
     const r = await rig()
     try {
       const { sessionId } = await r.open()
-      fs.renameSync(r.root, `${r.root}-away`)
+      // Windows refuses while ffmpeg still reads the file.
+      await vi.waitFor(() => fs.renameSync(r.root, `${r.root}-away`), 10_000)
       await r.seek(sessionId, 45)
       await waitFor(() => r.errors.length > 0)
       expect(r.errors).toEqual([
@@ -276,7 +273,8 @@ describe.skipIf(!hasFfmpeg)('MSE mid-play (real ffmpeg)', () => {
     const r = await rig()
     expect(await r.openRaw()).not.toHaveProperty('error')
     await r.cleanupAll()
-    fs.renameSync(r.root, `${r.root}-away`)
+    // The stopped ffmpeg takes a moment to exit, and Windows refuses until then.
+    await vi.waitFor(() => fs.renameSync(r.root, `${r.root}-away`), 10_000)
     expect(await r.openRaw()).toEqual({ error: 'File not found', reason: 'drive-disconnected' })
   }, 60_000)
 })
@@ -344,7 +342,8 @@ describe('Retry at a new root', () => {
       '1',
       202
     )) as PlayerLocalFileResult
-    const onNew = path.join(fs.realpathSync(newRoot), MKV)
+    // `.native` also spells out a short Windows name (`RUNNER~1`), as the app does.
+    const onNew = path.join(fs.realpathSync.native(newRoot), MKV)
     expect(found).toMatchObject({ filePath: onNew, libraryId: FIXTURE_LIBRARY_ID })
 
     await handlers.get(CHANNELS.PLAYER_REMUX_MKV_STREAM)!(ev, found.filePath, 0)

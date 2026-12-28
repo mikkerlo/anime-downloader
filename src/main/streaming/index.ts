@@ -721,7 +721,12 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
       isFinite(audioLanding) &&
       videoZero - AUDIO_LEAD_WINDOW_SECONDS < audioLanding &&
       audioLanding < videoZero
-    return audioLeads ? audioLanding : videoZero
+    const zero = audioLeads ? audioLanding : videoZero
+    // The first picture must not end up below 0: Media Source drops it there, and
+    // the picture then stands still until the next keyframe (#857). Without
+    // B-frames it is emitted at 0, so any lead of the audio would do that. Both
+    // tracks are that lead late instead, usually the 21 ms before AAC's first sample.
+    return landing.firstGop ? Math.max(zero, -emitted) : zero
   }
 
   async function probeSeekAnchor(
@@ -758,7 +763,8 @@ export function createStreamingService(deps: StreamingServiceDeps): StreamingSer
       audioStart > time - AUDIO_LEAD_WINDOW_SECONDS &&
       audioStart <= time + 0.001
     )
-      return audioStart
+      // The first picture is emitted at 0 here, so the same limit is 0 (#857).
+      return Math.max(0, audioStart)
     warn(
       `probeSeekAnchor fallback stream=audio requested=${time.toFixed(3)} audioStart=${
         isFinite(audioStart) ? audioStart.toFixed(3) : 'n/a'

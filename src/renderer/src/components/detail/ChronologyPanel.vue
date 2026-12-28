@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useLibraryStore } from '../../stores/library';
 
 const props = defineProps<{
@@ -99,7 +100,7 @@ function open(entry: ShikiRelatedEntry): void {
           <div class="chrono-thumb" :class="{ cur: entry.isCurrent }">
             <img
               :src="entry.smotretAnime?.posterUrlSmall || entry.shikiAnime.image_url || ''"
-              :alt="entry.shikiAnime.name"
+              :alt="shownName(entry.shikiAnime.name, entry.names)"
               loading="lazy"
             />
           </div>
@@ -112,7 +113,9 @@ function open(entry: ShikiRelatedEntry): void {
                 (entry.shikiAnime.kind || '').toUpperCase()
               }}</template>
             </div>
-            <div class="chrono-title">{{ entry.shikiAnime.name }}</div>
+            <div class="chrono-title" :title="nameTooltip(entry.shikiAnime.name, entry.names)">
+              {{ shownName(entry.shikiAnime.name, entry.names) }}
+            </div>
             <div
               v-if="entry.watchStatus || (!entry.smotretAnime && !entry.isCurrent)"
               class="chrono-tags"

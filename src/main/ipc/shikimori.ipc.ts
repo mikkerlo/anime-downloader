@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron'
+import { mergeNames } from '@shared/anime-title'
 import { CHANNELS, EVENT_CHANNELS } from '@shared/ipc/channels'
 import { SHIKIMORI_ORIGIN } from '@shared/shikimori'
 import * as shikimori from '../shikimori'
@@ -214,6 +215,7 @@ export function register({
     const rates = store.get('shikimoriUserRates') as {
       rate: { target_id?: number; status: shikimori.ShikiUserRateStatus; score: number }
       shikiAnime?: { id: number; name: string; russian: string }
+      smotretAnime?: AnimeSearchResult | null
     }[]
     const detailsCache = store.get('shikimoriAnimeDetails') as Record<
       string,
@@ -284,7 +286,11 @@ export function register({
         continue
       }
       const seedTitle = e.shikiAnime?.russian || e.shikiAnime?.name || 'a show you rated'
-      const seed = { title: seedTitle, score: e.rate.score }
+      const seed = {
+        title: seedTitle,
+        names: mergeNames(e.smotretAnime?.titles, shikimori.shikimoriNames(e.shikiAnime)),
+        score: e.rate.score
+      }
       for (const s of similar) {
         if (excludedIds.has(s.id)) continue
         const existing = candidatesByMal.get(s.id)
@@ -294,6 +300,7 @@ export function register({
           candidatesByMal.set(s.id, {
             malId: s.id,
             title: s.russian || s.name,
+            names: shikimori.shikimoriNames(s),
             posterUrl: absoluteImage(s.image.preview || s.image.x96 || s.image.original),
             kind: s.kind,
             communityScore: Number(s.score) || 0,
@@ -322,6 +329,7 @@ export function register({
           candidatesByMal.set(a.id, {
             malId: a.id,
             title: a.russian || a.name,
+            names: shikimori.shikimoriNames(a),
             posterUrl: absoluteImage(a.image.preview || a.image.x96 || a.image.original),
             kind: a.kind,
             communityScore: Number(a.score) || 0,
@@ -384,10 +392,12 @@ export function register({
         malId: r.malId,
         animeId: smotret?.id ?? null,
         title: r.title,
+        names: mergeNames(smotret?.titles, r.names),
         posterUrl: smotret?.posterUrlSmall || r.posterUrl,
         kind: r.kind,
         communityScore: r.communityScore,
         reason: inAiringRow ? `Airing now · ${r.reason}` : r.reason,
+        ...(r.reasonSeed ? { reasonSeed: r.reasonSeed } : {}),
         ...(inAiringRow ? { airing: true } : {})
       }
     }

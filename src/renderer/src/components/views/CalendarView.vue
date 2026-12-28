@@ -6,6 +6,7 @@ import { useLibraryStore } from '../../stores/library';
 import { useOfflineStore } from '../../stores/offline';
 import { useTrackersStore } from '../../stores/trackers';
 import { formatAgo } from '../../utils';
+import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
@@ -383,9 +384,16 @@ onBeforeUnmount(() => {
                 :class="{ clickable: entry.animeId !== null }"
                 @click="handleClick(entry)"
               >
-                <img :src="entry.posterUrl" :alt="entry.name" class="cal-poster" loading="lazy" />
+                <img
+                  :src="entry.posterUrl"
+                  :alt="shownName(entry.name, entry.names)"
+                  class="cal-poster"
+                  loading="lazy"
+                />
                 <div class="ce-text">
-                  <div class="ce-title" :title="entry.name">{{ entry.name }}</div>
+                  <div class="ce-title" :title="nameTooltip(entry.name, entry.names)">
+                    {{ shownName(entry.name, entry.names) }}
+                  </div>
                   <div class="ce-meta">
                     Ep {{ entry.episodeInt }} · {{ formatTime(entry.nextEpisodeAt) }}
                   </div>

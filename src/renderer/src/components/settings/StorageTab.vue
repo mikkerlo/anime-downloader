@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted, onActivated, type Ref } from 'vue';
 import { ROOT_KEYS } from '@shared/storage-roots';
 import { useSettingsAutosave } from '../../composables/use-settings-autosave';
+import { useStoredNames } from '../../composables/use-title-language';
 import { usePrimaryTrackerLabel } from '../../composables/use-primary-tracker-label';
 import { formatBytes } from '../../utils';
 import SettingsGroup from './SettingsGroup.vue';
@@ -139,6 +140,13 @@ const cleanupPending = ref<CleanupCandidate[] | null>(null);
 const cleanupLogExpanded = ref(false);
 const snoozedEntries = ref<{ animeId: number; animeName: string }[]>([]);
 const snoozedLoading = ref(false);
+
+// `animeName` is the folder, which Delete needs; the rows show the title's name (#859).
+const { nameOf } = useStoredNames(() => [
+  ...(storageUsage.value?.perAnime ?? []).map((a) => a.animeId),
+  ...cleanupLog.value.map((e) => e.animeId),
+  ...(cleanupPending.value ?? []).map((c) => c.animeId)
+]);
 
 let unsubMoveToCold: Unsubscribe | null = null;
 let unsubUsageProgress: Unsubscribe | null = null;
@@ -844,7 +852,7 @@ watch(autoCleanupDays, (val) => {
           <div v-for="anime in storageUsage.perAnime" :key="anime.animeId" class="usage-anime">
             <div class="usage-anime-row" @click="toggleAnimeExpand(anime.animeId)">
               <img v-if="anime.posterUrlSmall" :src="anime.posterUrlSmall" class="usage-poster" />
-              <div class="usage-anime-name">{{ anime.animeName }}</div>
+              <div class="usage-anime-name">{{ nameOf(anime.animeId, anime.animeName) }}</div>
               <div class="usage-anime-meta">
                 <span>{{ anime.fileCount }} file(s)</span>
                 <span class="usage-anime-size">{{ formatBytes(anime.bytes) }}</span>
@@ -931,7 +939,7 @@ watch(autoCleanupDays, (val) => {
           <div v-if="cleanupLogExpanded" class="cleanup-log-list">
             <div v-for="(entry, i) in cleanupLog" :key="i" class="cleanup-log-row">
               <span class="cleanup-log-time">{{ formatRelativeTime(entry.ranAt) }}</span>
-              <span class="cleanup-log-name">{{ entry.animeName }}</span>
+              <span class="cleanup-log-name">{{ nameOf(entry.animeId, entry.animeName) }}</span>
               <span class="cleanup-log-ep">Ep {{ entry.episodeInt }}</span>
               <span class="cleanup-log-size">{{ formatBytes(entry.bytes) }}</span>
             </div>
@@ -1000,7 +1008,7 @@ watch(autoCleanupDays, (val) => {
             :key="`${c.animeId}:${c.episodeInt}`"
             class="cleanup-modal-row"
           >
-            <span class="cleanup-modal-name">{{ c.animeName }}</span>
+            <span class="cleanup-modal-name">{{ nameOf(c.animeId, c.animeName) }}</span>
             <span class="cleanup-modal-ep">Ep {{ c.episodeInt }}</span>
             <span class="cleanup-modal-size">{{ formatBytes(c.bytes) }}</span>
           </div>

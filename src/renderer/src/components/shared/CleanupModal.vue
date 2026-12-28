@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { formatBytes } from '../../utils';
+import { shownName } from '../../composables/use-title-language';
 import { usePrimaryTrackerLabel } from '../../composables/use-primary-tracker-label';
 
 const props = defineProps<{
   animeId: number;
+  // The key for its files; the heading shows one of `names` (#859).
   animeName: string;
+  names?: TitleNames;
 }>();
 
 const emit = defineEmits<{
@@ -64,7 +67,7 @@ function cancel(): void {
 <template>
   <div class="cleanup-backdrop" @click.self="cancel">
     <div class="cleanup-modal">
-      <div class="cleanup-title">Clean up «{{ animeName }}»?</div>
+      <div class="cleanup-title">Clean up «{{ shownName(animeName, names) }}»?</div>
       <p v-if="sizeLoading" class="cleanup-hint">Calculating disk usage…</p>
       <template v-else>
         <p v-if="fileCount === 0" class="cleanup-hint">No local files found for this anime.</p>

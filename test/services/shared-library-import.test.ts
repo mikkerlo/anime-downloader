@@ -113,6 +113,15 @@ describe('the plan', () => {
     expect(plan.rejected).toEqual([{ key: FRIEREN, label: '.. — 1 серия', reason: UNSAFE_NAME }])
     expect(plan.titles.map((t) => t.animeId)).toEqual([202])
   })
+
+  it('a rejected item is listed under the title’s name', async () => {
+    env = makeImportEnv(
+      { shownName: () => 'Shown' },
+      { editDrive: (d) => setMetaTitle(d, 101, '..') }
+    )
+    const plan = await env.svc.plan({ libraryId: FIXTURE_LIBRARY_ID, animeIds: null })
+    expect(plan.rejected).toEqual([{ key: FRIEREN, label: 'Shown — 1 серия', reason: UNSAFE_NAME }])
+  })
 })
 
 describe('copying', () => {
@@ -292,6 +301,21 @@ describe('duplicates: ask, showing both sizes', () => {
     expect(fs.readFileSync(local)).toEqual(fs.readFileSync(path.join(env.drive, FRIEREN_MP4)))
     const eps = read<Record<string, unknown>>('downloadedEpisodes')
     expect(Object.keys(eps).filter((k) => k.startsWith('101:1'))).toEqual([FRIEREN])
+  })
+
+  it('labels show the title’s name; the file is found and kept under its name on disk (#859)', async () => {
+    const shownName = (animeId: number, name: string): string => `Shown ${animeId} for ${name}`
+    env = makeImportEnv({ shownName })
+    const local = localFile(env, FRIEREN_DIR, `${FRIEREN_FILE}.mp4`, 612)
+    env.store.set('downloadedEpisodes', { [FRIEREN]: entry(9001, 'Crunchyroll') })
+    const j = await startOk(env, [FRIEREN])
+    await until(() => job(env).status === 'waiting-duplicate', 'the prompt')
+    const label = `${shownName(101, FRIEREN_DIR)} — 1 серия`
+    expect(job(env).duplicate).toMatchObject({ label, localSize: 612 })
+    await env.svc.resolveDuplicate(j.jobId, { choice: 'keep', applyToAll: false })
+    await env.svc.settled(j.jobId)
+    expect(job(env).kept).toEqual([{ key: FRIEREN, label, reason: KEPT_LOCAL }])
+    expect(fs.statSync(local).size).toBe(612)
   })
 
   it('Replace over another translation: its files and registry entries go', async () => {

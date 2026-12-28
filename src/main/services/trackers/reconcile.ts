@@ -421,12 +421,16 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     })
   }
 
-  function display(scope: ReadScope, malId: number): { title: string; poster: string | null } {
+  function display(
+    scope: ReadScope,
+    malId: number
+  ): { title: string; names?: TitleNames; poster: string | null } {
     const found = scope.rows.get(malId)
     if (!found) return { title: `#${malId}`, poster: null }
     const e = found.t.rateCache.entryOf(found.row)
     return {
       title: e.anime.title || e.smotretAnime?.title || `#${malId}`,
+      names: e.anime.names,
       poster: e.anime.poster ?? e.smotretAnime?.posterUrlSmall ?? null
     }
   }
@@ -504,6 +508,7 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
         malId: null,
         category: 'unmatched',
         title: u.title,
+        names: u.names,
         poster: u.poster,
         primary: null,
         other: u.values,

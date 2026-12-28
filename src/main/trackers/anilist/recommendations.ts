@@ -18,6 +18,7 @@ import { CANONICAL_RELATIONS } from '../chronology'
 import type { RecommendationSource, SeedRead, SourceCandidate } from '../recommendations'
 import { ANILIST_RELATION_MAP, anilistKind } from './related'
 import {
+  namesOf,
   titleOf,
   type AniListCachedRow,
   type AniListDetails,
@@ -49,6 +50,7 @@ export function anilistCandidateOf(m: AniListRecommendationMedia): SourceCandida
   return {
     malId: m.idMal,
     title: titleOf(m as AniListMedia),
+    names: namesOf(m as AniListMedia),
     posterUrl: m.coverImage?.large ?? '',
     kind: anilistKind(m.format),
     communityScore: typeof average === 'number' && average > 0 ? average / 10 : 0,

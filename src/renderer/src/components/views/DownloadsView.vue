@@ -8,6 +8,7 @@ import { useImportStore } from '../../stores/import';
 import ExportJobCard from '../shared-library/ExportJobCard.vue';
 import ImportJobCard from '../shared-library/ImportJobCard.vue';
 import { formatBytes, formatSpeed, formatEta } from '../../utils';
+import { useStoredNames } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const downloadsStore = useDownloadsStore();
@@ -15,6 +16,8 @@ const downloadsStore = useDownloadsStore();
 const scrollRoot = ref<HTMLElement | null>(null);
 useScrollRestoration(scrollRoot, 'downloads:');
 const { groups } = storeToRefs(downloadsStore);
+// A group's `animeName` is its folder; the card shows the title's name (#859).
+const { nameOf } = useStoredNames(() => groups.value.map((g) => g.animeId));
 // Shared Library export jobs (#574) and copies to this PC (#579) sit above the download queue.
 const { jobs: exportJobs } = storeToRefs(useExportStore());
 const { jobs: importJobs } = storeToRefs(useImportStore());
@@ -235,7 +238,7 @@ async function mergeFinished(): Promise<void> {
                 </svg>
               </div>
               <div class="dl-head-info">
-                <span class="dl-title">{{ g.animeName }}</span>
+                <span class="dl-title">{{ nameOf(g.animeId, g.animeName) }}</span>
                 <span class="dl-ep">{{ g.episodeLabel }} · {{ g.quality }}p</span>
               </div>
               <span class="dl-status" :class="groupStatus(g)">{{ statusLabel(g) }}</span>

@@ -126,6 +126,8 @@ export interface EpisodeCompletionDeps {
    * `Notification`.
    */
   notify: (title: string, body: string) => void
+  /** The title's name to show (`shownTitle`, #859); `animeName` is its name on disk. */
+  shownName: (animeId: number, animeName: string) => string
 }
 
 export interface EpisodeCompletionHandlers {
@@ -168,7 +170,8 @@ export function createEpisodeCompletionHandlers(
     getFfmpegInfo,
     getFfmpegPath,
     getFfprobePath,
-    notify
+    notify,
+    shownName
   } = deps
 
   async function finalizeDeferredEpisodes(): Promise<void> {
@@ -292,7 +295,7 @@ export function createEpisodeCompletionHandlers(
       }
       const mode = store.get('notificationMode')
       if (mode === 'each') {
-        notify('Download complete', `${animeName} — ${episodeLabel}`)
+        notify('Download complete', `${shownName(animeId, animeName)} — ${episodeLabel}`)
       }
       // With autoMerge off, the .mp4 is the final artifact — trigger here.
       // With autoMerge on, the merge-complete hook triggers against the .mkv
@@ -325,7 +328,7 @@ export function createEpisodeCompletionHandlers(
     }
     const mode = store.get('notificationMode')
     if (mode === 'each') {
-      notify('Merge complete', `${animeName} — ${episodeLabel}`)
+      notify('Merge complete', `${shownName(animeId, animeName)} — ${episodeLabel}`)
     }
     if (animeId > 0) skipAnalysisService.scheduleAutoSkipAnalysis(animeId, animeName)
   }

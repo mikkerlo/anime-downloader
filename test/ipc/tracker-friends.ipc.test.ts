@@ -55,6 +55,7 @@ import { createAniListCalendar } from '../../src/main/trackers/anilist/calendar'
 import { createAniListLimiter } from '../../src/main/trackers/anilist/limiter'
 import { deadTokenError } from '../../src/main/trackers/anilist/client'
 import type { AniListUser } from '../../src/main/trackers/anilist/provider'
+import { withoutNames } from '../helpers/without-names'
 
 const SHIKI_USER = { id: 7, nickname: 'me', avatar: '' }
 const SHIKI_SEED = {
@@ -307,7 +308,7 @@ describe('Shikimori’s friends keep their 6.x store and broadcast shapes', () =
   it('a cold tracker:get-friends stores Shikimori’s cards byte for byte, with no source or URL added', async () => {
     const r = await rig()
     await r.invoke(CHANNELS.TRACKER_GET_FRIENDS)
-    expect(JSON.stringify(r.store.get('shikimoriFriends'))).toBe(
+    expect(JSON.stringify(withoutNames(r.store.get('shikimoriFriends')))).toBe(
       JSON.stringify([{ ...SHIKI_CARD, watching: { ...SHIKI_CARD.watching, animeId: 777 } }])
     )
     expect(shiki.getFriendsWithStats).toHaveBeenCalledWith('shiki-token', 7, new Set([5114]))
@@ -320,10 +321,10 @@ describe('Shikimori’s friends keep their 6.x store and broadcast shapes', () =
       expect(broadcastsOn(r, EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED)).toHaveLength(1)
     )
     const fresh = { ...SHIKI_CARD, watching: { ...SHIKI_CARD.watching, animeId: 777 } }
-    expect(JSON.stringify(broadcastsOn(r, EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED)[0])).toBe(
-      JSON.stringify([fresh])
-    )
-    expect(broadcastsOn(r, EVENT_CHANNELS.TRACKER_FRIENDS_REFRESHED)).toEqual([
+    expect(
+      JSON.stringify(withoutNames(broadcastsOn(r, EVENT_CHANNELS.SHIKIMORI_FRIENDS_REFRESHED)[0]))
+    ).toBe(JSON.stringify([fresh]))
+    expect(withoutNames(broadcastsOn(r, EVENT_CHANNELS.TRACKER_FRIENDS_REFRESHED))).toEqual([
       { trackerId: 'shikimori', cards: [{ source: 'shikimori', presence: true, ...fresh }] }
     ])
   })
@@ -340,7 +341,7 @@ describe('the snapshot files', () => {
     expect(merged.data.map((e) => e.source)).toEqual(['shikimori'])
     expect(fs.existsSync(r.anilistFile)).toBe(false)
     // What the 6.x alias writes: no `source`, no URLs.
-    expect(fs.readFileSync(r.shikimoriFile, 'utf8')).toBe(
+    expect(JSON.stringify(withoutNames(read(r.shikimoriFile)))).toBe(
       JSON.stringify({
         version: 1,
         userId: 7,

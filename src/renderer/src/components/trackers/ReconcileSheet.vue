@@ -7,6 +7,7 @@ import {
   useTrackersStore,
   type TrackerReconcilePick
 } from '../../stores/trackers';
+import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { LAYER } from '../overlay-layers';
 
 // The reconcile review (#708): the reviewed tracker's list against the
@@ -347,7 +348,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
         >
           <img v-if="row.poster" class="poster" :src="row.poster" alt="" />
           <div class="row-body">
-            <div class="row-title">{{ row.title }}</div>
+            <div class="row-title" :title="nameTooltip(row.title, row.names)">
+              {{ shownName(row.title, row.names) }}
+            </div>
             <div class="sides">
               <div class="side">
                 <span class="side-label">{{ primaryLabel }}</span>

@@ -146,7 +146,7 @@ const positiveId = (v: unknown): number | undefined =>
 function titlesOf(v: unknown): AnimeSearchResult['titles'] {
   if (!isRecord(v)) return {}
   const out: AnimeSearchResult['titles'] = {}
-  for (const k of ['ru', 'romaji', 'ja'] as const) {
+  for (const k of ['ru', 'romaji', 'ja', 'en'] as const) {
     const t = text(v[k])
     if (t !== undefined) out[k] = t
   }
@@ -172,12 +172,12 @@ function attachedTitle(
   const title = text(sr?.title) ?? name
   if (title === undefined) return null
   const metaTitles = isRecord(meta.titles) ? meta.titles : {}
+  const en = text(metaTitles.en)
   const names = [
     title,
     name,
     ...Object.values(titlesOf(sr?.titles)),
-    ...Object.values(titlesOf(metaTitles)),
-    text(metaTitles.en)
+    ...Object.values(titlesOf(metaTitles))
   ].filter((t): t is string => t !== undefined)
   const genres = (Array.isArray(meta.genres) ? meta.genres : [])
     .map((g) => (isRecord(g) ? text(g.title) : undefined))
@@ -191,7 +191,10 @@ function attachedTitle(
       anime: {
         id: animeId,
         title,
-        titles: sr ? titlesOf(sr.titles) : titlesOf(metaTitles),
+        // A drive's search record has no English name; `meta.titles` does (#859).
+        titles: sr
+          ? { ...titlesOf(sr.titles), ...(en !== undefined ? { en } : {}) }
+          : titlesOf(metaTitles),
         // The drive's poster URL is untrusted: the card reads this library's snapshot poster.
         posterUrlSmall: sharedPosterUrl(libraryId, animeId),
         numberOfEpisodes: count(sr?.numberOfEpisodes) ?? episodes,
@@ -283,6 +286,7 @@ export function buildCorpus(snapshot: LocalSearchSnapshot): LocalCorpusEntry[] {
         titles.ru,
         titles.romaji,
         titles.ja,
+        titles.en,
         ...drives.flatMap((d) => d.names)
       ]),
       genreFields: toFields(genres)

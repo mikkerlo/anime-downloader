@@ -35,6 +35,7 @@ import {
 } from '@shared/shared-library-export';
 import { formatBytes } from '../../utils';
 import { useExportStore } from '../../stores/export';
+import { useStoredNames } from '../../composables/use-title-language';
 import ExportTree from './ExportTree.vue';
 import { allKeys, prefetchEstimate, toPrefetch, toSelection } from './export-selection';
 
@@ -141,11 +142,13 @@ const modeHelp = computed(() => {
 const preflight = computed(() =>
   planPreflight.value ? preflightForSelection(planPreflight.value, selected.value) : null
 );
+const { nameOf } = useStoredNames(() => titles.value.map((t) => t.animeId));
 const itemLabels = computed(() => {
   const out = new Map<string, string>();
   for (const t of titles.value) {
+    const name = nameOf(t.animeId, t.name);
     for (const tr of t.translations) {
-      for (const ep of tr.episodes) out.set(ep.key, `${t.name} — ${ep.label} (${tr.author})`);
+      for (const ep of tr.episodes) out.set(ep.key, `${name} — ${ep.label} (${tr.author})`);
     }
   }
   return out;

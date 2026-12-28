@@ -87,6 +87,13 @@ kind, episodes, episodesAired, status }, smotretAnime, native }`.
   lookup fills them in; the cache hits keep their join.
 - **Shikimori's `anime.title` is `russian || name`**, the app's display rule;
   `name` stays available as `native.anime.name`.
+- **`anime.names`** (#859) holds the smotret join's names, then what the
+  tracker has for a missing one (`mergeNames`): Shikimori's `russian` and
+  `name`, AniList's `romaji` and `english`, MyAnimeList's `title` as romaji.
+  `title` stays the one string caches always had. What main builds from an
+  entry (calendar, For You, friends, related, reconcile) carries `names` too,
+  and the screen picks one. A payload cached before this has no `names` and
+  shows its string until it is refreshed.
 - **`anime.poster` is an absolute URL, or null.** Shikimori's is the Home
   rail's pick (#698): `preview`, then `x96`, then `original`, with a relative
   path prefixed with `SHIKIMORI_ORIGIN`. AniList's and MAL's are absolute

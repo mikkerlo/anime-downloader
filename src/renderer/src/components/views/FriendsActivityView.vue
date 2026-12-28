@@ -16,6 +16,7 @@ import { useTrackersStore } from '../../stores/trackers';
 import { useOfflineStore } from '../../stores/offline';
 import { formatAgo } from '../../utils';
 import { ipcErrorText } from '../../lib/ipc-error';
+import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
@@ -374,11 +375,17 @@ onMounted(() => {
 
               <button v-if="f.watching" class="fc-watching" @click="openWatching(f)">
                 <div class="fc-poster">
-                  <img :src="f.watching.image" :alt="f.watching.title" loading="lazy" />
+                  <img
+                    :src="f.watching.image"
+                    :alt="shownName(f.watching.title, f.watching.names)"
+                    loading="lazy"
+                  />
                 </div>
                 <div class="fc-w-body">
                   <div class="fc-w-label">{{ watchLabel(f.watching.status) }}</div>
-                  <div class="fc-w-title">{{ f.watching.title }}</div>
+                  <div class="fc-w-title" :title="nameTooltip(f.watching.title, f.watching.names)">
+                    {{ shownName(f.watching.title, f.watching.names) }}
+                  </div>
                   <div class="fc-w-ep mono">
                     EP {{ f.watching.episode
                     }}{{ f.watching.total ? ` / ${f.watching.total}` : '' }}
@@ -491,7 +498,7 @@ onMounted(() => {
                   </button>
                   <strong v-else>{{ entry.friendNickname }}</strong>
                   <button v-if="entry.smotretAnime" class="feed-link" @click="openActivity(entry)">
-                    {{ entry.animeName }}
+                    {{ shownName(entry.animeName, entry.names) }}
                   </button>
                   <button
                     v-else-if="externalTitleUrl(entry)"
@@ -499,21 +506,23 @@ onMounted(() => {
                     data-testid="feed-external"
                     @click="openExternal(externalTitleUrl(entry)!)"
                   >
-                    {{ entry.animeName }}
+                    {{ shownName(entry.animeName, entry.names) }}
                   </button>
-                  <span v-else class="feed-link-static">{{ entry.animeName }}</span>
+                  <span v-else class="feed-link-static">{{
+                    shownName(entry.animeName, entry.names)
+                  }}</span>
                 </div>
                 <div class="feed-detail">{{ stripHtml(entry.description) }}</div>
               </div>
               <button
                 v-if="entry.smotretAnime"
                 class="feed-poster"
-                :title="entry.animeName"
+                :title="nameTooltip(entry.animeName, entry.names)"
                 @click="openActivity(entry)"
               >
                 <img
                   :src="entry.smotretAnime.posterUrlSmall || entry.animeImage"
-                  :alt="entry.animeName"
+                  :alt="shownName(entry.animeName, entry.names)"
                   loading="lazy"
                 />
               </button>

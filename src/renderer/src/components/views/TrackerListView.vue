@@ -11,6 +11,7 @@ import { LIST_META, listColor, listLabel } from '../../lib/list-status';
 import { useLibraryStore } from '../../stores/library';
 import { useShikimoriStore } from '../../stores/shikimori';
 import { useTrackersStore } from '../../stores/trackers';
+import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 
 const libraryStore = useLibraryStore();
@@ -483,10 +484,19 @@ watch(
                     </svg>
                   </span>
                   <div class="act-poster">
-                    <img :src="posterUrl(entry)" :alt="entry.anime.title" loading="lazy" />
+                    <img
+                      :src="posterUrl(entry)"
+                      :alt="shownName(entry.anime.title, entry.anime.names)"
+                      loading="lazy"
+                    />
                   </div>
                   <div class="act-body">
-                    <div class="act-title">{{ entry.anime.title }}</div>
+                    <div
+                      class="act-title"
+                      :title="nameTooltip(entry.anime.title, entry.anime.names)"
+                    >
+                      {{ shownName(entry.anime.title, entry.anime.names) }}
+                    </div>
                     <div class="act-detail">
                       <span
                         class="chip"
@@ -555,14 +565,19 @@ watch(
                 <div class="poster-wrap">
                   <img
                     :src="posterUrl(entry)"
-                    :alt="entry.anime.title"
+                    :alt="shownName(entry.anime.title, entry.anime.names)"
                     class="poster"
                     loading="lazy"
                   />
                   <div class="unavailable-badge">Not available</div>
                 </div>
                 <div class="acard-info">
-                  <div class="acard-title" :title="entry.anime.title">{{ entry.anime.title }}</div>
+                  <div
+                    class="acard-title"
+                    :title="nameTooltip(entry.anime.title, entry.anime.names)"
+                  >
+                    {{ shownName(entry.anime.title, entry.anime.names) }}
+                  </div>
                   <div class="acard-meta">
                     <span v-if="entry.anime.kind">{{ entry.anime.kind }}</span>
                     <span v-if="entry.anime.episodes">· {{ entry.anime.episodes }} ep</span>

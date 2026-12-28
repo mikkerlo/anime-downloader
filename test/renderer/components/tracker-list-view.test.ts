@@ -6,6 +6,7 @@ import TrackerListView from '../../../src/renderer/src/components/views/TrackerL
 import { useLibraryStore } from '../../../src/renderer/src/stores/library'
 import { useShikimoriStore } from '../../../src/renderer/src/stores/shikimori'
 import { shikimoriRateCache } from '../../../src/main/trackers/shikimori.provider'
+import { setTitleLanguage } from '../../../src/renderer/src/composables/use-title-language'
 import { SHIKIMORI_ORIGIN } from '../../../src/shared/shikimori'
 import shikimoriRows from '../../fixtures/tracker-list/shikimori-rows.json'
 import mainDom from '../../fixtures/tracker-list/shikimori-6.19.0-dom.json'
@@ -219,12 +220,19 @@ function norm(el: Element): string {
   return clone.outerHTML
 }
 
+/** Without the tooltips on titles: they list all the names since #859. */
+const withoutTooltips = (html: string): string =>
+  html.replace(/(<div class="(?:act|acard)-title") title="[^"]*"/g, '$1')
+
 beforeEach(() => {
   setActivePinia(createPinia())
+  // What this page showed before the title language (#859).
+  setTitleLanguage('russian')
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
+  setTitleLanguage(undefined)
 })
 
 describe('TrackerListView: a Shikimori primary, as ShikimoriView was', () => {
@@ -282,10 +290,10 @@ describe('TrackerListView: a Shikimori primary, as ShikimoriView was', () => {
     const w = await mountView()
 
     expect(norm(w.find('header').element)).toBe(mainDom.header)
-    expect(norm(w.find('.body').element)).toBe(mainDom.toWatch)
+    expect(withoutTooltips(norm(w.find('.body').element))).toBe(withoutTooltips(mainDom.toWatch))
     await filterSelect(w).setValue('')
     await flushPromises()
-    expect(norm(w.find('.body').element)).toBe(mainDom.all)
+    expect(withoutTooltips(norm(w.find('.body').element))).toBe(withoutTooltips(mainDom.all))
   })
 
   it('card titles are russian || name, posters image.original made absolute, To Watch as before', async () => {

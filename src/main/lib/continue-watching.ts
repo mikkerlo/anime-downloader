@@ -1,3 +1,4 @@
+import { mergeNames } from '@shared/anime-title'
 import type { AnimeSearchResult, AnimeDetail, EpisodeSummary } from '../smotret-api'
 import type { AnimeCacheEntry } from '../services/anime-cache'
 import type { TrackerRateEntry } from '../trackers/types'
@@ -34,6 +35,7 @@ export interface ContinueWatchingEntry {
   kind: 'resume' | 'next'
   animeId: number
   animeName: string
+  names?: TitleNames
   posterUrl: string
   episodeInt: string
   episodeLabel: string
@@ -150,12 +152,14 @@ export function buildContinueWatchingEntries(state: ContinueWatchingInputs): Con
   }
 
   for (const [animeId, val] of bestByAnime) {
-    const { name, poster } = entryToNamePoster(localResolve(animeId, state))
+    const local = localResolve(animeId, state)
+    const { name, poster } = entryToNamePoster(local)
     resumeKeys.add(`${animeId}`)
     entries.push({
       kind: 'resume',
       animeId,
       animeName: name,
+      names: mergeNames(local?.titles),
       posterUrl: poster,
       episodeInt: val.episodeInt,
       episodeLabel: episodeLabelFor(animeId, val.episodeInt, state.cache),
@@ -208,10 +212,8 @@ export function buildContinueWatchingEntries(state: ContinueWatchingInputs): Con
     const animeId = smotret?.id ?? 0
     if (animeId && resumeKeys.has(String(animeId))) continue
     const fallbackName = r.anime.title
-    const resolved = entryToNamePoster(
-      animeId ? localResolve(animeId, state, malId) : null,
-      fallbackName
-    )
+    const local = animeId ? localResolve(animeId, state, malId) : null
+    const resolved = entryToNamePoster(local, fallbackName)
     // The tracker's poster, already absolute (the codec's pick).
     let poster = resolved.poster
     if (!poster && r.anime.poster) poster = r.anime.poster
@@ -221,6 +223,7 @@ export function buildContinueWatchingEntries(state: ContinueWatchingInputs): Con
       kind: 'next',
       animeId,
       animeName: resolved.name,
+      names: mergeNames(local?.titles, smotret?.titles, r.anime.names),
       posterUrl: poster,
       episodeInt: String(next),
       episodeLabel: animeId
@@ -275,6 +278,7 @@ export function finalizeContinueWatchingEntries(
     if (!e.animeName) {
       e.animeName = meta.titles?.ru || meta.titles?.romaji || meta.title || e.nameFallback || ''
     }
+    e.names = mergeNames(meta.titles, e.names)
     // Always prefer a smotret-anime poster when we have one — it overrides
     // the (potentially broken) tracker fallback.
     const fetchedPoster = meta.posterUrlSmall || meta.posterUrl

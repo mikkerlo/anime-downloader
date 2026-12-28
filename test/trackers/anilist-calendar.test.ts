@@ -68,6 +68,7 @@ describe('anilistCalendarEntries', () => {
       malId: 52991,
       animeId: null,
       name: "Frieren: Beyond Journey's End",
+      names: { romaji: 'Sousou no Frieren', en: "Frieren: Beyond Journey's End" },
       posterUrl: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587.jpg',
       kind: 'tv',
       episodeInt: '5',

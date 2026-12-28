@@ -35,7 +35,10 @@ export type PlayerPayload = {
   filePath: string
   streamUrl: string
   subtitleContent: string
+  // The title's name on disk: the key for its files and the Watch Together name.
   animeName: string
+  // For the title bar (#859).
+  names?: TitleNames
   episodeLabel: string
   availableStreams: PlayerStream[]
   translationId: number

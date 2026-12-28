@@ -28,6 +28,7 @@ import {
   type SourceCandidate
 } from '../recommendations'
 import {
+  malNames,
   malRateCache,
   type MalCachedDetails,
   type MalCachedRow,
@@ -69,6 +70,7 @@ export function malCandidateOf(n: MalRecommendationNode): SourceCandidate | null
   return {
     malId: n.node.id,
     title: n.node.title ?? '',
+    names: malNames(n.node),
     posterUrl: posterOf(n.node.main_picture),
     kind: null,
     communityScore: 0,
@@ -82,6 +84,7 @@ export function malAiringCandidateOf(n: MalRankedNode): SourceCandidate | null {
   return {
     malId: n.id,
     title: n.title ?? '',
+    names: malNames(n),
     posterUrl: posterOf(n.main_picture),
     kind: n.media_type ?? null,
     communityScore: typeof n.mean === 'number' ? n.mean : 0,

@@ -322,6 +322,10 @@ describe('listEntries', () => {
       updatedAt: Date.parse('2026-05-01T12:00:00.000+03:00'),
       anime: {
         title: 'Стальной алхимик: Братство',
+        names: {
+          ru: 'Стальной алхимик: Братство',
+          romaji: 'Fullmetal Alchemist: Brotherhood'
+        },
         // The Home rail's pick (#698): preview first, absolute on the Shikimori origin.
         poster: `${SHIKIMORI_ORIGIN}/system/animes/preview/5114.jpg`,
         // The list page's pick (#707): original, as 6.0.21's ShikimoriView.

@@ -58,6 +58,8 @@ export interface SharedLibraryImportDeps {
   /** The download root, and the cold root when cold storage is set up. */
   localRoots: () => { hot: string; cold: string | null }
   sanitizeFilename: (name: string) => string
+  /** The title's name to show in labels (`shownTitle`, #859); its name on disk by default. */
+  shownName?: (animeId: number, nameOnDisk: string) => string
   mergeStatus: (translationId: number) => string | null
   presence: Pick<PlayerPresenceService, 'isOpen' | 'onRelease'>
   broadcast: (job: ImportJobView) => void
@@ -164,7 +166,10 @@ export function createSharedLibraryImportService(
     return { ok: true, root: lib.root, name: lib.name, manifest, metas }
   }
 
+  const shownName = deps.shownName ?? ((_id: number, name: string) => name)
+
   const source = {
+    shownName,
     localAnime: (animeId: number): AnimeSearchResult | null => playerRecordFrom({ get }, animeId)
   }
 
@@ -211,9 +216,16 @@ export function createSharedLibraryImportService(
   function view(job: ImportJob): ImportJobView {
     const rec = job.rec
     const files = jobFiles(rec)
+    // Once per title: a long list of failures names the same few.
+    const names = new Map<number, string>()
+    const shown = (item: ImportItem): string => {
+      const name = names.get(item.animeId) ?? shownName(item.animeId, item.title)
+      names.set(item.animeId, name)
+      return name
+    }
     const label = (key: string): string => {
       const item = rec.items.find((i) => i.key === key)
-      return item ? job.labelOf(item) : key
+      return item ? `${shown(item)} — ${item.label}` : key
     }
     const list = (m: Record<string, string>): ImportJobView['failed'] =>
       Object.entries(m).map(([key, reason]) => ({ key, label: label(key), reason }))
@@ -468,6 +480,7 @@ export function createSharedLibraryImportService(
       localEntries,
       mergeStatus: deps.mergeStatus,
       sanitizeFilename: deps.sanitizeFilename,
+      shownName,
       register: async (item, dropKeys) => {
         const { infos, metas } = await titles()
         await register(job.rec, infos, metas, item, dropKeys)

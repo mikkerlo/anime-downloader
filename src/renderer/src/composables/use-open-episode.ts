@@ -117,6 +117,7 @@ export function useOpenEpisode(): {
       playerStore.openPlayer({
         ...source,
         animeName,
+        names: anime.titles,
         episodeLabel: target.episodeInt,
         translationId,
         translations: targetEp.translations,

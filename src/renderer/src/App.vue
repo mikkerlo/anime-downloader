@@ -8,6 +8,7 @@ import { useSettingsStore } from './stores/settings';
 import { useSyncplayStore } from './stores/syncplay';
 import { useShikimoriStore } from './stores/shikimori';
 import { useKeyboardShortcuts, type ShortcutAction } from './composables/keyboard-shortcuts';
+import { loadTitleLanguage, shownName } from './composables/use-title-language';
 import { useNavInputs } from './composables/use-nav-inputs';
 import Sidebar from './components/shared/Sidebar.vue';
 import CleanupModal from './components/shared/CleanupModal.vue';
@@ -36,6 +37,9 @@ import { foundText, newerReplicaText, useSharedLibrariesStore } from './stores/s
 import { useSyncStore } from './stores/sync';
 import { useTrackersStore } from './stores/trackers';
 import { formatBytes } from './utils';
+
+// Asked for before any view asks for its titles.
+void loadTitleLanguage();
 
 const libraryStore = useLibraryStore();
 const playerStore = usePlayerStore();
@@ -124,11 +128,12 @@ useNavInputs({
 const cleanupToast = ref<{
   animeId: number;
   animeName: string;
+  names?: TitleNames;
   bytes: number;
   files: number;
   loading: boolean;
 } | null>(null);
-const cleanupModal = ref<{ animeId: number; animeName: string } | null>(null);
+const cleanupModal = ref<{ animeId: number; animeName: string; names?: TitleNames } | null>(null);
 let cleanupToastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function dismissCleanupToast(): void {
@@ -142,12 +147,14 @@ function dismissCleanupToast(): void {
 async function handleCleanupPrompt(data: {
   animeId: number;
   animeName: string;
+  names?: TitleNames;
   malId: number;
 }): Promise<void> {
   dismissCleanupToast();
   cleanupToast.value = {
     animeId: data.animeId,
     animeName: data.animeName,
+    names: data.names,
     bytes: 0,
     files: 0,
     loading: true
@@ -171,7 +178,8 @@ function openCleanupModalFromToast(): void {
   if (!cleanupToast.value) return;
   cleanupModal.value = {
     animeId: cleanupToast.value.animeId,
-    animeName: cleanupToast.value.animeName
+    animeName: cleanupToast.value.animeName,
+    names: cleanupToast.value.names
   };
   dismissCleanupToast();
 }
@@ -244,6 +252,7 @@ onBeforeUnmount(() => {
       :stream-url="playerState.streamUrl"
       :subtitle-content="playerState.subtitleContent"
       :anime-name="playerState.animeName"
+      :names="playerState.names"
       :episode-label="playerState.episodeLabel"
       :available-streams="playerState.availableStreams"
       :translation-id="playerState.translationId"
@@ -260,11 +269,14 @@ onBeforeUnmount(() => {
       v-if="cleanupModal"
       :anime-id="cleanupModal.animeId"
       :anime-name="cleanupModal.animeName"
+      :names="cleanupModal.names"
       @closed="closeCleanupModal"
     />
     <div v-if="cleanupToast" class="cleanup-toast">
       <div class="cleanup-toast-body">
-        <div class="cleanup-toast-title">✓ You finished «{{ cleanupToast.animeName }}»</div>
+        <div class="cleanup-toast-title">
+          ✓ You finished «{{ shownName(cleanupToast.animeName, cleanupToast.names) }}»
+        </div>
         <div class="cleanup-toast-size">
           <template v-if="cleanupToast.loading">Calculating size…</template>
           <template v-else-if="cleanupToast.files === 0">No local files</template>

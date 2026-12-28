@@ -22,9 +22,12 @@
 import { randomUUID } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
+import { displayTitle, type NamedAnime } from '@shared/anime-title'
 import { EVENT_CHANNELS } from '@shared/ipc/channels'
 import * as shikimoriApi from '../../shikimori'
+import { shikimoriNames } from '../../shikimori'
 import { isNetworkError } from '../../lib/errors'
+import { storedTitleLanguage } from '../../lib/title-names'
 import { createMutex } from '../../lib/async-mutex'
 import { inspectLibrary, readMeta } from '../../lib/shared-library/read'
 import { isTrackerOwner, ownerKey, ownerOf, sameOwnerKey } from '../../lib/shared-library/owner'
@@ -939,7 +942,7 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
       if (!m.result.titles[id]?.starred || library[id] || downloaded[id]) continue
       const meta = await readMeta(lib.root, Number(id)).catch(() => null)
       if (meta?.status === 'ok' && meta.meta.searchResult) {
-        searchResults.set(id, toAnimeSearchResult(meta.meta.searchResult))
+        searchResults.set(id, toAnimeSearchResult(meta.meta.searchResult, meta.meta.titles))
       }
     }
     const patches: { malId: number; values: Partial<Record<SyncRateField, number | string>> }[] = []
@@ -1609,6 +1612,8 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
     )
   }
 
+  const shown = (a: NamedAnime): string => displayTitle(a, storedTitleLanguage(store))
+
   function titleInfo(animeId: string): SyncConflictItem['title'] {
     if (animeId.startsWith('mal:')) return { ...titleOfMalInfo(Number(animeId.slice(4))) }
     const library = store.get<Record<string, AnimeSearchResult> | undefined>('library') ?? {}
@@ -1633,7 +1638,7 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
           | undefined) ?? undefined
     }
     return a
-      ? { name: a.title, poster: a.posterUrlSmall ?? null, episodes: a.numberOfEpisodes ?? null }
+      ? { name: shown(a), poster: a.posterUrlSmall ?? null, episodes: a.numberOfEpisodes ?? null }
       : { name: `#${animeId}`, poster: null, episodes: null }
   }
 
@@ -1647,8 +1652,10 @@ export function createSyncRunner(deps: SyncRunnerDeps): SyncRunner {
       store.get<Record<string, { id?: number }> | undefined>('malIdMap')?.[String(malId)]?.id ??
       other?.smotretAnime?.id
     if (id !== undefined) return titleInfo(String(id))
-    const name = (cached?.shikiAnime as { name?: string } | null)?.name ?? other?.anime?.title
-    return { name: name ?? `MAL ${malId}`, poster: null, episodes: null }
+    const shiki = cached?.shikiAnime as { name?: string; russian?: string } | null | undefined
+    const title = shiki?.name ?? other?.anime?.title ?? `MAL ${malId}`
+    const titles = shiki ? shikimoriNames(shiki) : other?.anime?.names
+    return { name: shown({ title, titles }), poster: null, episodes: null }
   }
 
   const historyNames: HistoryNames = {

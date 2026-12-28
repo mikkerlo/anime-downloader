@@ -86,6 +86,7 @@ export function usePlayFromDrive(): {
       streamUrl: '',
       subtitleContent: found.subtitleContent || '',
       animeName,
+      names: title.anime.titles,
       episodeLabel: ep.episodeInt,
       availableStreams: [],
       translationId: item.translationId,

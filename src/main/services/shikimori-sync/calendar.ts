@@ -4,6 +4,7 @@
 // watching / rewatching / planned titles in `shikimoriUserRates`, cached in the
 // sync service's calendar snapshot with the shared TTL and offline rules.
 
+import { mergeNames } from '@shared/anime-title'
 import * as shikimori from '../../shikimori'
 import { SHIKIMORI_ORIGIN } from '@shared/shikimori'
 import type { StorageService } from '../../store/types'
@@ -101,6 +102,7 @@ export function createShikimoriCalendar(deps: ShikimoriCalendarDeps): ShikimoriC
         malId,
         animeId: smotret?.id ?? null,
         name: c.anime.russian || c.anime.name,
+        names: mergeNames(smotret?.titles, shikimori.shikimoriNames(c.anime)),
         posterUrl,
         kind: c.anime.kind,
         episodeInt: String(c.next_episode ?? c.anime.episodes_aired + 1),

@@ -111,6 +111,10 @@ describe('trackerRates.primaryEntries (#698)', () => {
       updatedAt: Date.parse('2026-05-01T09:00:00.000Z'),
       anime: {
         title: 'Стальной алхимик: Братство',
+        names: {
+          ru: 'Стальной алхимик: Братство',
+          romaji: 'Fullmetal Alchemist: Brotherhood'
+        },
         // The Home rail's pick: the preview, absolute.
         poster: `${SHIKIMORI_ORIGIN}/p/5114.jpg`,
         // The list page's pick (#707): the original, absolute.

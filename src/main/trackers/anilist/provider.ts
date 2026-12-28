@@ -13,6 +13,7 @@
 // - `native` is the `MediaList` row as read; the cache codec writes
 //   `anilistUserRates` from it, never from the normalized fields.
 
+import { mergeNames } from '@shared/anime-title'
 import type { RateValues } from '../../lib/shikimori-rate'
 import type { AnimeSearchResult } from '../../smotret-api'
 import type { StorageService } from '../../store/types'
@@ -285,9 +286,19 @@ export function titleOf(media: AniListMedia | null | undefined): string {
   return media?.title?.english || media?.title?.romaji || ''
 }
 
-function animeOf(media: AniListMedia | null | undefined): TrackerRateEntryPayload['anime'] {
+/** AniList has no Russian name (#859). */
+export function namesOf(media: AniListMedia | null | undefined): TitleNames {
+  const { romaji, english } = media?.title ?? {}
+  return { ...(romaji ? { romaji } : {}), ...(english ? { en: english } : {}) }
+}
+
+function animeOf(
+  media: AniListMedia | null | undefined,
+  smotretAnime: AnimeSearchResult | null
+): TrackerRateEntryPayload['anime'] {
   return {
     title: titleOf(media),
+    names: mergeNames(smotretAnime?.titles, namesOf(media)),
     poster: media?.coverImage?.large ?? null,
     // `large` is the biggest cover the queries ask for.
     posterOriginal: media?.coverImage?.large ?? null,
@@ -553,7 +564,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
         remoteId: typeof row.entry.id === 'number' ? row.entry.id : null,
         values: rateValuesOf(row.entry, shift),
         updatedAt: updatedAtMs(row.entry.updatedAt),
-        anime: animeOf(row.entry.media),
+        anime: animeOf(row.entry.media, row.smotretAnime ?? null),
         smotretAnime: row.smotretAnime ?? null
       }) satisfies TrackerRateEntryPayload
   }
@@ -718,6 +729,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
         unkeyed.push({
           remoteId: e.id,
           title: titleOf(e.media),
+          names: namesOf(e.media),
           poster: e.media?.coverImage?.large ?? null,
           values: rateValuesOf(e, shift)
         })
@@ -750,7 +762,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
         remoteId: e.id,
         values: rateValuesOf(e, shift),
         updatedAt: updatedAtMs(e.updatedAt),
-        anime: animeOf(e.media),
+        anime: animeOf(e.media, smotret[malId] ?? null),
         smotretAnime: smotret[malId] ?? null,
         native: e
       }

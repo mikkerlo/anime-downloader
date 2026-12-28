@@ -1,11 +1,11 @@
 import * as fs from 'fs'
-import { displayTitle } from '@shared/anime-title'
 import { filenameAliases } from '@shared/filename'
 import * as path from 'path'
 import { ipcMain } from 'electron'
 import { CHANNELS } from '@shared/ipc/channels'
 import { sanitizeFilename } from '../download-manager'
 import { dropDownloadedEpisodesForAnime } from '../lib/downloaded-episodes'
+import { shownTitle } from '../lib/title-names'
 import type { AppDeps } from './index'
 import type { AnimeSearchResult } from '../smotret-api'
 
@@ -61,7 +61,7 @@ export function register({
     const out: Record<string, { animeName: string }> = {}
     for (const id of Object.keys(snoozed)) {
       const entry = downloaded[id] || lib[id] || recent[id]
-      out[id] = { animeName: entry ? displayTitle(entry) : `Anime ${id}` }
+      out[id] = { animeName: shownTitle(store, Number(id), entry?.title || `Anime ${id}`) }
     }
     return out
   })

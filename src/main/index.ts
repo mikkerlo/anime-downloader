@@ -12,7 +12,7 @@ import {
   globalShortcut,
   powerSaveBlocker
 } from 'electron'
-import { displayTitle, fileTitleOf } from '@shared/anime-title'
+import { displayTitle, fileTitleOf, mergeNames } from '@shared/anime-title'
 import { filenameAliases } from '@shared/filename'
 import { EVENT_CHANNELS } from '@shared/ipc/channels'
 import { join } from 'path'
@@ -48,6 +48,7 @@ import { SmotretApi } from './smotret-api'
 import { createMalIdLookup } from './lib/mal-id-lookup'
 import { parseEpisodeFromFilename } from './lib/filename'
 import { createEpisodeCompletionHandlers, isMergeExpected } from './lib/episode-completion'
+import { shownTitle, storedTitleLanguage } from './lib/title-names'
 import { createFfmpegStatus } from './lib/ffmpeg-status'
 import { installShikimoriReferer } from './lib/shikimori-images'
 import { appCommandToNav } from './lib/nav-commands'
@@ -338,6 +339,7 @@ async function maybeBroadcastCleanupPrompt(
   broadcastToAll(EVENT_CHANNELS.CLEANUP_PROMPT, {
     animeId: sa.id,
     animeName: fileTitleOf(sa),
+    names: mergeNames(sa.titles),
     malId
   })
 }
@@ -795,6 +797,10 @@ syncRunner = createSyncRunner({
   refreshRates: () => void runnerRateRefresh()
 })
 
+/** The name labels show for a title that may only be on an attached drive (#859). */
+const shownNameOf = (animeId: number, nameOnDisk: string): string =>
+  shownTitle(store, animeId, nameOnDisk, attachedLibraryService.list())
+
 // Export to a Shared Library (#574). Reads the merge status lazily, so the
 // manager can be constructed later in `bootstrap()`.
 const sharedLibraryExport = createSharedLibraryExportService({
@@ -802,6 +808,7 @@ const sharedLibraryExport = createSharedLibraryExportService({
   store,
   scanEpisodeFiles: fileScanner.scanEpisodeFilesAsync,
   sanitizeFilename,
+  shownName: shownNameOf,
   mergeStatus: (translationId) => downloadManager.getMergeStatus(translationId),
   presence: playerPresenceService,
   // Every connected account (#714): the export creates or takes over a
@@ -867,6 +874,7 @@ const sharedLibraryImport = createSharedLibraryImportService({
     cold: coldStorageService.isAdvanced() ? coldStorageService.getColdStorageDir() || null : null
   }),
   sanitizeFilename,
+  shownName: shownNameOf,
   mergeStatus: (translationId) => downloadManager.getMergeStatus(translationId),
   presence: playerPresenceService,
   broadcast: (job) => broadcastToAll(EVENT_CHANNELS.IMPORT_JOB_UPDATED, job),
@@ -982,7 +990,13 @@ registerTrackerRatesSteps(prepareOffline, {
 })
 prepareOffline.registerStep(
   createMetadataStep(
-    metadataDeps({ store, isCachable: isCachableAnime, smotretApi, animeCacheService })
+    metadataDeps({
+      store,
+      isCachable: isCachableAnime,
+      smotretApi,
+      animeCacheService,
+      displayName: (anime) => displayTitle(anime, storedTitleLanguage(store))
+    })
   )
 )
 prepareOffline.registerStep(
@@ -994,11 +1008,13 @@ prepareOffline.registerStep(
       getFfprobePath,
       probeDuration,
       sanitizeFilename,
-      displayName: displayTitle
+      displayName: (anime) => displayTitle(anime, storedTitleLanguage(store))
     })
   )
 )
-prepareOffline.registerStep(createAttachedIntegrityStep(attachedLibraryService))
+prepareOffline.registerStep(
+  createAttachedIntegrityStep({ ...attachedLibraryService, shownName: shownNameOf })
+)
 prepareOffline.registerStep(
   createLibrarySyncStep({
     list: () => attachedLibraryService.list(),
@@ -1217,7 +1233,8 @@ async function bootstrap(): Promise<void> {
     getFfmpegInfo: () => ffmpegStatus.get(),
     getFfmpegPath,
     getFfprobePath,
-    notify: showBackgroundNotification
+    notify: showBackgroundNotification,
+    shownName: (animeId, animeName) => shownTitle(store, animeId, animeName)
   })
   // Watch-while-downloading (#63): when the player releases a file, finish any
   // episode whose .part → final rename (and merge) was deferred under the lock.

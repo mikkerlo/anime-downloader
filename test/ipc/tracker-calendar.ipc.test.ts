@@ -318,6 +318,7 @@ describe('tracker:get-calendar with AniList the source', () => {
       malId: 10_101,
       animeId: null,
       name: '#10101',
+      names: { romaji: '#10101' },
       posterUrl: 'https://s4.anilist.co/cover/101.jpg',
       kind: 'tv',
       episodeInt: '5',

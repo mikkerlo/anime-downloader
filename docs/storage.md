@@ -104,7 +104,7 @@ Every other provider's display snapshots go to their own file in the same shape 
 
 ### Download names and the 255-byte component limit
 
-The `T` a download is written under is `fileTitleOf(anime)` (`src/shared/anime-title.ts`, #859): romaji, then Russian, then `title`. It is also the key that finds, cancels and deletes those files, and the file name a Watch Together room sees, so it doesn't know `titles.en` and must never follow a setting: another answer would strand what is already on disk. The name on screen is `displayTitle` in the same file. `test/file-title-guard.test.ts` fails on a copy of the rule anywhere else.
+The `T` a download is written under is `fileTitleOf(anime)` (`src/shared/anime-title.ts`, #859): romaji, then Russian, then `title`. It is also the key that finds, cancels and deletes those files, and the file name a Watch Together room sees, so it doesn't know `titles.en` and must never follow a setting: another answer would strand what is already on disk. The name on screen is `displayTitle` in the same file, which follows `titleLanguage` ([renderer.md](./renderer.md) § Title names). `test/file-title-guard.test.ts` fails on a copy of the rule anywhere else.
 
 `sanitizeFilename` (`src/shared/filename.ts`, shared by main and renderer, one rule on every platform) builds the `{T}/{T} - NN [Author].ext` names. NTFS, ext4 and APFS each cap one path **component** at 255 (UTF-16 units on Windows, bytes elsewhere), and a title appears in both the folder and the file name. Node reaches long whole paths on Windows through `\\?\`, so the whole-path 260 limit is not what fails; a file component of 256+ is (`ENOENT` on Windows, `ENAMETOOLONG` elsewhere).
 

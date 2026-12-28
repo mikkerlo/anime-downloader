@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
+import { becauseYouLiked } from '@shared/anime-title';
 import { TRACKER_LABELS } from '@shared/trackers/labels';
 import { useLibraryStore } from '../../stores/library';
 import { useTrackersStore } from '../../stores/trackers';
+import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
+
+// The reason's seed in the chosen language (#859). A feed cached before it had
+// `reasonSeed`, and every other reason, is main's own sentence.
+function reasonOf(rec: RecommendationEntry): string {
+  if (!rec.reasonSeed) return rec.reason;
+  const reason = becauseYouLiked(shownName(rec.reasonSeed.title, rec.reasonSeed.names));
+  return rec.airing ? `Airing now · ${reason}` : reason;
+}
 
 const libraryStore = useLibraryStore();
 // Back/Forward restores this page's scroll (#805).
@@ -146,7 +156,12 @@ onMounted(() => load());
               @click="open(rec)"
             >
               <div class="poster-wrap">
-                <img :src="rec.posterUrl" :alt="rec.title" class="poster" loading="lazy" />
+                <img
+                  :src="rec.posterUrl"
+                  :alt="shownName(rec.title, rec.names)"
+                  class="poster"
+                  loading="lazy"
+                />
                 <span v-if="rec.airing" class="airing-badge">Airing</span>
                 <span v-if="rec.communityScore > 0" class="score-badge"
                   >★ {{ scoreLabel(rec.communityScore) }}</span
@@ -156,8 +171,10 @@ onMounted(() => load());
                 >
               </div>
               <div class="acard-info">
-                <div class="acard-title" :title="rec.title">{{ rec.title }}</div>
-                <div class="rec-reason" :title="rec.reason">{{ rec.reason }}</div>
+                <div class="acard-title" :title="nameTooltip(rec.title, rec.names)">
+                  {{ shownName(rec.title, rec.names) }}
+                </div>
+                <div class="rec-reason" :title="reasonOf(rec)">{{ reasonOf(rec) }}</div>
               </div>
             </div>
           </div>

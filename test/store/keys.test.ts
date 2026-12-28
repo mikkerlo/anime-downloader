@@ -53,6 +53,7 @@ describe('PERSISTED_STORE_KEYS', () => {
     'skipFingerprintCache',
     'enableLocalSkipDetection',
     'calendarView',
+    'titleLanguage',
     'syncplay',
     'syncplayPassword',
     'mp4StreamingStats',

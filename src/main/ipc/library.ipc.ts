@@ -1,10 +1,11 @@
 import { ipcMain } from 'electron'
 import { CHANNELS } from '@shared/ipc/channels'
+import { storedNames } from '../lib/title-names'
 import type { AppDeps } from './index'
 import type { AnimeSearchResult } from '../smotret-api'
 import { localClock, stampMembership, stampPriorityOrder, updateSyncMeta } from '../store/sync-meta'
 
-export function register({ store, animeCacheService }: AppDeps): void {
+export function register({ store, animeCacheService, attachedLibraryService }: AppDeps): void {
   const readLib = (): Record<string, AnimeSearchResult> =>
     store.get('library') as Record<string, AnimeSearchResult>
   const readDownloaded = (): Record<string, AnimeSearchResult> =>
@@ -75,6 +76,16 @@ export function register({ store, animeCacheService }: AppDeps): void {
       const key = String(id)
       result[id] = { starred: !!lib[key], downloaded: !!downloaded[key] }
     }
+    return result
+  })
+
+  // For a screen that holds a title's id and its name on disk only: Downloads,
+  // the Storage tab, the auto-download list (#859). A title only a drive has
+  // (Copy to this PC) is named by the drive's snapshot.
+  ipcMain.handle(CHANNELS.LIBRARY_GET_NAMES, (_event, ids: number[]) => {
+    const result: Record<number, TitleNames> = {}
+    const drives = attachedLibraryService.list()
+    for (const id of ids) result[id] = storedNames(store, id, drives)
     return result
   })
 

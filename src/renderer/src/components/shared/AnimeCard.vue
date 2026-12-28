@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { displayTitle } from '@shared/anime-title';
+import { nameTooltip, shownTitle } from '../../composables/use-title-language';
 import { getPosterSrc, POSTER_SCHEME } from '../../utils';
 import { useLibraryStore } from '../../stores/library';
 import type { CardListRate } from '../../stores/trackers';
@@ -123,7 +123,7 @@ const statusTitle = computed(() =>
         class="select-box"
         data-testid="card-select"
         :checked="selected"
-        :aria-label="`Select ${anime.title}`"
+        :aria-label="`Select ${shownTitle(anime)}`"
         @click.stop
         @change="emit('toggleSelect', anime)"
       />
@@ -131,7 +131,7 @@ const statusTitle = computed(() =>
       <img
         v-else
         :src="posterSrc"
-        :alt="anime.title"
+        :alt="shownTitle(anime)"
         class="poster"
         loading="lazy"
         @error="onPosterError"
@@ -185,7 +185,9 @@ const statusTitle = computed(() =>
       </button>
     </div>
     <div class="acard-info">
-      <div class="acard-title" :title="anime.title">{{ displayTitle(anime) }}</div>
+      <div class="acard-title" :title="nameTooltip(anime.title, anime.titles)">
+        {{ shownTitle(anime) }}
+      </div>
       <div class="acard-meta">
         <span v-if="anime.typeTitle">{{ anime.typeTitle }}</span>
         <span v-if="anime.year"> · {{ anime.year }}</span>

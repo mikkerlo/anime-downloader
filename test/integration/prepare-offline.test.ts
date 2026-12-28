@@ -139,7 +139,8 @@ describe('auto-merge sees an ffmpeg the binaries step installed, without a resta
       getFfmpegInfo: () => ffmpegStatus.get(),
       getFfmpegPath: () => (installed ? '/bin/ffmpeg' : ''),
       getFfprobePath: () => (installed ? '/bin/ffprobe' : ''),
-      notify: () => {}
+      notify: () => {},
+      shownName: (_id, name) => name
     })
     await handlers.handleEpisodeComplete({
       animeName: 'Show',
@@ -292,7 +293,8 @@ describe('step 3: library metadata (stub smotret server)', () => {
       getAnime: (id) => api.getAnime(id),
       getEpisodesBatch: (ids) => api.getEpisodesBatch(ids),
       refreshAnimeDetail: (id, d) => cache.refreshAnimeDetail(id, d),
-      updateEpisodes: (id, d) => cache.updateEpisodes(id, d)
+      updateEpisodes: (id, d) => cache.updateEpisodes(id, d),
+      displayName: (a) => a.titles?.romaji || a.title
     })
     const posterFile = (id: number): string => cache.getPosterCachePath(id)
     return { store, cache, step, posterFile }
@@ -1101,12 +1103,14 @@ describe('steps 5 and 6: Shared Libraries (fixture library)', () => {
     return { svc, root }
   }
 
+  const shownName = (animeId: number): string => `Shown ${animeId}`
+
   it('an item deleted from the drive and one truncated to the wrong size are reported; the tree is unchanged', async () => {
     const { svc, root } = await attached()
     fs.unlinkSync(path.join(root, 'Dungeon Meshi', 'Dungeon Meshi - 01 [AniLibria].mkv'))
     fs.truncateSync(path.join(root, 'Frieren~3f2a1c', 'Frieren~3f2a1c - 01 [Crunchyroll].mp4'), 10)
     const before = mtimeSnapshot(root)
-    const out = await createAttachedIntegrityStep(svc).run(ctx())
+    const out = await createAttachedIntegrityStep({ ...svc, shownName }).run(ctx())
     expect(out.status).toBe('warning')
     const texts = out.details.map((d) => d.text)
     expect(texts.some((t) => /episode 1 \(AniLibria\): missing on the drive$/.test(t))).toBe(true)
@@ -1115,19 +1119,21 @@ describe('steps 5 and 6: Shared Libraries (fixture library)', () => {
         /episode 1 \(Crunchyroll\): the file's size doesn't match the library$/.test(t)
       )
     ).toBe(true)
+    // The title's name to show, not its folder on the drive (#859).
+    for (const t of texts) expect(t).toMatch(/: Shown \d+ episode/)
     expect(mtimeSnapshot(root)).toEqual(before)
   })
 
   it('an intact library is ok', async () => {
     const { svc } = await attached()
-    const out = await createAttachedIntegrityStep(svc).run(ctx())
+    const out = await createAttachedIntegrityStep({ ...svc, shownName }).run(ctx())
     expect(out.status).toBe('ok')
   })
 
   it('an unplugged library is "Drive not connected"', async () => {
     const { svc, root } = await attached()
     svc.markUnavailable(FIXTURE_LIBRARY_ID, root)
-    const out = await createAttachedIntegrityStep(svc).run(ctx())
+    const out = await createAttachedIntegrityStep({ ...svc, shownName }).run(ctx())
     expect(out.details).toEqual([
       { text: `${svc.list()[0].name}: Drive not connected`, status: 'skipped' }
     ])
@@ -1175,7 +1181,7 @@ describe('steps 5 and 6: Shared Libraries (fixture library)', () => {
     })
     const runAll = vi.fn()
     svc.registerStep(
-      createAttachedIntegrityStep({ list: () => [], items: () => [], checkItem: vi.fn() })
+      createAttachedIntegrityStep({ list: () => [], items: () => [], checkItem: vi.fn(), shownName })
     )
     svc.registerStep(createLibrarySyncStep({ list: () => [], runAll }))
     svc.start()

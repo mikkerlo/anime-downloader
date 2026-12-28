@@ -62,6 +62,16 @@ export interface ShikiAnimeRateEntry {
   }
 }
 
+/** Shikimori's two names. `name` is MAL's main title: romaji, for most titles (#859). */
+export function shikimoriNames(
+  anime: { russian?: string | null; name?: string | null } | null | undefined
+): TitleNames {
+  return {
+    ...(anime?.russian ? { ru: anime.russian } : {}),
+    ...(anime?.name ? { romaji: anime.name } : {})
+  }
+}
+
 export class ShikiApiError extends Error {
   constructor(
     message: string,
@@ -559,6 +569,7 @@ export interface ShikiFriendActivity {
   friendAvatar: string
   malId: number
   animeName: string
+  names?: TitleNames
   animeImage: string
   description: string
   createdAt: string
@@ -589,6 +600,7 @@ async function getFriendHistory(
       friendAvatar: friend.avatar,
       malId: entry.target.id,
       animeName: entry.target.russian || entry.target.name,
+      names: shikimoriNames(entry.target),
       animeImage: img.startsWith('http') ? img : `${shikimoriOrigin()}${img}`,
       description: entry.description,
       createdAt: entry.created_at
@@ -646,6 +658,7 @@ export interface ShikiFriendWatching {
   // Resolved smotret-anime id for in-app navigation; null when not in catalog.
   animeId: number | null
   title: string
+  names?: TitleNames
   image: string
   episode: number
   total: number
@@ -694,6 +707,7 @@ export function buildFriendCard(
       malId: pick.anime.id,
       animeId: null,
       title: pick.anime.russian || pick.anime.name,
+      names: shikimoriNames(pick.anime),
       image: img.startsWith('http') ? img : `${shikimoriOrigin()}${img}`,
       episode: pick.episodes,
       total: pick.anime.episodes,

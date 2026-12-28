@@ -13,6 +13,7 @@ import {
 import { useSharedLibrariesStore } from '../../stores/shared-libraries';
 import { usePlayerEngineStore } from '../../stores/player-engine';
 import { useAnime4K } from '../../composables/use-anime4k';
+import { shownName } from '../../composables/use-title-language';
 import { useMpvEngine } from '../../composables/use-mpv-engine';
 import { usePlayerKeyboard, type PlayerAction } from '../../composables/use-player-keyboard';
 import { useSubtitles } from '../../composables/use-subtitles';
@@ -67,6 +68,7 @@ const props = defineProps<{
   streamUrl: string;
   subtitleContent: string;
   animeName: string;
+  names?: TitleNames;
   episodeLabel: string;
   availableStreams: { height: number; url: string }[];
   translationId: number;
@@ -3860,7 +3862,7 @@ const bufferedProgress = computed(() => {
     <transition name="fade">
       <PlayerTitleBar
         v-show="showControls"
-        :anime-name="animeName"
+        :anime-name="shownName(animeName, names)"
         :subtitle="playerSubtitle"
         :prefetch-in-flight="prefetchInFlight"
         @close="emit('close')"

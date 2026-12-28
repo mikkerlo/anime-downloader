@@ -276,6 +276,7 @@ export const CHANNELS = {
   LIBRARY_GET: 'library-get',
   LIBRARY_GET_PRIORITY: 'library-get-priority',
   LIBRARY_GET_STATUS: 'library-get-status',
+  LIBRARY_GET_NAMES: 'library-get-names',
   LIBRARY_HAS: 'library-has',
   LIBRARY_IS_DOWNLOADED: 'library-is-downloaded',
   LIBRARY_SET_PRIORITY: 'library-set-priority',

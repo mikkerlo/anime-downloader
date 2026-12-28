@@ -20,6 +20,7 @@
 // or a switch while a build is in flight drops its result, and a read after a
 // re-login starts its own build. `docs/trackers.md` § For You.
 
+import { mergeNames } from '@shared/anime-title'
 import {
   buildTasteProfile,
   filterOutRated,
@@ -62,6 +63,7 @@ export interface RecommendationSeed {
   malId: number
   /** The source tracker's normalized `anime.title`. */
   title: string
+  names?: TitleNames
   score: number
 }
 
@@ -168,6 +170,7 @@ export function seedsOf(rates: readonly RecommendationRate[]): RecommendationSee
     .map((r) => ({
       malId: r.malId,
       title: r.anime?.title || 'a show you rated',
+      names: r.anime?.names,
       score: r.values.score
     }))
 }
@@ -254,7 +257,7 @@ export function createTrackerRecommendations(
     for (const seed of seeds) {
       const read = readBySeed.get(seed.malId)
       if (!read) continue
-      const provenance = { title: seed.title, score: seed.score }
+      const provenance = { title: seed.title, names: seed.names, score: seed.score }
       for (const c of read.candidates) {
         if (excluded(c)) continue
         const existing = candidatesByMal.get(c.malId)
@@ -301,10 +304,12 @@ export function createTrackerRecommendations(
         malId: r.malId,
         animeId: smotret?.id ?? null,
         title: r.title,
+        names: mergeNames(smotret?.titles, r.names),
         posterUrl: smotret?.posterUrlSmall || r.posterUrl,
         kind: r.kind,
         communityScore: r.communityScore,
         reason: inAiringRow ? `Airing now · ${r.reason}` : r.reason,
+        ...(r.reasonSeed ? { reasonSeed: r.reasonSeed } : {}),
         ...(inAiringRow ? { airing: true } : {})
       }
     }

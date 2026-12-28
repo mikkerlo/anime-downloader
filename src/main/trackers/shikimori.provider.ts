@@ -4,6 +4,7 @@
 // calls through the module namespace, so a `vi.mock` of `../shikimori`
 // intercepts every call.
 
+import { mergeNames } from '@shared/anime-title'
 import * as shikimori from '../shikimori'
 import { SHIKIMORI_ORIGIN } from '../../shared/shikimori'
 import { rateValues } from '../lib/shikimori-rate'
@@ -116,7 +117,7 @@ export const shikimoriRateCache: TrackerRateCacheCodec<
       remoteId: typeof row.rate.id === 'number' ? row.rate.id : null,
       values: rateValues(row.rate),
       updatedAt: parseUpdatedAt(row.rate.updated_at),
-      anime: animeOf(row.shikiAnime),
+      anime: animeOf(row.shikiAnime, row.smotretAnime ?? null),
       smotretAnime: row.smotretAnime ?? null
     } satisfies TrackerRateEntryPayload
   }
@@ -208,11 +209,13 @@ function absolute(img: string | undefined): string | null {
 
 // A cached row from an older version can lack `shikiAnime`.
 function animeOf(
-  anime: shikimori.ShikiAnimeRateEntry['anime'] | undefined
+  anime: shikimori.ShikiAnimeRateEntry['anime'] | undefined,
+  smotretAnime: AnimeSearchResult | null
 ): TrackerRateEntryPayload['anime'] {
   return {
     // The app's display rule: the Russian title, else the romaji name.
     title: anime?.russian || anime?.name || '',
+    names: mergeNames(smotretAnime?.titles, shikimori.shikimoriNames(anime)),
     poster: posterOf(anime?.image),
     // The list page's pick (#707): `original`, as 6.0.21's ShikimoriView showed it.
     posterOriginal: absolute(anime?.image?.original),
@@ -234,7 +237,7 @@ function toRateEntry(
     remoteId: row.id,
     values: rateValues(row),
     updatedAt: parseUpdatedAt(row.updated_at),
-    anime: animeOf(row.anime),
+    anime: animeOf(row.anime, smotretAnime),
     smotretAnime,
     native: row
   }

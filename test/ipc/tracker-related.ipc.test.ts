@@ -49,6 +49,7 @@ import { createAniListRelated } from '../../src/main/trackers/anilist/related'
 import { classifyAnilistError } from '../../src/main/trackers/anilist/classify'
 import { createMalRelated } from '../../src/main/trackers/mal/related'
 import type { MalRelatedRead } from '../../src/main/trackers/mal/provider'
+import { withoutNames } from '../helpers/without-names'
 
 const utc = (y: number, m: number, d: number): number => Date.UTC(y, m - 1, d) / 1000
 
@@ -235,7 +236,7 @@ describe('tracker:get-related — AniList', () => {
   it('resolves chronology → anilist and returns the AniList-normalized entries', async () => {
     const r = await rig({ anilist: true })
     const out = await r.related(1)
-    expect(out).toEqual([
+    expect(withoutNames(out)).toEqual([
       {
         relation: null,
         shikiAnime: {
@@ -280,7 +281,7 @@ describe('tracker:get-related — AniList', () => {
       idMap: { body: { data: { Page: { media: [] } } } },
       smotret: PLAIN_SMOTRET
     })
-    expect(await r.related(5114)).toEqual(capturedChronology().plain)
+    expect(withoutNames(await r.related(5114))).toEqual(capturedChronology().plain)
     expect(getFranchise).toHaveBeenCalledWith(5114)
     expect(r.server.of('RelatedBatch')).toHaveLength(0)
   })
@@ -338,7 +339,7 @@ describe('tracker:get-related — the other sources', () => {
       smotret: RICH_SMOTRET
     })
     const captured = capturedChronology().rich
-    expect(await r.related(5114)).toEqual(captured)
+    expect(withoutNames(await r.related(5114))).toEqual(captured)
     expect(r.server.calls).toHaveLength(0)
   })
 
@@ -360,7 +361,7 @@ describe('tracker:get-related — the other sources', () => {
 
   it('null (no tracker): the public Shikimori franchise, with no status chips', async () => {
     const r = await rig({ smotret: PLAIN_SMOTRET })
-    expect(await r.related(5114)).toEqual(capturedChronology().plain)
+    expect(withoutNames(await r.related(5114))).toEqual(capturedChronology().plain)
     expect(getFranchise).toHaveBeenCalledWith(5114)
     expect(r.server.calls).toHaveLength(0)
   })

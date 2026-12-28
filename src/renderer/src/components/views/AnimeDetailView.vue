@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
-import { displayTitle, fileTitleOf } from '@shared/anime-title';
+import { fileTitleOf } from '@shared/anime-title';
+import { otherNames, shownTitle } from '../../composables/use-title-language';
 import { getPosterSrc, POSTER_SCHEME } from '../../utils';
 import { storeToRefs } from 'pinia';
 import CleanupModal from '../shared/CleanupModal.vue';
@@ -70,7 +71,7 @@ const fallbackSnapshot = computed<AnimeSearchResult | null>(
     null
 );
 const fallbackTitle = computed(() =>
-  fallbackSnapshot.value ? displayTitle(fallbackSnapshot.value) : `Title #${props.animeId}`
+  fallbackSnapshot.value ? shownTitle(fallbackSnapshot.value) : `Title #${props.animeId}`
 );
 const fallbackPoster = computed(() =>
   fallbackSnapshot.value?.posterUrlSmall
@@ -657,7 +658,7 @@ watch(
   { immediate: true }
 );
 
-/** The key for this title's files; the heading shows `displayTitle` (#859). */
+/** The key for this title's files; the heading shows `shownTitle` (#859). */
 function fileTitle(): string {
   return anime.value ? fileTitleOf(anime.value) : '';
 }
@@ -754,7 +755,7 @@ const ratings = computed(() =>
         </div>
         <div class="detail-top">
           <div class="detail-poster">
-            <img :src="posterSrc" :alt="anime.title" @error="onPosterError" />
+            <img :src="posterSrc" :alt="shownTitle(anime)" @error="onPosterError" />
           </div>
           <div class="detail-meta">
             <button
@@ -801,7 +802,7 @@ const ratings = computed(() =>
                 />
               </svg>
             </button>
-            <h1>{{ displayTitle(anime) }}</h1>
+            <h1>{{ shownTitle(anime) }}</h1>
             <button
               v-if="sharedStore.canSyncTitle(animeId)"
               class="btn btn-ghost btn-sm"
@@ -812,8 +813,13 @@ const ratings = computed(() =>
             >
               {{ sharedStore.syncing.includes(`title:${animeId}`) ? 'Syncing…' : 'Sync now' }}
             </button>
-            <div v-if="anime.titles?.romaji || anime.titles?.ja" class="detail-romaji">
-              {{ anime.titles.romaji || anime.titles.ja }}
+            <div
+              v-for="name in otherNames(anime)"
+              :key="name"
+              class="detail-other-name"
+              data-testid="detail-other-name"
+            >
+              {{ name }}
             </div>
             <div class="detail-tags">
               <span v-if="savedBadge" class="chip saved" data-testid="saved-offline-badge">{{
@@ -1123,7 +1129,7 @@ const ratings = computed(() =>
       <div class="detail-hero">
         <div class="detail-top">
           <div class="detail-poster">
-            <img :src="attachedAnime.posterUrlSmall" :alt="attachedAnime.title" />
+            <img :src="attachedAnime.posterUrlSmall" :alt="shownTitle(attachedAnime)" />
           </div>
           <div class="detail-meta">
             <button
@@ -1156,7 +1162,7 @@ const ratings = computed(() =>
                 />
               </svg>
             </button>
-            <h1>{{ attachedAnime.title }}</h1>
+            <h1>{{ shownTitle(attachedAnime) }}</h1>
             <button
               v-if="sharedStore.canSyncTitle(animeId)"
               class="btn btn-ghost btn-sm"
@@ -1168,10 +1174,12 @@ const ratings = computed(() =>
               {{ sharedStore.syncing.includes(`title:${animeId}`) ? 'Syncing…' : 'Sync now' }}
             </button>
             <div
-              v-if="attachedAnime.titles?.romaji || attachedAnime.titles?.ja"
-              class="detail-romaji"
+              v-for="name in otherNames(attachedAnime)"
+              :key="name"
+              class="detail-other-name"
+              data-testid="detail-other-name"
             >
-              {{ attachedAnime.titles.romaji || attachedAnime.titles.ja }}
+              {{ name }}
             </div>
             <div class="detail-tags">
               <span class="chip neutral">On a Shared Library</span>
@@ -1291,6 +1299,7 @@ const ratings = computed(() =>
       v-if="cleanupModalOpen && anime"
       :anime-id="props.animeId"
       :anime-name="fileTitle()"
+      :names="anime.titles"
       @closed="cleanupModalOpen = false"
       @deleted="onCleanupDeleted"
     />
@@ -1395,7 +1404,8 @@ const ratings = computed(() =>
   line-height: 1.08;
 }
 
-.detail-romaji {
+.detail-other-name {
+  user-select: text;
   color: var(--text-3);
   font-size: 0.95rem;
   margin-top: 6px;

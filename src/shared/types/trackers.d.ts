@@ -44,6 +44,7 @@ interface TrackerRateEntry {
   updatedAt: number | null
   anime: {
     title: string
+    names?: TitleNames
     // The Home rail's pick (#698); `posterOriginal` is the largest image, for
     // the list page (#707).
     poster: string | null
@@ -319,6 +320,7 @@ interface TrackerFriendActivityEntry {
   friendAvatar: string
   malId: number | null
   animeName: string
+  names?: TitleNames
   animeImage: string
   description: string
   createdAt: string
@@ -435,6 +437,7 @@ interface TrackerReconcileRow {
   malId: number | null
   category: 'differs' | 'only-primary' | 'only-other' | 'unmatched' | 'pending-lookup'
   title: string
+  names?: TitleNames
   poster: string | null
   primary: TrackerRateValues | null
   other: TrackerRateValues | null

@@ -51,6 +51,8 @@ export interface TrackerRateEntry<TNative> {
   updatedAt: number | null
   anime: {
     title: string
+    /** smotret's names, with what it lacks from the provider (#859). */
+    names?: TitleNames
     /** The Home rail's pick (#698): a small image first. */
     poster: string | null
     /**
@@ -102,6 +104,7 @@ export interface TrackerCallOptions {
 export interface TrackerUnkeyedEntry {
   remoteId: number | null
   title: string
+  names?: TitleNames
   poster: string | null
   values: RateValues
 }

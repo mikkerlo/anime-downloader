@@ -12,6 +12,7 @@ import {
   globalShortcut,
   powerSaveBlocker
 } from 'electron'
+import { displayTitle, fileTitleOf } from '@shared/anime-title'
 import { filenameAliases } from '@shared/filename'
 import { EVENT_CHANNELS } from '@shared/ipc/channels'
 import { join } from 'path'
@@ -296,10 +297,6 @@ function isDownloadedAnime(animeId: number): boolean {
 // continue-watching titles keep their cache offline.
 const { recentWatch, isCachable: isCachableAnime } = createCacheScope(store)
 
-function getDisplayName(anime: AnimeSearchResult): string {
-  return anime.titles?.romaji || anime.titles?.ru || anime.title
-}
-
 function isCleanupSnoozed(animeId: number): boolean {
   const snoozed = store.get('autoCleanupSnoozedAnimeIds') as Record<string, true>
   return !!snoozed[String(animeId)]
@@ -340,7 +337,7 @@ async function maybeBroadcastCleanupPrompt(
   if (isCleanupSnoozed(sa.id)) return
   broadcastToAll(EVENT_CHANNELS.CLEANUP_PROMPT, {
     animeId: sa.id,
-    animeName: getDisplayName(sa),
+    animeName: fileTitleOf(sa),
     malId
   })
 }
@@ -757,7 +754,7 @@ const syncLocalFiles = createLocalFiles({
   store,
   scanEpisodeFiles: (name) => fileScanner.scanEpisodeFiles(name),
   sanitizeFilename,
-  displayName: (anime) => getDisplayName(anime)
+  fileTitle: fileTitleOf
 })
 // The runner's wholesale refresh, through the bridge like every other Shikimori emitter (#694).
 const runnerRateRefresh = createRunnerRateRefresh({
@@ -997,7 +994,7 @@ prepareOffline.registerStep(
       getFfprobePath,
       probeDuration,
       sanitizeFilename,
-      getDisplayName
+      displayName: displayTitle
     })
   )
 )
@@ -1052,7 +1049,6 @@ function registerIpcHandlers(): void {
     deleteFfmpeg,
     sumShowFiles,
     checkFfmpeg,
-    getDisplayName,
     shikimoriSyncService,
     trackers: trackerFanOut,
     trackerRates,

@@ -56,7 +56,7 @@ export function subscriptionNameFrom(
   return subs?.[id]?.animeName || null
 }
 
-/** The names a title's folder can have: `getAnimeName`'s order (romaji, ru, title). */
+/** The names a title's folder can have, in `fileTitleOf`'s order (romaji, ru, title). */
 export function titleNames(anime: AnimeSearchResult | null): string[] {
   if (!anime) return []
   const out: string[] = []

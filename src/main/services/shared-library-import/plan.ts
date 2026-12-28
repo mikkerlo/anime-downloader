@@ -4,6 +4,7 @@
 
 import { promises as fsp } from 'fs'
 import * as path from 'path'
+import { fileTitleOf } from '@shared/anime-title'
 import { VIDEO_EXTS } from '@shared/episode-files'
 import { itemKey, toAnimeSearchResult } from '../../lib/shared-library/format'
 import { buildLocalEpisodePath, UNSAFE_NAME } from '../../lib/shared-library/local-name'
@@ -41,9 +42,9 @@ export interface ImportSource {
   localAnime: (animeId: number) => AnimeSearchResult | null
 }
 
-/** The names `getAnimeName` tries: romaji, ru, then title. */
+/** `fileTitleOf`, or null for a title without any name. */
 export function localTitle(anime: AnimeSearchResult | null): string | null {
-  return anime?.titles?.romaji || anime?.titles?.ru || anime?.title || null
+  return (anime && fileTitleOf(anime)) || null
 }
 
 /**

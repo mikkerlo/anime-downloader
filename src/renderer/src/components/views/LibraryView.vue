@@ -5,7 +5,7 @@ import AnimeCard from '../shared/AnimeCard.vue';
 import ExportDialog from '../shared-library/ExportDialog.vue';
 import SharedLibrariesTab from '../shared-library/SharedLibrariesTab.vue';
 import OpenLibraryDialog from '../shared-library/OpenLibraryDialog.vue';
-import { getAnimeName } from '../../utils';
+import { fileTitleOf } from '@shared/anime-title';
 import { useLibraryStore } from '../../stores/library';
 import { useTrackersStore } from '../../stores/trackers';
 import { useSharedLibrariesStore } from '../../stores/shared-libraries';
@@ -220,7 +220,7 @@ function closeExport(): void {
 }
 
 async function deleteAnime(anime: AnimeSearchResult): Promise<void> {
-  const name = getAnimeName(anime);
+  const name = fileTitleOf(anime);
   await window.api.downloadedAnimeDelete(anime.id, name);
   await loadLibrary();
 }

@@ -13,7 +13,7 @@ export interface LocalFilesDeps {
   store: Pick<StorageService, 'get'>
   scanEpisodeFiles(animeName: string): FileCheckResult
   sanitizeFilename(name: string): string
-  displayName(anime: AnimeSearchResult): string
+  fileTitle(anime: AnimeSearchResult): string
   statSize?(filePath: string): number | null
 }
 
@@ -51,7 +51,7 @@ export function createLocalFiles(deps: LocalFilesDeps): {
           'downloadedAnime'
         )?.[animeId]
         if (!ep || typeof ep.translationId !== 'number' || !anime) return null
-        const name = deps.displayName(anime)
+        const name = deps.fileTitle(anime)
         const files = Object.values(
           filterScanResult(deps.scanEpisodeFiles(name), name, [episodeInt], deps.sanitizeFilename)
         ).flat()

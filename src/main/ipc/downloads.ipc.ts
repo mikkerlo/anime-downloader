@@ -1,6 +1,7 @@
 import * as fs from 'fs'
 import { episodeVideoCandidates } from '../lib/episode-video-path'
 import { pickFolder } from '../lib/pick-folder'
+import { fileTitleOf } from '@shared/anime-title'
 import { filenameAliases } from '@shared/filename'
 import * as path from 'path'
 import { ipcMain, BrowserWindow } from 'electron'
@@ -132,7 +133,7 @@ export function register(deps: AppDeps): void {
           const downloaded = store.get('downloadedAnime') as Record<string, AnimeSearchResult>
           const key = Object.keys(downloaded).find((k) => {
             const a = downloaded[k]
-            const name = a.titles?.romaji || a.titles?.ru || a.title
+            const name = fileTitleOf(a)
             return name === animeName
           })
           if (key) {
@@ -161,9 +162,7 @@ export function register(deps: AppDeps): void {
 
     const downloaded = store.get('downloadedAnime') as Record<string, AnimeSearchResult>
     const animeRec = downloaded[String(animeId)]
-    const animeName = animeRec
-      ? animeRec.titles?.romaji || animeRec.titles?.ru || animeRec.title
-      : ''
+    const animeName = animeRec ? fileTitleOf(animeRec) : ''
 
     // Active downloads (kept even without a file yet so the UI lock / in-progress indicators work).
     const activeTrIds = new Set(
@@ -280,7 +279,7 @@ export function register(deps: AppDeps): void {
       if (!animeIdStr || !epInt) continue
       const animeEntry = downloadedAnime[animeIdStr]
       if (!animeEntry) continue
-      const animeName = animeEntry.titles?.romaji || animeEntry.titles?.ru || animeEntry.title
+      const animeName = fileTitleOf(animeEntry)
       const mkvPath = episodeVideoCandidates({
         dirs: [downloadDir],
         animeName,

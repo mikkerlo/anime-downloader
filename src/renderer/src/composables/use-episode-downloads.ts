@@ -48,7 +48,7 @@ type AllEpisodesEntry = {
 export function useEpisodeDownloads(deps: {
   anime: Ref<AnimeDetail | null>
   getAnimeId: () => number
-  getAnimeName: () => string
+  getFileTitle: () => string
   // Component-owned data refs (write access)
   episodeMeta: Ref<Record<string, EpisodeMeta[]>>
   fileStatus: Ref<Record<string, EpisodeFileEntry[]>>
@@ -232,7 +232,7 @@ export function useEpisodeDownloads(deps: {
 
   async function checkFileStatus(): Promise<void> {
     if (!deps.anime.value || deps.filteredEpisodes.value.length === 0) return
-    const name = deps.getAnimeName()
+    const name = deps.getFileTitle()
     const episodeInts = deps.filteredEpisodes.value.map((ep) => ep.episodeInt)
     deps.fileStatus.value = await window.api.fileCheckEpisodes(name, episodeInts)
     deps.episodeMeta.value = await window.api.downloadedEpisodesGet(deps.getAnimeId())
@@ -333,7 +333,7 @@ export function useEpisodeDownloads(deps: {
     const map = new Map<string, EpisodeGroup>()
     let newlyCompleted = false
     let changed = false
-    const animeName = deps.getAnimeName()
+    const animeName = deps.getFileTitle()
     for (const g of groups) {
       if (g.animeName === animeName) {
         map.set(g.episodeLabel, g)
@@ -383,7 +383,7 @@ export function useEpisodeDownloads(deps: {
     if (!deps.anime.value || downloadBlockedReason.value) return
     if (!(await checkToken())) return
 
-    const name = deps.getAnimeName()
+    const name = deps.getFileTitle()
     const requests: DownloadRequest[] = []
 
     for (const row of deps.episodeRows.value) {
@@ -420,7 +420,7 @@ export function useEpisodeDownloads(deps: {
       {
         translationId: row.selectedTr.id,
         height: deps.getRealHeight(row.selectedTr),
-        animeName: deps.getAnimeName(),
+        animeName: deps.getFileTitle(),
         episodeLabel: row.episode.episodeFull,
         episodeInt: row.episode.episodeInt,
         animeId: deps.anime.value!.id,
@@ -431,11 +431,11 @@ export function useEpisodeDownloads(deps: {
   }
 
   async function cancelEpisodeDownload(episodeLabel: string): Promise<void> {
-    await window.api.downloadCancelByEpisode(deps.getAnimeName(), episodeLabel)
+    await window.api.downloadCancelByEpisode(deps.getFileTitle(), episodeLabel)
   }
 
   async function cancelAllDownloads(): Promise<void> {
-    await window.api.downloadCancelByEpisode(deps.getAnimeName())
+    await window.api.downloadCancelByEpisode(deps.getFileTitle())
   }
 
   /** `builtin` plays in the built-in player this once, whatever `playerMode` says (#788). */
@@ -449,7 +449,7 @@ export function useEpisodeDownloads(deps: {
     systemOpenFailedRow = null
 
     if (opts.builtin || isInAppPlayer(deps.playerMode.value)) {
-      const name = deps.anime.value ? deps.getAnimeName() : ''
+      const name = deps.anime.value ? deps.getFileTitle() : ''
       const localSubs = await window.api.playerGetLocalSubtitles(info.filePath)
       const allEps = buildAllEpisodes()
       const epIdx = allEps.findIndex((e) => e.episodeInt === row.episode.episodeInt)
@@ -489,7 +489,7 @@ export function useEpisodeDownloads(deps: {
 
   async function playStream(row: EpisodeRow): Promise<void> {
     if (!row.selectedTr) return
-    const name = deps.anime.value ? deps.getAnimeName() : ''
+    const name = deps.anime.value ? deps.getFileTitle() : ''
     const result = await window.api.playerGetStreamUrl(
       row.selectedTr.id,
       deps.getRealHeight(row.selectedTr)
@@ -536,7 +536,7 @@ export function useEpisodeDownloads(deps: {
     const group = getGroup(row.episode.episodeFull)
     const trId = group?.video?.translationId
     if (!trId) return
-    const name = deps.anime.value ? deps.getAnimeName() : ''
+    const name = deps.anime.value ? deps.getFileTitle() : ''
     const local = await window.api.playerFindLocalFile(
       name,
       row.episode.episodeInt,
@@ -580,7 +580,7 @@ export function useEpisodeDownloads(deps: {
     const info = getFileForTranslation(row.episode.episodeInt, row.selectedTr.id)
     if (!info) return
     await window.api.fileDeleteEpisode(
-      deps.getAnimeName(),
+      deps.getFileTitle(),
       row.episode.episodeInt,
       deps.getAnimeId(),
       row.selectedTr.id
@@ -614,7 +614,7 @@ export function useEpisodeDownloads(deps: {
 
   function subscribeFileEpisodesChanged(): Unsubscribe {
     return window.api.onFileEpisodesChanged((animeName, data) => {
-      if (deps.anime.value && animeName === deps.getAnimeName()) {
+      if (deps.anime.value && animeName === deps.getFileTitle()) {
         const episodeInts = deps.filteredEpisodes.value.map((ep) => ep.episodeInt)
         deps.fileStatus.value = filterEpisodeBases(data, animeName, episodeInts, sanitizeFilename)
       }

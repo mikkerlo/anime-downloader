@@ -91,7 +91,8 @@ export interface ResolvedItem {
 
 const BUSY = new Set(['merging', 'deferred'])
 
-export function displayName(anime: AnimeSearchResult | null, animeId: number): string {
+/** A title's name in the drive's manifest: the importing PC can use it as the folder name. */
+export function manifestTitle(anime: AnimeSearchResult | null, animeId: number): string {
   return titleNames(anime)[0] ?? `Anime ${animeId}`
 }
 
@@ -256,7 +257,7 @@ export async function buildTree(
     if (translations.size === 0 && notDownloaded.length === 0) continue
     titles.push({
       animeId,
-      name: displayName(anime ?? detail, animeId),
+      name: manifestTitle(anime ?? detail, animeId),
       translations: [...translations.values()].sort((a, b) => a.author.localeCompare(b.author)),
       notDownloaded
     })

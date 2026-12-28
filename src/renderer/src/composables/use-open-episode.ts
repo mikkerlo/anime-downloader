@@ -16,7 +16,8 @@ import { usePlayerStore, type PlayerPayload, type PlayerTranslation } from '../s
 // `utils.ts` in #419 because the player needs the same mapper for its on-demand
 // page-window fetch, and a pure mapper is the wrong reason for one composable to
 // import another.
-import { getAnimeName, toPlayerTranslations } from '../utils'
+import { fileTitleOf } from '@shared/anime-title'
+import { toPlayerTranslations } from '../utils'
 
 export type OpenEpisodeTarget = {
   animeId: number
@@ -105,7 +106,7 @@ export function useOpenEpisode(): {
       return { ok: false, error: `No translations available for episode ${target.episodeInt}` }
     }
 
-    const animeName = getAnimeName(anime)
+    const animeName = fileTitleOf(anime)
     const open = (
       translationId: number,
       source: Pick<

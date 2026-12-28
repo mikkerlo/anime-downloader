@@ -171,7 +171,7 @@ export type SyncplayDeps = {
   /** Props passthroughs needed for the file-push payload. */
   getAnimeId: () => number
   getMalId: () => number | null
-  getAnimeName: () => string
+  getFileTitle: () => string
   /** Live current-episode int (computed in PlayerView). */
   getCurrentEpisodeInt: () => string
   /** Live active-episode label (separate ref in PlayerView). */
@@ -728,7 +728,7 @@ export function useSyncplayClient(deps: SyncplayDeps): SyncplayClient {
 
   function buildCanonicalName(): string {
     const ep = deps.getCurrentEpisodeInt() || deps.getActiveEpisodeLabel() || ''
-    return ep ? `${deps.getAnimeName()} - ${ep}` : deps.getAnimeName()
+    return ep ? `${deps.getFileTitle()} - ${ep}` : deps.getFileTitle()
   }
 
   // "This push comes from a new player" (#236). Main keys both of `setFile()`'s

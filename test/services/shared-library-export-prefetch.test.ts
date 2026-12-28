@@ -13,10 +13,9 @@ import {
 } from '../../src/main/services/shared-library-export/plan'
 import {
   TOKEN_REQUIRED,
-  downloadName,
   prefetchGate
 } from '../../src/main/services/shared-library-export/prefetch-request'
-import { getAnimeName } from '../../src/renderer/src/utils'
+import { FILE_TITLE_CASES } from '../helpers/file-title-cases'
 import { makePrefetchRig, type CachedEpisode, type PrefetchRig } from '../helpers/prefetch-rig'
 
 let rig: PrefetchRig
@@ -266,18 +265,12 @@ describe('the start: main-side enqueue copies the detail page (#577)', () => {
     )
   })
 
-  it.each([
-    ['romaji', { romaji: 'Beta Romaji', ru: 'Бета' }],
-    ['only ru', { ru: 'Бета' }],
-    ['neither', {}]
-  ] as const)('the folder name is getAnimeName’s, for a title with %s', async (_what, titles) => {
+  it.each(FILE_TITLE_CASES)('downloads into the name on disk: $what', async (c) => {
     rig = makePrefetchRig()
-    seedBeta(rig, { ...titles })
+    seedBeta(rig, { ...c.titles }, c.title)
     const r = await rig.svc.start(req(rig))
     expect(r.ok).toBe(true)
-    const expected = getAnimeName({ title: 'Beta Title', titles })
-    expect(rig.enqueued[0][0].animeName).toBe(expected)
-    expect(downloadName({ title: 'Beta Title', titles })).toBe(expected)
+    expect(rig.enqueued[0][0].animeName).toBe(c.folder)
   })
 
   it('with an empty token: the plan says no-token, and the start refuses and enqueues nothing', async () => {

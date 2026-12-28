@@ -1006,7 +1006,7 @@ export async function createTwoPeerRoom(opts: TwoPeerRoomOptions = {}): Promise<
       getDuration: () => el.duration,
       getAnimeId: () => 1,
       getMalId: () => 2,
-      getAnimeName: () => peerOpts.animeName ?? 'Some Anime',
+      getFileTitle: () => peerOpts.animeName ?? 'Some Anime',
       getCurrentEpisodeInt: () => episodeInt,
       getActiveEpisodeLabel: () => episodeInt,
       activeTranslationId,

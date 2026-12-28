@@ -59,7 +59,7 @@ function mountRow(initial: Record<string, WatchProgressEntry>) {
   const downloads = useEpisodeDownloads({
     anime: ref(null),
     getAnimeId: () => 5,
-    getAnimeName: () => 'Five',
+    getFileTitle: () => 'Five',
     episodeMeta: ref({}),
     fileStatus: ref({}),
     downloadGroups: ref(new Map()),

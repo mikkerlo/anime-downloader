@@ -1,4 +1,5 @@
 import * as fs from 'fs'
+import { fileTitleOf } from '@shared/anime-title'
 import { legacySanitizeFilename } from '@shared/filename'
 import * as fsPromises from 'fs/promises'
 import * as path from 'path'
@@ -370,8 +371,8 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
       string,
       { watched?: boolean; watchedAt?: number }
     >
-    // Downloads are written under sanitizeFilename(getAnimeName(anime)), where
-    // getAnimeName prefers titles.romaji, then titles.ru, then title. Register all
+    // Downloads are written under sanitizeFilename(fileTitleOf(anime)), where
+    // fileTitleOf prefers titles.romaji, then titles.ru, then title. Register all
     // three candidates so the scan finds folders regardless of which variant was
     // current at download time. The "preferred" name (matching the live folder
     // name) is what we surface to the renderer so delete calls round-trip cleanly.
@@ -380,7 +381,7 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
     for (const id of Object.keys(downloaded)) {
       const a = downloaded[id]
       if (!a) continue
-      const preferred = a.titles?.romaji || a.titles?.ru || a.title
+      const preferred = fileTitleOf(a)
       if (!preferred) continue
       idToDisplayName.set(id, preferred)
       const candidates = [preferred, a.titles?.ru, a.titles?.romaji, a.title]
@@ -730,7 +731,7 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
 
       const anime = downloaded[animeId]
       if (!anime) continue
-      const animeName = anime.titles?.romaji || anime.titles?.ru || anime.title
+      const animeName = fileTitleOf(anime)
       if (!animeName) continue
 
       if (activeTranslationIds.has(entry.translationId)) {
@@ -965,7 +966,7 @@ export function createColdStorageService(deps: ColdStorageServiceDeps): ColdStor
       const episodeInt = key.slice(sep + 1)
       const anime = downloaded[animeId]
       if (!anime) continue
-      const animeName = anime.titles?.romaji || anime.titles?.ru || anime.title
+      const animeName = fileTitleOf(anime)
       if (!animeName) continue
       if (episodeHasInProgressDownload(animeName, episodeInt)) continue
 

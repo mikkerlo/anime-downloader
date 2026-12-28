@@ -685,7 +685,7 @@ const syncplay = useSyncplayClient({
   getDuration: () => duration.value,
   getAnimeId: () => props.animeId,
   getMalId: () => props.malId || null,
-  getAnimeName: () => props.animeName,
+  getFileTitle: () => props.animeName,
   getCurrentEpisodeInt: () => currentEpisodeInt.value,
   getActiveEpisodeLabel: () => activeEpisodeLabel.value,
   activeTranslationId,

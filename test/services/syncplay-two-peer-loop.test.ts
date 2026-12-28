@@ -78,7 +78,7 @@ describe('two-peer syncplay harness', () => {
 
     // Renderer-side: the roster arrived over `EVENT_CHANNELS.SYNCPLAY_ROOM_USERS`
     // and each peer's composable can see the other. Announced by the composable
-    // itself, not by the fixture — `getAnimeName` / `getCurrentEpisodeInt` are
+    // itself, not by the fixture — `getFileTitle` / `getCurrentEpisodeInt` are
     // what `setFile` was built from.
     expect(host.ui.syncplayRoomUsers.value.map((u) => u.username).sort()).toEqual([
       'hostuser',

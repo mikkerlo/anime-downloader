@@ -18,10 +18,10 @@ const ENTITIES: Readonly<Record<string, string>> = {
   amp: '&'
 }
 
-/** Tags dropped, the five entities decoded once, NFC, single spaces, trimmed. */
+/** Tags dropped, an unclosed one with all that follows it; the five entities decoded once, NFC, single spaces, trimmed. */
 export function historyText(description: string | null | undefined): string {
   return String(description ?? '')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<[^>]*>?/g, '')
     .replace(/&(nbsp|lt|gt|quot|amp);/g, (_m, name: string) => ENTITIES[name])
     .normalize('NFC')
     .replace(/\s+/g, ' ')

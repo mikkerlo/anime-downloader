@@ -94,6 +94,11 @@ describe('parseShikimoriHistory', () => {
     expect(parseShikimoriHistory(null)).toEqual({ kind: 'other', text: '' })
   })
 
+  it('leaves no part of a broken or nested tag', () => {
+    expect(historyText('Новое <scr<b>ipt>x</script')).toBe('Новое ipt>x')
+    expect(historyText('Новое <script src=x')).toBe('Новое')
+  })
+
   it('decodes an entity once', () => {
     expect(historyText('a &amp;lt; b &quot;c&quot;')).toBe('a &lt; b "c"')
   })

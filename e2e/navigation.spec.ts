@@ -225,7 +225,7 @@ test.describe('the "Lists" group and the list page', () => {
       await expect(sidebar.locator('.nav-label')).toHaveText('Lists')
       await expect(
         sidebar.locator('.nav-group').filter({ hasText: 'Lists' }).locator('.nav-item')
-      ).toHaveText(['Shikimori', 'For You', 'Friends', 'Calendar'])
+      ).toHaveText(['Shikimori', 'History', 'For You', 'Friends', 'Calendar'])
       await sidebar.getByRole('button', { name: 'Shikimori', exact: true }).click()
 
       const view = win.locator('.tracker-list-view')

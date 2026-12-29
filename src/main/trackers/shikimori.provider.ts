@@ -48,6 +48,7 @@ export interface ShikimoriProvider extends TrackerSyncProvider<
   getFriends(session: ShikimoriSession): Promise<shikimori.ShikiFriendCard[]>
   getFriendsActivity(session: ShikimoriSession): Promise<shikimori.ShikiFriendActivity[]>
   getFriendsRates(session: ShikimoriSession, malId: number): Promise<shikimori.ShikiFriendRate[]>
+  getHistory(session: ShikimoriSession, page: number): Promise<shikimori.ShikiUserHistoryPage>
 }
 
 /**
@@ -148,7 +149,8 @@ const IMPLEMENTED = new Set<string>([
   'getAiringInfo',
   'getFriends',
   'getFriendsActivity',
-  'getFriendsRates'
+  'getFriendsRates',
+  'getHistory'
 ])
 const SHIKIMORI_CAPABILITIES = Object.fromEntries(
   TRACKER_CAPABILITIES.map((c) => [c, IMPLEMENTED.has(c)])
@@ -326,6 +328,7 @@ export function createShikimoriProvider(deps: ShikimoriProviderDeps): ShikimoriP
       shikimori.getFriendsWithStats(session.token, session.userId, ownMalIds(store)),
     getFriendsActivity: (session) => shikimori.getFriendsActivity(session.token, session.userId),
     getFriendsRates: (session, malId) =>
-      shikimori.getFriendsRatesForAnime(session.token, session.userId, malId)
+      shikimori.getFriendsRatesForAnime(session.token, session.userId, malId),
+    getHistory: (session, page) => shikimori.getUserHistory(session.token, session.userId, page)
   }
 }

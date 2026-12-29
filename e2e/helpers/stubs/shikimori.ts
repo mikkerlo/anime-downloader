@@ -7,7 +7,8 @@
 // `user_rates` GET / POST / PATCH, and `GET /api/animes/:id` for the titles in
 // `details` (#784; that exact path only, never `/franchise` or `/similar`).
 // `GET /api/animes` (exactly that path) answers `animes` and records its
-// query, for Search's Shikimori path (#798 S2).
+// query, for Search's Shikimori path (#798 S2). `GET /api/users/:id/history`
+// pages `history` as Shikimori does, one row past the limit (#864).
 // Every other path is a 404, which the app
 // treats as a reachable server with no data. Each request is recorded, so a
 // spec can see what reached the server. It runs on its own port, and can
@@ -37,11 +38,21 @@ export interface StubAnime {
   episodes: number
 }
 
+/** A `history` row, newest first (#864); `description` is Shikimori's HTML. */
+export interface StubHistoryRow {
+  id: number
+  malId: number
+  description: string
+  createdAt: string
+}
+
 export interface ShikimoriStub extends StubServer {
   /** `METHOD path` of every request, in order. */
   readonly calls: string[]
   /** The query of every `GET /api/animes` (#798 S2: Search's Shikimori path), in order. */
   readonly animesQueries: URLSearchParams[]
+  /** The `page` of every history read, in order (#864). */
+  readonly historyPages: number[]
   /** `GET /api/animes`' body; `undefined` makes it a 404 like any other path. */
   animes: unknown
   /** The server's current rate for a MAL id. */
@@ -58,6 +69,8 @@ export async function startShikimoriStub(opts: {
   details?: Record<number, unknown>
   /** `GET /api/animes`' body (exactly that path, any query). */
   animes?: unknown
+  /** The user's history, newest first; without it the path is a 404. */
+  history?: StubHistoryRow[]
 }): Promise<ShikimoriStub> {
   const iso = (t: number): string => new Date(t).toISOString()
   const rates = new Map<number, StubRate>(
@@ -66,6 +79,7 @@ export async function startShikimoriStub(opts: {
   let nextId = Math.max(0, ...opts.rates.map((r) => r.id)) + 1
   const calls: string[] = []
   const animesQueries: URLSearchParams[] = []
+  const historyPages: number[] = []
   const state = { animes: opts.animes }
   const asRow = (r: StubRate) => ({
     ...r,
@@ -109,6 +123,22 @@ export async function startShikimoriStub(opts: {
         return json(
           200,
           [...rates.values()].map((r) => ({ ...asRow(r), anime: animeOf(r.target_id) }))
+        )
+      }
+      if (p === `/api/users/${opts.user.id}/history` && opts.history) {
+        const limit = Math.min(100, Number(url.searchParams.get('limit') ?? 20))
+        const page = Number(url.searchParams.get('page') ?? 1)
+        historyPages.push(page)
+        // `limit + 1` rows: the last one is the next page's first.
+        const rows = opts.history.slice((page - 1) * limit, page * limit + 1)
+        return json(
+          200,
+          rows.map((r) => ({
+            id: r.id,
+            created_at: r.createdAt,
+            description: r.description,
+            target: animeOf(r.malId)
+          }))
         )
       }
       if (p === '/api/v2/user_rates' && req.method === 'GET') {
@@ -166,6 +196,7 @@ export async function startShikimoriStub(opts: {
     close: server.close,
     calls,
     animesQueries,
+    historyPages,
     get animes() {
       return state.animes
     },

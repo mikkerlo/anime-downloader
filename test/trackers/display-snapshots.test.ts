@@ -3,10 +3,14 @@
 // are `test/ipc/shikimori-offline-views.ipc.test.ts` and
 // `test/ipc/tracker-calendar.ipc.test.ts`.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import {
   createCalendarCache,
   createDisplaySnapshots,
-  type CalendarSnapshot
+  type CalendarSnapshot,
+  type SnapshotRecord
 } from '../../src/main/trackers/display-snapshots'
 
 const ME = 7
@@ -93,5 +97,43 @@ describe('createCalendarCache (#747)', () => {
     cache.invalidate()
     expect(cache.put(['other'], null, since)).toMatchObject({ invalidated: true })
     expect(cache.get()).toMatchObject({ data: ['mine'] })
+  })
+})
+
+describe('a section added later (#864: history)', () => {
+  const RECORD = { data: ['x'], fetchedAt: 1 }
+  let file = ''
+  beforeEach(() => {
+    file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'display-snapshots-')), 's.json')
+  })
+  afterEach(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }))
+
+  type Two = Record<'friendsActivity' | 'history', SnapshotRecord<string[]>>
+  const open = (sections: (keyof Two)[]) =>
+    createDisplaySnapshots<Two>({
+      path: file,
+      sections,
+      currentUserId: () => ME,
+      label: '[test]',
+      revive: {
+        friendsActivity: (s, userId) => ({ ...s, userId }),
+        history: (s, userId) => ({ ...s, userId })
+      }
+    })
+  const write = (sections: object): void =>
+    fs.writeFileSync(file, JSON.stringify({ version: 1, userId: ME, ...sections }))
+
+  it('a file from before it still loads its other sections', () => {
+    write({ friendsActivity: RECORD })
+    const s = open(['friendsActivity', 'history'])
+    expect(s.get('friendsActivity')).toEqual({ ...RECORD, userId: ME })
+    expect(s.get('history')).toBeNull()
+  })
+
+  it('a build that doesn’t know it keeps the sections it does', () => {
+    write({ friendsActivity: RECORD, history: RECORD })
+    const s = open(['friendsActivity'])
+    expect(s.get('friendsActivity')).toEqual({ ...RECORD, userId: ME })
+    expect(s.get('history')).toBeNull()
   })
 })

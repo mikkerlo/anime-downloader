@@ -21,8 +21,8 @@ export const FEATURE_CAPABILITY = {
 
 export const FEATURE_KEYS = Object.keys(FEATURE_CAPABILITY) as readonly FeatureKey[]
 
-/** A matrix row: the five feature capabilities, and `getFriends`, which has no feature key. */
-export type MatrixCapability = (typeof FEATURE_CAPABILITY)[FeatureKey] | 'getFriends'
+/** A matrix row: the five feature capabilities, and the two with no feature key. */
+export type MatrixCapability = (typeof FEATURE_CAPABILITY)[FeatureKey] | 'getFriends' | 'getHistory'
 
 export type CapabilityMatrix = Readonly<
   Record<MatrixCapability, Readonly<Record<TrackerId, boolean>>>
@@ -30,9 +30,10 @@ export type CapabilityMatrix = Readonly<
 
 /**
  * What each tracker can do. MAL has no calendar, no airing data (only the
- * total `num_episodes` and `status`) and no friends endpoint. The `getFriends`
- * row is read by the sidebar's Friends gate (T9) and the friends fan-out (T12);
- * `resolveFeatureSource` never sees it.
+ * total `num_episodes` and `status`), no friends endpoint and no history. The
+ * `getFriends` row is read by the sidebar's Friends gate (T9) and the friends
+ * fan-out (T12), the `getHistory` row by the History item and its service
+ * (#864); `resolveFeatureSource` never sees either.
  */
 export const CAPABILITY_MATRIX: CapabilityMatrix = {
   getCalendar: { shikimori: true, anilist: true, mal: false },
@@ -40,7 +41,8 @@ export const CAPABILITY_MATRIX: CapabilityMatrix = {
   getRecommendations: { shikimori: true, anilist: true, mal: true },
   getDetails: { shikimori: true, anilist: true, mal: true },
   getAiringInfo: { shikimori: true, anilist: true, mal: false },
-  getFriends: { shikimori: true, anilist: true, mal: false }
+  getFriends: { shikimori: true, anilist: true, mal: false },
+  getHistory: { shikimori: true, anilist: true, mal: false }
 }
 
 export function isFeatureKey(value: unknown): value is FeatureKey {

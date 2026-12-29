@@ -184,7 +184,7 @@ describe('data members', () => {
     expect(p.classifyError(new TypeError('fetch failed'))).toBe('network')
   })
 
-  it('is the shikimori provider and implements getAiringInfo (#706) and the friends reads (#712)', () => {
+  it('is the shikimori provider and implements getAiringInfo (#706), the friends reads (#712) and getHistory (#864)', () => {
     const p = provider()
     expect(p.id).toBe('shikimori')
     expect(Object.keys(p.capabilities).sort()).toEqual([...TRACKER_CAPABILITIES].sort())
@@ -193,7 +193,13 @@ describe('data members', () => {
         .filter(([, v]) => v)
         .map(([k]) => k)
         .sort()
-    ).toEqual(['getAiringInfo', 'getFriends', 'getFriendsActivity', 'getFriendsRates'])
+    ).toEqual([
+      'getAiringInfo',
+      'getFriends',
+      'getFriendsActivity',
+      'getFriendsRates',
+      'getHistory'
+    ])
     expect(p.deleteEntry).toBeUndefined()
   })
 })

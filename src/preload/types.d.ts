@@ -389,6 +389,8 @@ interface Api {
   trackerGetFriendsActivity: () => Promise<TrackerFriendsActivityResult>
   trackerGetFriendsRates: (malId: number) => Promise<TrackerFriendRates[]>
   onTrackerFriendsRefreshed: (callback: (data: TrackerFriendsRefreshedEvent) => void) => Unsubscribe
+  // Activity history (#864)
+  trackerGetHistory: (trackerId: TrackerId, page: number) => Promise<TrackerHistoryResult>
   // For You (#711)
   trackerGetRecommendations: (
     opts?: TrackerGetRecommendationsOptions

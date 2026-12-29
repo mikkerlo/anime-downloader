@@ -578,6 +578,11 @@ export interface ShikiFriendActivity {
 const FRIENDS_ACTIVITY_TOTAL_LIMIT = 50
 const FRIENDS_ACTIVITY_PER_FRIEND_FETCH = 100
 
+function historyImage(image: { original: string; preview: string; x96: string }): string {
+  const img = image.preview || image.x96 || image.original
+  return img.startsWith('http') ? img : `${shikimoriOrigin()}${img}`
+}
+
 async function getFriendHistory(
   accessToken: string,
   friend: ShikiFriend
@@ -593,7 +598,6 @@ async function getFriendHistory(
   const activities: ShikiFriendActivity[] = []
   for (const entry of entries) {
     if (!entry.target) continue
-    const img = entry.target.image.preview || entry.target.image.x96 || entry.target.image.original
     activities.push({
       friendId: friend.id,
       friendNickname: friend.nickname,
@@ -601,12 +605,66 @@ async function getFriendHistory(
       malId: entry.target.id,
       animeName: entry.target.russian || entry.target.name,
       names: shikimoriNames(entry.target),
-      animeImage: img.startsWith('http') ? img : `${shikimoriOrigin()}${img}`,
+      animeImage: historyImage(entry.target.image),
       description: entry.description,
       createdAt: entry.created_at
     })
   }
   return activities
+}
+
+/** One row of the user's own history (#864); `description` is Shikimori's HTML. */
+export interface ShikiUserHistoryRow {
+  id: number
+  createdAt: string
+  description: string
+  malId: number
+  animeName: string
+  names: TitleNames
+  animeImage: string
+}
+
+export interface ShikiUserHistoryPage {
+  rows: ShikiUserHistoryRow[]
+  hasMore: boolean
+}
+
+const USER_HISTORY_PAGE_SIZE = 100
+
+/**
+ * One page of a user's anime history (#864). Shikimori answers `limit + 1`
+ * rows when there is a next page, the last being that page's first; it is
+ * counted before rows without a target are dropped, then left to its own page.
+ */
+export async function getUserHistory(
+  accessToken: string,
+  userId: number,
+  page: number
+): Promise<ShikiUserHistoryPage> {
+  const params = new URLSearchParams({
+    limit: String(USER_HISTORY_PAGE_SIZE),
+    page: String(page),
+    target_type: 'Anime'
+  })
+  const response = await shikiFetch(`/api/users/${userId}/history?${params}`, {
+    headers: authHeaders(accessToken)
+  })
+  const entries = (await response.json()) as ShikiHistoryEntry[]
+  const rows = entries.slice(0, USER_HISTORY_PAGE_SIZE).flatMap((entry) => {
+    if (!entry.target) return []
+    return [
+      {
+        id: entry.id,
+        createdAt: entry.created_at,
+        description: entry.description,
+        malId: entry.target.id,
+        animeName: entry.target.russian || entry.target.name,
+        names: shikimoriNames(entry.target),
+        animeImage: historyImage(entry.target.image)
+      }
+    ]
+  })
+  return { rows, hasMore: entries.length > USER_HISTORY_PAGE_SIZE }
 }
 
 export async function getFriendsActivity(

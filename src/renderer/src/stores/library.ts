@@ -21,6 +21,7 @@ export type LibraryView =
   | 'search'
   | 'library'
   | 'tracker-list'
+  | 'activity-history'
   | 'friends'
   | 'calendar'
   | 'recommendations'
@@ -48,6 +49,7 @@ const STACKED_VIEWS = [
   'search',
   'library',
   'tracker-list',
+  'activity-history',
   'friends',
   'calendar',
   'recommendations'
@@ -60,6 +62,7 @@ function emptyStacks(): Record<StackedView, number | null> {
     search: null,
     library: null,
     'tracker-list': null,
+    'activity-history': null,
     friends: null,
     calendar: null,
     recommendations: null

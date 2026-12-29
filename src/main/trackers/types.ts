@@ -128,7 +128,8 @@ export const TRACKER_CAPABILITIES = [
   'getDetails',
   'getFriends',
   'getFriendsActivity',
-  'getFriendsRates'
+  'getFriendsRates',
+  'getHistory'
 ] as const
 
 export type TrackerCapability = (typeof TRACKER_CAPABILITIES)[number]
@@ -268,6 +269,8 @@ export interface TrackerProvider<TSession, TNative, TRate = unknown> {
   getFriends?(session: TSession): Promise<unknown>
   getFriendsActivity?(session: TSession): Promise<unknown>
   getFriendsRates?(session: TSession, malId: number): Promise<unknown>
+  /** One page, from 1, of the session user's own history (#864). */
+  getHistory?(session: TSession, page: number): Promise<unknown>
   // Public reads by id: no session (#702, #703, #706, #710 define them so).
   /** Cache-first: see `AiringInfo`. */
   getAiringInfo?(malId: number): Promise<AiringInfo | null>

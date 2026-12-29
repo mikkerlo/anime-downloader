@@ -340,6 +340,45 @@ type TrackerFriendsActivityResult = ShikiSnapshotResult<TrackerFriendActivityEnt
   sources: Partial<Record<TrackerId, TrackerFriendsActivitySource>>
 }
 
+// What one row of a tracker's own history did (#864), parsed in main
+// (`trackers/history-actions.ts`), so the page never sees tracker HTML.
+// `episodes` is empty when AniList gave no usable progress; `episode-count` is
+// Shikimori's "N episodes watched"; `other` is plain text.
+type TrackerHistoryAction =
+  | { kind: 'added' }
+  | { kind: 'removed' }
+  | { kind: 'status'; status: ShikiUserRateStatus; atEpisode?: number }
+  | { kind: 'episodes'; episodes: number[]; rewatch?: boolean }
+  | { kind: 'episode-range'; from: number; to: number; rewatch?: boolean }
+  | { kind: 'episode-count'; count: number }
+  | { kind: 'completed-all'; rewatch?: boolean }
+  | { kind: 'episodes-reset' }
+  | { kind: 'rated'; score: number }
+  | { kind: 'score-changed'; from: number; to: number }
+  | { kind: 'score-removed' }
+  | { kind: 'completed-rated'; score: number }
+  | { kind: 'other'; text: string }
+
+// One row of a tracker's own history. `id` is the tracker's row id: Shikimori
+// edits a row in place, so the same id can come back with another action.
+interface TrackerHistoryEntry {
+  source: TrackerId
+  id: number
+  createdAt: string
+  action: TrackerHistoryAction
+  malId: number | null
+  animeName: string
+  names?: TitleNames
+  animeImage: string
+  smotretAnime: AnimeSearchResult | null
+  titleUrl: string | null
+}
+
+// `tracker:get-history`: one page of one tracker's history. A snapshot is
+// always page 1, with `stale: true` and `hasMore: false`: what follows it is unknown.
+type TrackerHistoryResult = ShikiSnapshotResult<TrackerHistoryEntry[]> &
+  TrackerFriendsSourceState & { trackerId: TrackerId; page: number; hasMore: boolean }
+
 // A friend's rate on one title. `score` is 0–10 (AniList's POINT_100 / 10);
 // 0 means unscored.
 interface TrackerFriendRate {

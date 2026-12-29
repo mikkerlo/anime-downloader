@@ -818,6 +818,32 @@ describe('capabilities', () => {
     ])
   })
 
+  it('getHistory (#864): the session user’s own list activity, the page asked for, adult media filtered', async () => {
+    const s = serve(() => ({ body: anilistFixture('user-activity') }))
+    const { provider } = await createTestAniList()
+    const { rows, hasMore } = await provider.getHistory(SESSION, 3)
+    expect(rows.map((a) => a.id)).toEqual([7100, 7099, 7098, 7096])
+    expect(hasMore).toBe(true)
+    const call = s.of('UserActivity')[0]
+    expect(call.variables).toEqual({ page: 3, userId: ALICE.id })
+    expect(call.query).toContain('activities(userId: $userId, type: ANIME_LIST, sort: ID_DESC)')
+    expect(call.query).toContain('perPage: 50')
+    expect(call.token).toBe('tok-alice')
+    expect(variableTypeError(call.query)).toBeNull()
+  })
+
+  it('getHistory keeps adult media with displayAdultContent, and an emptied page can have more', async () => {
+    const body = structuredClone(anilistFixture('user-activity')) as {
+      data: { Page: { activities: { media: { isAdult: boolean } }[] } }
+    }
+    for (const a of body.data.Page.activities) a.media.isAdult = true
+    serve(() => ({ body }))
+    const { provider } = await createTestAniList()
+    expect(await provider.getHistory(SESSION, 1)).toEqual({ rows: [], hasMore: true })
+    const adult = await createTestAniList({ user: { ...ALICE, displayAdultContent: true } })
+    expect((await adult.provider.getHistory(SESSION, 1)).rows).toHaveLength(5)
+  })
+
   // #756: the viewer's rows take page slots. The stub ignores `userId_not`, as
   // the Verify's "ignored" outcome would, so the top-up page is what's tested.
   describe('getFriendsActivity: the top-up page', () => {

@@ -19,6 +19,7 @@ import type { TrackerFanOut } from '../services/trackers/fan-out'
 import type { TrackerRates } from '../services/trackers/rates'
 import type { TrackerChoices } from '../services/trackers/choices'
 import type { TrackerFriends } from '../services/trackers/friends'
+import type { TrackerHistory } from '../services/trackers/history'
 import type { TrackerReconcile } from '../services/trackers/reconcile'
 import type { DownloadManager } from '../download-manager'
 import type { ShikiUserRateStatus } from '../shikimori'
@@ -164,6 +165,8 @@ export interface AppDeps {
    * the `tracker:*` reads have no sources.
    */
   trackerFriends?: TrackerFriends
+  /** One tracker's own list history (#864), behind `tracker:get-history`; empty without it. */
+  trackerHistory?: TrackerHistory
   /**
    * For You from the resolved `forYou` source (#711), behind
    * `tracker:get-recommendations`. The Shikimori router hands it its own

@@ -46,6 +46,8 @@ export interface CalendarEntry {
 export type CachedCalendar = CalendarSnapshot<CalendarEntry>
 
 export type CachedFriendsActivity = SnapshotRecord<ShikiFriendActivityEntry[]>
+/** Page 1 of the user's own history (#864). */
+export type CachedHistory = SnapshotRecord<TrackerHistoryEntry[]>
 
 const PREFETCH_INTER_REQUEST_MS = 2000
 const PREFETCH_STALENESS_MS = 30 * 24 * 60 * 60 * 1000
@@ -130,7 +132,10 @@ export interface ShikimoriSyncService {
   beginCalendarFetch(): number
   getCachedFriendsActivity(): CachedFriendsActivity | null
   setCachedFriendsActivity(userId: number, data: ShikiFriendActivityEntry[]): CachedFriendsActivity
-  /** Drops both snapshots and their file: logout and account switch. */
+  getCachedHistory(): CachedHistory | null
+  /** Stored only while `userId` is signed in. */
+  setCachedHistory(userId: number, data: TrackerHistoryEntry[]): CachedHistory
+  /** Drops every snapshot and their file: logout and account switch. */
   clearOfflineSnapshots(): void
   /** Waits for a drain in flight, then drains once (#584). Never rejects. */
   drainNow(): Promise<void>
@@ -220,14 +225,16 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
   const snapshots = createDisplaySnapshots<{
     calendar: CachedCalendar
     friendsActivity: CachedFriendsActivity
+    history: CachedHistory
   }>({
     path: deps.snapshotsPath,
-    sections: ['calendar', 'friendsActivity'],
+    sections: ['calendar', 'friendsActivity', 'history'],
     currentUserId,
     label: '[shikimori]',
     revive: {
       calendar: (stored, userId) => ({ ...stored, userId, invalidated: true }),
-      friendsActivity: (stored, userId) => ({ ...stored, userId })
+      friendsActivity: (stored, userId) => ({ ...stored, userId }),
+      history: (stored, userId) => ({ ...stored, userId })
     }
   })
   const calendarCache = createCalendarCache(snapshots)
@@ -457,6 +464,16 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
     return snapshot
   }
 
+  function getCachedHistory(): CachedHistory | null {
+    return snapshots.get('history')
+  }
+
+  function setCachedHistory(userId: number, data: TrackerHistoryEntry[]): CachedHistory {
+    const snapshot: CachedHistory = { data, fetchedAt: Date.now(), userId }
+    snapshots.put('history', snapshot)
+    return snapshot
+  }
+
   function clearOfflineSnapshots(): void {
     snapshots.clear()
   }
@@ -481,6 +498,8 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
     beginCalendarFetch,
     getCachedFriendsActivity,
     setCachedFriendsActivity,
+    getCachedHistory,
+    setCachedHistory,
     clearOfflineSnapshots,
     drainNow: sync.drainNow,
     withQueueLock: sync.withQueueLock,

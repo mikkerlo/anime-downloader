@@ -111,7 +111,7 @@ export interface AniListFriendRateRow {
 
 // `ListActivity.progress` is a string, and can be a range ("1 - 3"). Only
 // these shapes are used, verbatim; anything else is left out.
-const PROGRESS_RE = /^\d+(?: - \d+)?$/
+export const PROGRESS_RE = /^\d+(?: - \d+)?$/
 
 /**
  * An AniList activity's `description`, built by the app from its `status` and

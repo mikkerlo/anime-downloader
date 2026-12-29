@@ -14,7 +14,8 @@
 //   is queued only once the previous one settled, and each decision is
 //   recomputed against fresh projections when its page is queued.
 // - "Remove" is a direct `deleteEntry` on the reviewed tracker, online only,
-//   never on Shikimori and never queued; success drops its cached row.
+//   never on Shikimori and never queued; success drops its cached row. The
+//   primary's live read goes first (#866): a title it holds is never deleted.
 
 import type { QueuedTrackerUpdate } from '../../lib/shikimori-queue'
 import type { RateValues } from '../../lib/shikimori-rate'
@@ -28,8 +29,14 @@ import {
 } from '../../lib/tracker-reconcile-diff'
 import type { StorageService } from '../../store/types'
 import { storedAnilistScoreFormat } from '../../trackers/anilist/provider'
+import { TrackerApiError } from '../../trackers/errors'
 import { TRACKER_KEYS } from '../../trackers/keys'
-import { TRACKER_LABELS, type TrackerRef, type TrackerUnkeyedEntry } from '../../trackers/types'
+import {
+  TRACKER_LABELS,
+  type TrackerCallOptions,
+  type TrackerRef,
+  type TrackerUnkeyedEntry
+} from '../../trackers/types'
 import type { TrackerFanOut } from './fan-out'
 import type { TrackerItemSettled, TrackerSyncService } from './sync'
 
@@ -99,6 +106,8 @@ interface Runner {
   added: boolean
   /** An item was dropped: the target's list is re-read once its page settles. */
   dropped: boolean
+  /** The live check stopped a remove: the primary's list is re-read once its page settles. */
+  stopped: boolean
 }
 
 interface Held {
@@ -124,8 +133,14 @@ interface Held {
    * re-read after its last page, and until then these rows stay out.
    */
   added: Set<number>
-  /** Why a decided row wasn't written: a failed remove, or a dropped item's error. */
-  rowErrors: Map<number, { error: string; target: TrackerId; decision?: ReconcileDecision }>
+  /**
+   * Why a decided row wasn't written: a failed remove, or a dropped item's
+   * error. `stopped`: a remove the primary's live check found there (#866).
+   */
+  rowErrors: Map<
+    number,
+    { error: string; target: TrackerId; decision?: ReconcileDecision; stopped?: boolean }
+  >
   /** The decision behind each queued entry, by MAL id: a drop's row is rebuilt from it. */
   queued: Map<number, ReconcileDecision>
   runners: Map<TrackerId, Runner>
@@ -146,6 +161,12 @@ interface ReadScope {
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 const keyOf = (malId: number, queuedAt: number): string => `${malId}:${queuedAt}`
+const RECONCILE_CALL: TrackerCallOptions = { priority: 'reconcile' }
+
+// MyAnimeList's `getEntry` reads the title itself, so its 404 is a title gone
+// from MyAnimeList: not on the list, for the remove's live check (#866).
+const titleGone = (primary: TrackerId, err: unknown): boolean =>
+  primary === 'mal' && err instanceof TrackerApiError && err.status === 404
 
 export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerReconcile {
   const { store, trackers } = deps
@@ -372,7 +393,9 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       else if ((needsLookup(h)?.malIds.length ?? 0) > 0) await begin(h, { list: false })
       // A target whose re-read after a drop failed is re-read now.
       for (const r of h.runners.values()) {
-        if (r.dropped && !r.running && (await reread(r))) landed(h, r)
+        if (r.dropped && !r.running && (await reread(r.target))) landed(h, r)
+        // So is the primary, when its re-read after a stopped remove failed (#866).
+        if (r.stopped && !r.running && (await reread(h.primary))) primaryLanded(h, r)
       }
       return snapshot(h)
     }
@@ -559,7 +582,8 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
         wake: null,
         added: false,
         failed: 0,
-        dropped: false
+        dropped: false,
+        stopped: false
       }
       h.runners.set(target, r)
     }
@@ -666,13 +690,17 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
       // A dropped item's enqueue patch is still in the target's cache: the
       // list shows what the server kept, so its row comes back in the diff.
       // Cleared only once the re-read lands: the next page or start retries it.
-      if (r.dropped && current(h) && (await reread(r))) landed(h, r)
+      if (r.dropped && current(h) && (await reread(r.target))) landed(h, r)
+      // One primary re-read per page, however many removes it stopped (#866).
+      if (r.stopped && current(h) && stillValid(h) && (await reread(h.primary)) && current(h)) {
+        primaryLanded(h, r)
+      }
       emitApply(h, r)
     }
     // The adds' created entries reach the target's cache through its list.
     if (r.added && current(h)) {
       r.added = false
-      await reread(r)
+      await reread(r.target)
     }
   }
 
@@ -693,30 +721,37 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     }
   }
 
-  /** Whether the target's list landed in its cache. */
-  async function reread(r: Runner): Promise<boolean> {
+  /** Whether the tracker's list landed in its cache: the target's, or the primary's. */
+  async function reread(id: TrackerId): Promise<boolean> {
     try {
-      const t = instance(r.target)
+      const t = instance(id)
       return (await t.refreshRates({ keepQueued: true, priority: 'reconcile' })) !== null
     } catch (err) {
-      log.warn(`[reconcile] re-reading ${TRACKER_LABELS[r.target]} failed:`, err)
+      log.warn(`[reconcile] re-reading ${TRACKER_LABELS[id]} failed:`, err)
       return false
     }
   }
 
+  const recomputeInput = (h: Held, malId: number): Parameters<typeof recomputeDecision>[1] => ({
+    primaryId: h.primary,
+    otherId: h.other,
+    primary: trackers.projection(h.primary, malId),
+    other: trackers.projection(h.other, malId),
+    scoreFormat: storedAnilistScoreFormat(store)
+  })
+
   async function queueDecision(h: Held, r: Runner, d: ReconcileDecision): Promise<void> {
     // Read again now: a decision can be minutes or hours older than its page.
-    const rc = recomputeDecision(d, {
-      primaryId: h.primary,
-      otherId: h.other,
-      primary: trackers.projection(h.primary, d.malId),
-      other: trackers.projection(h.other, d.malId),
-      scoreFormat: storedAnilistScoreFormat(store)
-    })
+    const rc = recomputeDecision(d, recomputeInput(h, d.malId))
     if (rc.returned) h.returned.add(d.malId)
     if (rc.remove) {
-      if (await remove(h, d.malId)) r.sent += 1
-      else r.failed += 1
+      const outcome = await remove(h, r, d)
+      if (outcome === 'removed') r.sent += 1
+      else if (outcome === 'failed') r.failed += 1
+      else if (outcome === 'returned') {
+        h.returned.add(d.malId)
+        r.total -= 1
+      }
       return
     }
     if (!rc.write) {
@@ -746,27 +781,77 @@ export function createTrackerReconcile(deps: TrackerReconcileDeps): TrackerRecon
     }
   }
 
-  async function remove(h: Held, malId: number): Promise<boolean> {
+  /**
+   * A remove, after the primary's live read (#866): its list read can miss a
+   * title it holds (Shikimori's `censored`, a cache older than a site edit),
+   * so the projection alone never deletes. `ended`: the review ended, or its
+   * pair changed, during that read; `returned`: the decision no longer holds.
+   */
+  async function remove(
+    h: Held,
+    r: Runner,
+    d: ReconcileDecision
+  ): Promise<'removed' | 'failed' | 'returned' | 'ended'> {
+    const { malId } = d
     const remover = canRemove(h.other) ? deps.removers?.[h.other] : undefined
     const t = instance(h.other)
-    const cached = t.cachedRate(malId)
-    let error: string | null = null
-    if (!remover) error = `Removing titles from ${TRACKER_LABELS[h.other]} isn't available`
-    else if (isOffline()) error = 'You’re offline. Connect to remove it.'
-    else if (!cached) error = `It isn't on your cached ${TRACKER_LABELS[h.other]} list yet`
-    if (error === null) {
-      try {
-        // A 404 resolves: the provider counts an entry already gone as removed.
-        await remover!({ malId, remoteId: cached!.remoteId })
-        const owner = h.owners.other
-        if (owner !== undefined) t.removeCachedRate(owner, malId)
-        return true
-      } catch (err) {
-        error = messageOf(err)
-      }
+    const refused = (): string | null => {
+      if (!remover) return `Removing titles from ${TRACKER_LABELS[h.other]} isn't available`
+      if (isOffline()) return 'You’re offline. Connect to remove it.'
+      if (!t.cachedRate(malId)) return `It isn't on your cached ${TRACKER_LABELS[h.other]} list yet`
+      return null
     }
-    h.rowErrors.set(malId, { error, target: h.other })
-    return false
+    const fail = (error: string, stopped = false): 'failed' => {
+      h.rowErrors.set(malId, { error, target: h.other, ...(stopped ? { stopped } : {}) })
+      return 'failed'
+    }
+    const before = refused()
+    if (before !== null) return fail(before)
+    const primary = TRACKER_LABELS[h.primary]
+    let live: unknown = null
+    let checkError: string | null = null
+    try {
+      live = await instance(h.primary).fetchEntry(malId, RECONCILE_CALL)
+    } catch (err) {
+      if (!titleGone(h.primary, err)) checkError = `Couldn't check ${primary}: ${messageOf(err)}`
+    }
+    if (!current(h) || !stillValid(h)) return 'ended'
+    if (checkError !== null) return fail(checkError)
+    if (live) {
+      r.stopped = true
+      return fail(
+        `It's on your ${primary} list. The list read missed it, so nothing was deleted`,
+        true
+      )
+    }
+    if (!recomputeDecision(d, recomputeInput(h, malId)).remove) return 'returned'
+    const after = refused()
+    if (after !== null) return fail(after)
+    try {
+      // A 404 resolves: the provider counts an entry already gone as removed.
+      await remover!({ malId, remoteId: t.cachedRate(malId)!.remoteId })
+      const owner = h.owners.other
+      if (owner !== undefined) t.removeCachedRate(owner, malId)
+      return 'removed'
+    } catch (err) {
+      return fail(messageOf(err))
+    }
+  }
+
+  /**
+   * The primary's re-read after a page whose removes the live check stopped
+   * landed: a stopped title the primary now lists is on both sides, so its
+   * row is the diff's again and its remove leaves the counts.
+   */
+  function primaryLanded(h: Held, r: Runner): void {
+    r.stopped = false
+    const primary = trackers.projectionReader(h.primary)
+    for (const [malId, failure] of [...h.rowErrors]) {
+      if (!failure.stopped || failure.target !== r.target || !primary(malId)) continue
+      h.rowErrors.delete(malId)
+      r.failed -= 1
+      r.total -= 1
+    }
   }
 
   function settledPage(r: Runner): Promise<void> {

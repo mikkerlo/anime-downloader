@@ -36,8 +36,11 @@ export const server = {
   writeError: null as Error | null,
   /** Runs before each drain read, e.g. to move the server between the leg's read and the drain. */
   beforeDrainRead: null as (() => void) | null,
+  /** Rows the list read leaves out and the live read still has, as `censored` did (#866). */
+  listHidden: new Set<number>(),
   reset(): void {
     this.rows.clear()
+    this.listHidden.clear()
     this.clock = T0 + 1_000_000
     this.readError = null
     this.writeError = null
@@ -115,15 +118,17 @@ export const fakeApi = {
   ),
   getUserAnimeRates: vi.fn(async () => {
     if (server.readError) throw server.readError
-    return [...server.rows].map(([malId, r]) => ({
-      id: r.id,
-      score: r.score,
-      status: r.status,
-      episodes: r.episodes,
-      rewatches: r.rewatches,
-      updated_at: r.updated_at,
-      target_type: 'Anime',
-      anime: { id: malId, name: `#${malId}` }
-    }))
+    return [...server.rows]
+      .filter(([malId]) => !server.listHidden.has(malId))
+      .map(([malId, r]) => ({
+        id: r.id,
+        score: r.score,
+        status: r.status,
+        episodes: r.episodes,
+        rewatches: r.rewatches,
+        updated_at: r.updated_at,
+        target_type: 'Anime',
+        anime: { id: malId, name: `#${malId}` }
+      }))
   })
 }

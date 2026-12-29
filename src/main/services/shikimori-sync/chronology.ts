@@ -117,7 +117,18 @@ export function createShikimoriChronology(deps: {
 }): ShikimoriChronologyRead {
   const { store, lookupByMalIds } = deps
   return async (malId, statusByMalId) => {
-    const franchise = await shikimori.getFranchise(malId)
+    let franchise: shikimori.ShikiFranchise
+    try {
+      franchise = await shikimori.getFranchise(malId)
+    } catch (err) {
+      // A title Shikimori hides (#866): a banned genre's 404, a censored one's
+      // 451. Nothing to show, and nothing a retry would bring back.
+      if (err instanceof shikimori.ShikiApiError && (err.status === 404 || err.status === 451)) {
+        console.warn('[shikimori] chronology: not available', malId)
+        return []
+      }
+      throw err
+    }
     return buildChronology(franchiseGraph(franchise), {
       lookupByMalIds,
       kindOf: shikimoriKindOf(store),

@@ -653,6 +653,22 @@ the current primary. The diff engine is pure,
   queue. A 404 is success (both providers say so), and success drops the
   cached row (`removeCachedRate`), so a re-run doesn't list it again. A failed
   remove counts as not sent and stays on its row with the error, to retry.
+- **Remove asks the primary first (#866).** The primary's list read can miss a
+  title it holds (Shikimori's list read once sent `censored`; a cache older
+  than an edit made on the site), so before the delete the primary's live
+  `fetchEntry(malId, { priority: 'reconcile' })` is read. MyAnimeList's title
+  404 counts as not on the list. A rate there deletes nothing: the row errors
+  ("It's on your ‹primary› list. The list read missed it, so nothing was
+  deleted"), and the primary's list is re-read once that page settles, one
+  read however many removes it stopped (a failed re-read is retried by the
+  next page or start). A stopped title that re-read brings back leaves the
+  counts and loses its error, its row now the diff's (gone when the pair is
+  equal, Differs otherwise). A check that fails deletes nothing either
+  ("Couldn't check ‹primary›: ‹error›", retryable). Only `null` goes on, and
+  only after the review is checked again: an ended review, a primary or
+  account change, or a decision the fresh projections no longer recompute to
+  `remove` deletes nothing, and the delete takes the cached entry id read
+  after the check.
 - **Adds.** The drain's create has no cached row to patch, so the target's
   list is re-read after its last page; until then a settled add stays out.
 - **Resumable, with nothing stored.** The review lives in main for the session,
@@ -1254,7 +1270,10 @@ source:
 
 A failed read throws, at level 0 or mid-walk: there is no partial graph and
 nothing is cached. An id-map lookup that fails throws too; only an answer that
-omits the MAL id is "unmapped".
+omits the MAL id is "unmapped". One exception (#866): a 404 or 451 from the
+Shikimori branch's franchise read (a title Shikimori hides: a banned genre, or
+a censored one shown to a guest) is an empty chronology, with one
+`[shikimori] chronology: not available <malId>` warning.
 
 **One shared step.** Each branch builds a `ChronologyGraph` (`{ current, nodes,
 edges }`, in `trackers/chronology.ts`) and `buildChronology(graph, deps)` does
@@ -1812,7 +1831,8 @@ The primary branch is `services/trackers/anilist-primary.ts`.
   logout.
 - **Never filtered by `isAdult`**: no document carries it, so adult titles on a
   Shikimori list map. `displayAdultContent` applies only to For You, Calendar
-  and activity, client-side.
+  and activity, client-side. Shikimori's own list read is unfiltered too: it
+  sends no `censored` (#866).
 - **"Not on AniList"**: `hasTitle(malId)` is false for a fresh negative entry,
   so the fan-out queues no mirror for it; `getEntry` throws an `item`-class
   error for it (the drain drops the item), and `tracker:get-rate` answers
@@ -2471,7 +2491,7 @@ clears the credentials only while the generation is unchanged too.
   title's total kept beside the entry (0 read as `null`), also for a title off
   the list; `getEntry` is its `entry` (#744).
   `nsfw=true` on every list and title read, so a gray or black title never
-  looks "not on list".
+  looks "not on list". Shikimori's list read hides nothing either (#866).
 - **Normalization.** `malId` and `remoteId` are the node id (MAL needs no id
   map); `updatedAt` is `list_status.updated_at` in ms; `anime` is `title`,
   `poster` (`main_picture.large`, else `medium`: absolute URLs), `kind`

@@ -826,9 +826,13 @@ export function createTrackerSyncService<TSession extends { userId: number }, TN
     deps.prefetchDetails?.(malId)
   }
 
-  async function fetchEntry(malId: number): Promise<TrackerEntry<TRate> | null> {
+  async function fetchEntry(
+    malId: number,
+    opts?: TrackerCallOptions
+  ): Promise<TrackerEntry<TRate> | null> {
     const session = await provider.auth()
-    return provider.getEntry(session, { malId, remoteId: cachedRate(malId)?.remoteId ?? null })
+    const ref = { malId, remoteId: cachedRate(malId)?.remoteId ?? null }
+    return opts ? provider.getEntry(session, ref, opts) : provider.getEntry(session, ref)
   }
 
   // `patchCachedRate`'s guards and emit order, with the server-sourced codec patch (#752).
@@ -892,9 +896,10 @@ export interface TrackerSyncReads<TRate, TRow> extends TrackerDetailsCache {
   >
   /**
    * The signed-in user's live entry for `malId` (get-rate): one `auth()`, then
-   * `getEntry` with that session. Null when the user has none.
+   * `getEntry` with that session. Null when the user has none. `opts` goes to
+   * `getEntry` as given: the reconcile review's remove check (#866) sends it.
    */
-  fetchEntry(malId: number): Promise<TrackerEntry<TRate> | null>
+  fetchEntry(malId: number, opts?: TrackerCallOptions): Promise<TrackerEntry<TRate> | null>
   /**
    * A live `fetchEntry` answer written into the cached row for `malId` (#752):
    * `patchCachedRate`'s owner guard, no-row no-op and `store.set` →

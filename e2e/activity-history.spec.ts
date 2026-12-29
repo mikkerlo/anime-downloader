@@ -306,3 +306,81 @@ test('two trackers: the picker switches history, and AniList’s outage stays it
     profile.cleanup()
   }
 })
+
+// #866: the list read sent `censored=true`, which left every adult title out of
+// the user's own list, so a title added today read "Not on your list".
+test('a censored title on the list shows its status in Recently added, and the list page lists it', async () => {
+  test.setTimeout(120_000)
+  const now = Date.now()
+  const [shown, adult] = [TITLES[0], TITLES[2]]
+  const profile = profileFor('anime-dl-history-censored-')
+  const shiki = await startShikimoriStub({
+    user: USER,
+    anime: TITLES.map((t) => ({
+      malId: t.malId,
+      name: t.name,
+      episodes: 12,
+      censored: t === adult
+    })),
+    rates: [
+      { id: 1, target_id: shown.malId, episodes: 2, status: 'watching', score: 0, rewatches: 0 },
+      { id: 2, target_id: adult.malId, episodes: 0, status: 'planned', score: 0, rewatches: 0 }
+    ],
+    at: now - HOUR,
+    history: [
+      {
+        id: 2,
+        malId: adult.malId,
+        description: 'Добавлено в список',
+        createdAt: new Date(now - 60_000).toISOString()
+      },
+      {
+        id: 1,
+        malId: shown.malId,
+        description: 'Добавлено в список',
+        createdAt: new Date(now - HOUR).toISOString()
+      }
+    ]
+  })
+  const smotret = await startSmotretStub()
+  const launched = await launchApp(profile, {
+    env: {
+      ANIME_DL_SHIKIMORI_ORIGIN: shiki.origin,
+      ANIME_DL_SMOTRET_API_BASE: smotret.base,
+      ANIME_DL_ANILIST_ORIGIN: CLOSED,
+      ANIME_DL_MAL_API_BASE: CLOSED,
+      ANIME_DL_MAL_OAUTH_BASE: CLOSED
+    }
+  })
+  try {
+    await assertUserData(launched.app, profile)
+    const page = await launched.app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+
+    await test.step('History → Recently added: both titles with their status', async () => {
+      await nav(page, 'History').click()
+      const view = page.locator('.history-view')
+      await expect(view.getByTestId('history-row')).toHaveCount(2)
+      await view.getByRole('button', { name: 'Recently added', exact: true }).click()
+      await expect(view.locator('.row-title')).toHaveText([adult.name, shown.name])
+      await expect(view.getByTestId('history-pill')).toHaveText(['Planned', 'Watching'])
+    })
+
+    await test.step('the list page lists it', async () => {
+      await nav(page, 'Shikimori').click()
+      const list = page.locator('.tracker-list-view')
+      await expect(list.locator('.act-row .act-title').filter({ hasText: adult.name })).toHaveCount(
+        1
+      )
+    })
+
+    expect(shiki.ratesQueries.length).toBeGreaterThan(0)
+    for (const q of shiki.ratesQueries) expect(q.has('censored')).toBe(false)
+    assertNoDownloads(launched)
+  } finally {
+    await launched.app.close()
+    await shiki.close()
+    await smotret.close()
+    profile.cleanup()
+  }
+})

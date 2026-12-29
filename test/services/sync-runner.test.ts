@@ -491,6 +491,80 @@ describe('the pending lifecycle', () => {
   })
 })
 
+// #866: Shikimori's `censored` list read left out titles that were on the
+// list. The leg must treat a row the read lacks as no view: never a removal,
+// never a pull, and only a value this PC holds is pushed.
+describe('a title the list read lacks is never removed or pulled (#866)', () => {
+  const shikiBaseOf = async (pc: Pc) =>
+    (await pc.bases.read(`shikimori-${OWNER.id}`))?.doc.titles[ID]
+
+  async function hiddenSetup(o: { shikiBase?: RateV; drive?: RateV } = {}) {
+    server.set(MAL, { episodes: 4, status: 'watching', score: 7 }, T0)
+    server.listHidden.add(MAL)
+    const { root, libraryId } = await makeLibrary({
+      doc: titleDoc({ rate: r(o.drive ?? { episodes: 2, status: 'watching', score: 6 }, T0 + 500) })
+    })
+    const pc = makePc({ store: { shikimoriUserRates: [] } })
+    await pc.attach(root)
+    await seedBase(
+      pc,
+      libraryId,
+      root,
+      titleDoc({ rate: r({ episodes: 2, status: 'watching', score: 6 }) })
+    )
+    if (o.shikiBase) await seedShikiBase(pc, o.shikiBase)
+    return { pc, root, libraryId }
+  }
+
+  it('no local value: nothing queued, nothing applied, no base written for it', async () => {
+    const { pc, root } = await hiddenSetup()
+    await pc.runner.runAll('manual')
+    await settleDrain(pc)
+    expect(queue(pc)).toEqual([])
+    expect(pc.store.get('shikimoriUserRates')).toEqual([])
+    expect(await shikiBaseOf(pc)).toBeUndefined()
+    expect((await driveDoc(root))!.titles![ID].rate).toMatchObject({
+      episodes: { value: 2 },
+      score: { value: 6 }
+    })
+    expect(server.get(MAL)).toMatchObject({ episodes: 4, score: 7 })
+  })
+
+  it('a Shikimori base that holds it: the missing row is no view, so nothing is removed', async () => {
+    const { pc, root } = await hiddenSetup({
+      shikiBase: { episodes: 2, status: 'watching', score: 6 }
+    })
+    await pc.runner.runAll('manual')
+    await settleDrain(pc)
+    expect(queue(pc)).toEqual([])
+    expect((await shikiBaseOf(pc))?.rate).toMatchObject({ score: { value: 6 } })
+    expect((await driveDoc(root))!.titles![ID].rate).toMatchObject({ score: { value: 6 } })
+  })
+
+  it('a pending value is pushed as one create whose before is NO_RATE_BEFORE', async () => {
+    const { pc, libraryId } = await hiddenSetup({
+      drive: { episodes: 2, status: 'watching', score: 8 }
+    })
+    // The library leg first, offline: the pending 8.
+    pc.offline.value = true
+    await pc.runner.runAll('manual')
+    expect((await pending(pc))[MAL].score.value).toBe(8)
+    pc.offline.value = false
+    vi.spyOn(pc.sync, 'syncShikimoriQueue').mockResolvedValue(undefined)
+    await pc.runner.runAll('manual')
+    expect(queue(pc)).toEqual([
+      expect.objectContaining({
+        malId: MAL,
+        rateId: null,
+        before: { ...NO_RATE_BEFORE },
+        origin: expect.objectContaining({ kind: 'sync-merge' })
+      })
+    ])
+    expect(queue(pc)[0].origin.provenance.score).toEqual({ libraryId })
+    expect(await shikiBaseOf(pc)).toBeUndefined()
+  })
+})
+
 describe('rollback: a drive older than the base', () => {
   it("a replica field that predates the base's clock is unchanged; one edited after the copy applies", async () => {
     const pos = (p: number, at: number) => watch(false, at, p, 'pc-x')

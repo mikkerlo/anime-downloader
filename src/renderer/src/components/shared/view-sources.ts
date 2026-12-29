@@ -4,6 +4,7 @@
 // `VIEW_SOURCES` records which trackers each tracker-backed view can render
 // today. The slice that teaches a view another tracker widens its row: T11b
 // (#709) widened `calendar`, T12 (#712) `friends` and T11d (#711) `forYou`.
+// `history` (#864) was created with every tracker that keeps one.
 
 import {
   CAPABILITY_MATRIX,
@@ -11,19 +12,21 @@ import {
   type MatrixCapability
 } from '@shared/trackers/feature-source'
 
-export type ViewSourceRow = 'calendar' | 'forYou' | 'friends'
+export type ViewSourceRow = 'calendar' | 'forYou' | 'friends' | 'history'
 
 export const VIEW_SOURCES: Record<ViewSourceRow, readonly TrackerId[]> = {
   calendar: ['shikimori', 'anilist'],
   forYou: ['shikimori', 'anilist', 'mal'],
-  friends: ['shikimori', 'anilist']
+  friends: ['shikimori', 'anilist'],
+  history: ['shikimori', 'anilist']
 }
 
-// Friends has no feature key: its capability is the matrix's `getFriends` row.
+// Friends and History (#864) have no feature key: each has its own matrix row.
 const ROW_CAPABILITY: Record<ViewSourceRow, MatrixCapability> = {
   calendar: FEATURE_CAPABILITY.calendar,
   forYou: FEATURE_CAPABILITY.forYou,
-  friends: 'getFriends'
+  friends: 'getFriends',
+  history: 'getHistory'
 }
 
 /** The connected trackers in `VIEW_SOURCES[row]` and capable in the static matrix, in order. */

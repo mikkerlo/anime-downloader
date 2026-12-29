@@ -514,6 +514,13 @@ const api = {
     ) as Promise<TrackerFriendsActivityResult>,
   trackerGetFriendsRates: (malId: number) =>
     ipcRenderer.invoke(CHANNELS.TRACKER_GET_FRIENDS_RATES, malId) as Promise<TrackerFriendRates[]>,
+  // One page of one tracker's own list history (#864).
+  trackerGetHistory: (trackerId: TrackerId, page: number) =>
+    ipcRenderer.invoke(
+      CHANNELS.TRACKER_GET_HISTORY,
+      trackerId,
+      page
+    ) as Promise<TrackerHistoryResult>,
   onTrackerFriendsRefreshed: subscribe<TrackerFriendsRefreshedEvent>(
     EVENT_CHANNELS.TRACKER_FRIENDS_REFRESHED
   ),

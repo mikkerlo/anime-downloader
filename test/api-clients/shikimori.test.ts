@@ -868,3 +868,49 @@ describe('shikimori client — fixture replay', () => {
     })
   })
 })
+
+describe('getUserHistory (#864)', () => {
+  type HistoryRow = { id: number; target: unknown }
+  const page = (length: number): HistoryRow[] => {
+    const [first] = fixture('user-history.json') as HistoryRow[]
+    return Array.from({ length }, (_, i) => ({ ...first, id: 1000 - i }))
+  }
+
+  it('asks for one page of the user’s anime history, signed in', async () => {
+    mockFetchOnce(fixture('user-history.json'))
+    const { rows, hasMore } = await shikimori.getUserHistory('fake-token', 7, 2)
+    const url = new URL(lastFetchUrl())
+    expect(url.pathname).toBe('/api/users/7/history')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      limit: '100',
+      page: '2',
+      target_type: 'Anime'
+    })
+    const headers = (global.fetch as AnyMock).mock.calls[0][1].headers
+    expect(headers.Authorization).toBe('Bearer fake-token')
+    expect(hasMore).toBe(false)
+    expect(rows).toHaveLength(18)
+    expect(rows[0]).toMatchObject({ id: 6000100, description: 'Добавлено в список' })
+    expect(rows[0].animeName).toBe(rows[0].names.ru)
+    expect(rows[0].animeImage).toMatch(/^https:\/\/shikimori\.io\/system\/animes\/preview\//)
+  })
+
+  it('the 101st row means another page, and belongs to it', async () => {
+    mockFetchOnce(page(101))
+    const more = await shikimori.getUserHistory('t', 7, 1)
+    expect(more.hasMore).toBe(true)
+    expect(more.rows).toHaveLength(100)
+    expect(more.rows[99].id).toBe(901)
+    mockFetchOnce(page(100))
+    expect(await shikimori.getUserHistory('t', 7, 1)).toMatchObject({ hasMore: false })
+  })
+
+  it('a row without a target is dropped after the count', async () => {
+    const rows = page(101)
+    rows[3].target = null
+    mockFetchOnce(rows)
+    const res = await shikimori.getUserHistory('t', 7, 1)
+    expect(res.hasMore).toBe(true)
+    expect(res.rows).toHaveLength(99)
+  })
+})

@@ -142,10 +142,14 @@ export type AniListCachedCalendar = CalendarSnapshot<CalendarEntry>
 /** The Friends page's AniList activity snapshot (#712), a section of the same file. */
 export type AniListCachedFriendsActivity = SnapshotRecord<TrackerFriendActivityEntry[]>
 
-/** `userData/anilist-snapshots.json`'s sections: the calendar's and the friends activity's. */
+/** Page 1 of the user's own history (#864), a section of the same file. */
+export type AniListCachedHistory = SnapshotRecord<TrackerHistoryEntry[]>
+
+/** `userData/anilist-snapshots.json`'s sections. */
 export type AniListSnapshots = DisplaySnapshots<{
   calendar: AniListCachedCalendar
   friendsActivity: AniListCachedFriendsActivity
+  history: AniListCachedHistory
 }>
 
 export interface AniListCalendarDeps {
@@ -170,7 +174,7 @@ export interface AniListCalendar {
   clear(): void
   /** The signed-in user's snapshot, or null. */
   cached(): AniListCachedCalendar | null
-  /** The file's sections: the friends service (#712) reads and writes `friendsActivity`. */
+  /** The file's sections: the friends (#712) and history (#864) services use their own. */
   readonly snapshots: AniListSnapshots
 }
 
@@ -184,15 +188,16 @@ export function createAniListCalendar(deps: AniListCalendarDeps): AniListCalenda
     (store.get('anilistUserRates') as AniListCachedRow[] | undefined) ?? []
 
   // A loaded calendar starts invalidated, as Shikimori's does. The friends
-  // activity (#712) shares the file, as Shikimori's two sections do.
+  // activity (#712) and the history (#864) share the file, as Shikimori's do.
   const snapshots: AniListSnapshots = createDisplaySnapshots({
     path: deps.snapshotsPath,
-    sections: ['calendar', 'friendsActivity'],
+    sections: ['calendar', 'friendsActivity', 'history'],
     currentUserId,
     label: '[anilist]',
     revive: {
       calendar: (stored, userId) => ({ ...stored, userId, invalidated: true }),
-      friendsActivity: (stored, userId) => ({ ...stored, userId })
+      friendsActivity: (stored, userId) => ({ ...stored, userId }),
+      history: (stored, userId) => ({ ...stored, userId })
     }
   })
 

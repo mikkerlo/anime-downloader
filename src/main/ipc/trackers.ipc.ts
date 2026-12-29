@@ -23,6 +23,8 @@ import { getClientConfig, setClientConfig } from '../trackers/client-config'
 import { storedFeatureSource } from '../trackers/feature-source'
 import { assertMayConnect } from '../trackers/flags'
 import { isConnected } from '../trackers/primary'
+import { MAX_HISTORY_PAGES } from '@shared/trackers/history'
+import { emptyHistory } from '../services/trackers/history'
 import { createShikimoriCalendar } from '../services/shikimori-sync/calendar'
 import { createShikimoriChronology } from '../services/shikimori-sync/chronology'
 import { adapterKindOf, buildChronology } from '../trackers/chronology'
@@ -38,6 +40,18 @@ function trackerIdArg(value: unknown): TrackerId {
 function malIdArg(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
     throw new Error(`Invalid MAL id: ${String(value)}`)
+  }
+  return value
+}
+
+function historyPageArg(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > MAX_HISTORY_PAGES
+  ) {
+    throw new Error(`Invalid history page: ${String(value)}`)
   }
   return value
 }
@@ -170,6 +184,7 @@ export function register({
   anilistRelated,
   malRelated,
   trackerFriends,
+  trackerHistory,
   trackerRecommendations,
   trackerReconcile
 }: AppDeps): void {
@@ -463,6 +478,17 @@ export function register({
     async (_event, malId: unknown): Promise<TrackerFriendRates[]> => {
       const id = malIdArg(malId)
       return trackerFriends ? trackerFriends.getRates(id) : []
+    }
+  )
+
+  // One page of one tracker's own list history (#864). A failed read is a
+  // state in the result, never a throw (`services/trackers/history.ts`).
+  ipcMain.handle(
+    CHANNELS.TRACKER_GET_HISTORY,
+    async (_event, trackerId: unknown, page: unknown): Promise<TrackerHistoryResult> => {
+      const id = trackerIdArg(trackerId)
+      const n = historyPageArg(page)
+      return trackerHistory ? trackerHistory.get(id, n) : emptyHistory(id, n)
     }
   )
 

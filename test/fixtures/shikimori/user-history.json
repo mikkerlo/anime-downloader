@@ -1,0 +1,380 @@
+[
+  {
+    "id": 6000100,
+    "created_at": "2026-12-20T22:00:00.000+03:00",
+    "description": "Добавлено в список",
+    "target": {
+      "id": 57334,
+      "name": "Dandadan",
+      "russian": "Дандадан",
+      "image": {
+        "original": "/system/animes/original/57334.jpg",
+        "preview": "/system/animes/preview/57334.jpg",
+        "x96": "/system/animes/x96/57334.jpg",
+        "x48": "/system/animes/x48/57334.jpg"
+      },
+      "url": "/animes/57334-dandadan",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 12,
+      "episodes_aired": 12
+    }
+  },
+  {
+    "id": 6000099,
+    "created_at": "2026-12-20T17:00:00.000+03:00",
+    "description": "Удалено из списка",
+    "target": {
+      "id": 135,
+      "name": "Hikaru no Go",
+      "russian": "Хикару и го",
+      "image": {
+        "original": "/system/animes/original/135.jpg",
+        "preview": "/system/animes/preview/135.jpg",
+        "x96": "/system/animes/x96/135.jpg",
+        "x48": "/system/animes/x48/135.jpg"
+      },
+      "url": "/animes/135-hikaru-no-go",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 75,
+      "episodes_aired": 0
+    }
+  },
+  {
+    "id": 6000098,
+    "created_at": "2026-12-20T12:00:00.000+03:00",
+    "description": "Запланировано",
+    "target": {
+      "id": 32937,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo! 2",
+      "russian": "Этот замечательный мир! 2",
+      "image": {
+        "original": "/system/animes/original/32937.jpg",
+        "preview": "/system/animes/preview/32937.jpg",
+        "x96": "/system/animes/x96/32937.jpg",
+        "x48": "/system/animes/x48/32937.jpg"
+      },
+      "url": "/animes/y32937-kono-subarashii-sekai-ni-shukufuku-wo-2",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 10,
+      "episodes_aired": 10
+    }
+  },
+  {
+    "id": 6000097,
+    "created_at": "2026-12-20T07:00:00.000+03:00",
+    "description": "Смотрю",
+    "target": {
+      "id": 32380,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo!: Kono Subarashii Choker ni Shukufuku wo!",
+      "russian": "Этот замечательный мир! Этот замечательный ошейник!",
+      "image": {
+        "original": "/system/animes/original/32380.jpg",
+        "preview": "/system/animes/preview/32380.jpg",
+        "x96": "/system/animes/x96/32380.jpg",
+        "x48": "/system/animes/x48/32380.jpg"
+      },
+      "url": "/animes/32380-kono-subarashii-sekai-ni-shukufuku-wo-kono-subarashii-choker-ni-shukufuku-wo",
+      "kind": "ova",
+      "status": "released",
+      "episodes": 1,
+      "episodes_aired": 0
+    }
+  },
+  {
+    "id": 6000096,
+    "created_at": "2026-12-20T02:00:00.000+03:00",
+    "description": "Просмотрено",
+    "target": {
+      "id": 30831,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo!",
+      "russian": "Этот замечательный мир!",
+      "image": {
+        "original": "/system/animes/original/30831.jpg",
+        "preview": "/system/animes/preview/30831.jpg",
+        "x96": "/system/animes/x96/30831.jpg",
+        "x48": "/system/animes/x48/30831.jpg"
+      },
+      "url": "/animes/x30831-kono-subarashii-sekai-ni-shukufuku-wo",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 10,
+      "episodes_aired": 10
+    }
+  },
+  {
+    "id": 6000095,
+    "created_at": "2026-12-19T21:00:00.000+03:00",
+    "description": "Отложено",
+    "target": {
+      "id": 3786,
+      "name": "Shin Evangelion Movie:||",
+      "russian": "Евангелион 3.0+1.01: Как-то раз",
+      "image": {
+        "original": "/system/animes/original/3786.jpg",
+        "preview": "/system/animes/preview/3786.jpg",
+        "x96": "/system/animes/x96/3786.jpg",
+        "x48": "/system/animes/x48/3786.jpg"
+      },
+      "url": "/animes/3786-shin-evangelion-movie",
+      "kind": "movie",
+      "status": "released",
+      "episodes": 1,
+      "episodes_aired": 0
+    }
+  },
+  {
+    "id": 6000094,
+    "created_at": "2026-12-19T16:00:00.000+03:00",
+    "description": "Брошено",
+    "target": {
+      "id": 57334,
+      "name": "Dandadan",
+      "russian": "Дандадан",
+      "image": {
+        "original": "/system/animes/original/57334.jpg",
+        "preview": "/system/animes/preview/57334.jpg",
+        "x96": "/system/animes/x96/57334.jpg",
+        "x48": "/system/animes/x48/57334.jpg"
+      },
+      "url": "/animes/57334-dandadan",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 12,
+      "episodes_aired": 12
+    }
+  },
+  {
+    "id": 6000093,
+    "created_at": "2026-12-19T11:00:00.000+03:00",
+    "description": "Пересматриваю",
+    "target": {
+      "id": 135,
+      "name": "Hikaru no Go",
+      "russian": "Хикару и го",
+      "image": {
+        "original": "/system/animes/original/135.jpg",
+        "preview": "/system/animes/preview/135.jpg",
+        "x96": "/system/animes/x96/135.jpg",
+        "x48": "/system/animes/x48/135.jpg"
+      },
+      "url": "/animes/135-hikaru-no-go",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 75,
+      "episodes_aired": 0
+    }
+  },
+  {
+    "id": 6000092,
+    "created_at": "2026-12-19T06:00:00.000+03:00",
+    "description": "Просмотрен 5-й эпизод",
+    "target": {
+      "id": 32937,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo! 2",
+      "russian": "Этот замечательный мир! 2",
+      "image": {
+        "original": "/system/animes/original/32937.jpg",
+        "preview": "/system/animes/preview/32937.jpg",
+        "x96": "/system/animes/x96/32937.jpg",
+        "x48": "/system/animes/x48/32937.jpg"
+      },
+      "url": "/animes/y32937-kono-subarashii-sekai-ni-shukufuku-wo-2",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 10,
+      "episodes_aired": 10
+    }
+  },
+  {
+    "id": 6000091,
+    "created_at": "2026-12-19T01:00:00.000+03:00",
+    "description": "Просмотрены 6-й и 7-й эпизоды",
+    "target": {
+      "id": 32380,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo!: Kono Subarashii Choker ni Shukufuku wo!",
+      "russian": "Этот замечательный мир! Этот замечательный ошейник!",
+      "image": {
+        "original": "/system/animes/original/32380.jpg",
+        "preview": "/system/animes/preview/32380.jpg",
+        "x96": "/system/animes/x96/32380.jpg",
+        "x48": "/system/animes/x48/32380.jpg"
+      },
+      "url": "/animes/32380-kono-subarashii-sekai-ni-shukufuku-wo-kono-subarashii-choker-ni-shukufuku-wo",
+      "kind": "ova",
+      "status": "released",
+      "episodes": 1,
+      "episodes_aired": 0
+    }
+  },
+  {
+    "id": 6000090,
+    "created_at": "2026-12-18T20:00:00.000+03:00",
+    "description": "Просмотрены 8-й, 9-й и 10-й эпизоды",
+    "target": {
+      "id": 30831,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo!",
+      "russian": "Этот замечательный мир!",
+      "image": {
+        "original": "/system/animes/original/30831.jpg",
+        "preview": "/system/animes/preview/30831.jpg",
+        "x96": "/system/animes/x96/30831.jpg",
+        "x48": "/system/animes/x48/30831.jpg"
+      },
+      "url": "/animes/x30831-kono-subarashii-sekai-ni-shukufuku-wo",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 10,
+      "episodes_aired": 10
+    }
+  },
+  {
+    "id": 6000089,
+    "created_at": "2026-12-18T15:00:00.000+03:00",
+    "description": "Просмотрены с 2-го по 5-й эпизоды",
+    "target": {
+      "id": 3786,
+      "name": "Shin Evangelion Movie:||",
+      "russian": "Евангелион 3.0+1.01: Как-то раз",
+      "image": {
+        "original": "/system/animes/original/3786.jpg",
+        "preview": "/system/animes/preview/3786.jpg",
+        "x96": "/system/animes/x96/3786.jpg",
+        "x48": "/system/animes/x48/3786.jpg"
+      },
+      "url": "/animes/3786-shin-evangelion-movie",
+      "kind": "movie",
+      "status": "released",
+      "episodes": 1,
+      "episodes_aired": 0
+    }
+  },
+  {
+    "id": 6000088,
+    "created_at": "2026-12-18T10:00:00.000+03:00",
+    "description": "Просмотрено 7 эпизодов",
+    "target": {
+      "id": 57334,
+      "name": "Dandadan",
+      "russian": "Дандадан",
+      "image": {
+        "original": "/system/animes/original/57334.jpg",
+        "preview": "/system/animes/preview/57334.jpg",
+        "x96": "/system/animes/x96/57334.jpg",
+        "x48": "/system/animes/x48/57334.jpg"
+      },
+      "url": "/animes/57334-dandadan",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 12,
+      "episodes_aired": 12
+    }
+  },
+  {
+    "id": 6000087,
+    "created_at": "2026-12-18T05:00:00.000+03:00",
+    "description": "Просмотрены 3 эпизода",
+    "target": {
+      "id": 135,
+      "name": "Hikaru no Go",
+      "russian": "Хикару и го",
+      "image": {
+        "original": "/system/animes/original/135.jpg",
+        "preview": "/system/animes/preview/135.jpg",
+        "x96": "/system/animes/x96/135.jpg",
+        "x48": "/system/animes/x48/135.jpg"
+      },
+      "url": "/animes/135-hikaru-no-go",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 75,
+      "episodes_aired": 0
+    }
+  },
+  {
+    "id": 6000086,
+    "created_at": "2026-12-18T00:00:00.000+03:00",
+    "description": "Просмотрен 1 эпизод",
+    "target": {
+      "id": 32937,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo! 2",
+      "russian": "Этот замечательный мир! 2",
+      "image": {
+        "original": "/system/animes/original/32937.jpg",
+        "preview": "/system/animes/preview/32937.jpg",
+        "x96": "/system/animes/x96/32937.jpg",
+        "x48": "/system/animes/x48/32937.jpg"
+      },
+      "url": "/animes/y32937-kono-subarashii-sekai-ni-shukufuku-wo-2",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 10,
+      "episodes_aired": 10
+    }
+  },
+  {
+    "id": 6000085,
+    "created_at": "2026-12-17T19:00:00.000+03:00",
+    "description": "Оценено на <b>7</b>",
+    "target": {
+      "id": 32380,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo!: Kono Subarashii Choker ni Shukufuku wo!",
+      "russian": "Этот замечательный мир! Этот замечательный ошейник!",
+      "image": {
+        "original": "/system/animes/original/32380.jpg",
+        "preview": "/system/animes/preview/32380.jpg",
+        "x96": "/system/animes/x96/32380.jpg",
+        "x48": "/system/animes/x48/32380.jpg"
+      },
+      "url": "/animes/32380-kono-subarashii-sekai-ni-shukufuku-wo-kono-subarashii-choker-ni-shukufuku-wo",
+      "kind": "ova",
+      "status": "released",
+      "episodes": 1,
+      "episodes_aired": 0
+    }
+  },
+  {
+    "id": 6000084,
+    "created_at": "2026-12-17T14:00:00.000+03:00",
+    "description": "Изменена оценка c <b>8</b> на <b>9</b>",
+    "target": {
+      "id": 30831,
+      "name": "Kono Subarashii Sekai ni Shukufuku wo!",
+      "russian": "Этот замечательный мир!",
+      "image": {
+        "original": "/system/animes/original/30831.jpg",
+        "preview": "/system/animes/preview/30831.jpg",
+        "x96": "/system/animes/x96/30831.jpg",
+        "x48": "/system/animes/x48/30831.jpg"
+      },
+      "url": "/animes/x30831-kono-subarashii-sekai-ni-shukufuku-wo",
+      "kind": "tv",
+      "status": "released",
+      "episodes": 10,
+      "episodes_aired": 10
+    }
+  },
+  {
+    "id": 6000083,
+    "created_at": "2026-12-17T09:00:00.000+03:00",
+    "description": "Просмотрено и оценено на <b>10</b>",
+    "target": {
+      "id": 3786,
+      "name": "Shin Evangelion Movie:||",
+      "russian": "Евангелион 3.0+1.01: Как-то раз",
+      "image": {
+        "original": "/system/animes/original/3786.jpg",
+        "preview": "/system/animes/preview/3786.jpg",
+        "x96": "/system/animes/x96/3786.jpg",
+        "x48": "/system/animes/x48/3786.jpg"
+      },
+      "url": "/animes/3786-shin-evangelion-movie",
+      "kind": "movie",
+      "status": "released",
+      "episodes": 1,
+      "episodes_aired": 0
+    }
+  }
+]

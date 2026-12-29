@@ -19,6 +19,7 @@ produce the expected typed objects.
 | `anime-details-62922.json` | `GET /api/animes/62922` with no `Authorization`, trimmed (live, 2026-11-29) | `getAnimeDetailsPublic` (#784) |
 | `friends.json` | `GET /api/users/{id}/friends` | `getFriends`, `getFriendsRatesForAnime` |
 | `friend-history.json` | `GET /api/users/{id}/history?target_type=Anime` | `getFriendHistory` (private), `getFriendsActivity` |
+| `user-history.json` | `GET /api/users/{id}/history?target_type=Anime`, one row per wording a public profile returned (2026-12-29); ids, dates and episode numbers synthetic, targets real | `parseShikimoriHistory`, `getUserHistory` (#864) |
 | `calendar.json` | `GET /api/calendar` | `getCalendar` |
 | `franchise.json` | `GET /api/animes/{id}/franchise` | `getFranchise` |
 | `franchise-chronology.json` | not a response: `shikimori:get-related(5114)`'s output captured on `main` (4fa7e3d1) before #710's extraction | the chronology characterization (`test/helpers/chronology-fixtures.ts`) |

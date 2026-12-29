@@ -4,9 +4,14 @@
 // `displayAdultContent` in, `CalendarEntry[]` out. The IPC rows are
 // `test/ipc/tracker-calendar.ipc.test.ts`'s.
 import { describe, it, expect } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { InMemoryStorage } from '../helpers/in-memory-storage'
 import { anilistFixture } from '../helpers/anilist-server'
 import {
   anilistCalendarEntries,
+  createAniListCalendar,
   trackedCalendarTitles,
   type AniListCalendarMedia
 } from '../../src/main/trackers/anilist/calendar'
@@ -134,5 +139,33 @@ describe('anilistCalendarEntries', () => {
       animeId: 4242,
       posterUrl: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx235.jpg'
     })
+  })
+})
+
+describe('the snapshot file’s history section (#864)', () => {
+  it('survives a restart, and clearing deletes it', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anilist-snapshots-'))
+    const file = path.join(dir, 'anilist-snapshots.json')
+    const store = new InMemoryStorage({ anilistUser: { id: 5001 } })
+    const open = () =>
+      createAniListCalendar({
+        store: store as never,
+        getCalendar: async () => [],
+        fetchRates: async () => {},
+        lookupByMalIds: async () => ({}),
+        isOffline: () => false,
+        snapshotsPath: file
+      })
+    try {
+      const record = { data: [], fetchedAt: 1, userId: 5001 }
+      open().snapshots.put('history', record)
+      const next = open()
+      expect(next.snapshots.get('history')).toEqual(record)
+      next.clear()
+      expect(next.snapshots.get('history')).toBeNull()
+      expect(fs.existsSync(file)).toBe(false)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

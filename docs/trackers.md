@@ -2235,6 +2235,64 @@ built once in `index.ts` and passed to both routers as `AppDeps.trackerFriends`.
   second only when page 1 was mostly the viewer's), and the detail block one
   `Page.mediaList` request.
 
+## Activity history
+
+#864 adds the sidebar's History page: every change the user made to their list,
+newest first, as the tracker itself keeps it. The service is
+`services/trackers/history.ts` (`createTrackerHistory`), behind
+`tracker:get-history`; the page is `ActivityHistoryView.vue`, over
+`composables/use-activity-history.ts`.
+
+- **Sources.** A connected tracker whose `getHistory` row in
+  `CAPABILITY_MATRIX` is ✅: Shikimori and AniList. MyAnimeList's API has no
+  history, only each title's last update, which the list page already shows, so
+  a MyAnimeList-only account has no History item.
+- **One tracker at a time.** The app's sync writes one action to every
+  connected tracker, so each history holds its own copy, at another time and in
+  other steps. The page never merges them: it shows the primary when it is a
+  source, else the first source in `TRACKER_ORDER`, and a picker switches with
+  two. What the app does on this PC isn't added: it comes back through the
+  tracker's own history.
+- **Typed actions.** Main turns each row into a `TrackerHistoryAction`
+  (`trackers/history-actions.ts`), and `lib/history-actions.ts` is the only
+  place that words one. Shikimori sends localized HTML, matched against its own
+  templates; an unknown one is `other`, its text without the markup, and is
+  logged once per wording. AniList's `status` and `progress` go through the
+  friends feed's rules (§ Friends), and no text of AniList's is used.
+- **Paging.** Shikimori answers 101 rows for a page of 100 when there is a next
+  one; the count is taken before rows without a title are dropped. AniList
+  pages by 50, and the adult filter can empty a page that has more after it, so
+  paging goes on. The app reads up to `MAX_HISTORY_PAGES` (30), then links to
+  the tracker's own page.
+- **Page 1 is the truth for its span.** Shikimori edits rows in place, under
+  the same `id`: it folds another episode of the title into the row for six
+  hours, turns a completion and a score into one row, and deletes a removed
+  title's last rows. So a fresh page 1 replaces rows by `id`, moves them, and
+  drops the loaded ones it no longer has. It joins the loaded rows only at its
+  last row, if that one was loaded and hasn't been edited: an old row an edit
+  moved up proves nothing about the rows below page 1. Otherwise there may be a
+  gap, and paging starts over. Later pages join by `id`, the newer read
+  winning.
+- **Order.** Shikimori sorts by a row's last edit but sends only when it was
+  created, so the page sorts by `createdAt`, then `id`, before it groups by
+  local day. The time shown is when the row was first created.
+- **When it reads.** Only while the page is on screen, though it is mounted
+  from launch: at the first open, for another account or tracker, on Refresh,
+  on coming back after two minutes, and back online after a snapshot. Near the
+  end of the list it reads the next page, at most three in a row without a
+  scroll; "Load more" is always there. One request per page, plus one smotret
+  lookup, whose failure costs only the in-app links.
+- **Snapshot and failures.** Page 1 is the `history` section of the provider's
+  snapshot file (§ Offline snapshots), written only once the page is opened.
+  Offline or after a failed read it is served with `stale: true` and `hasMore:
+  false`: what follows a snapshot is unknown, so the page shows neither the
+  next page nor an end. A failed read is a `status: 'error'` in the result,
+  never a throw. Later pages are never kept.
+- **Recently added** has the `added` rows and the ones moved to Planned
+  (AniList has no "added"), each title once, by MAL id or else its page, with
+  its status on that tracker now. The status waits for that tracker's rates,
+  and is left out for a title without a MAL id.
+
 ## Statuses and scores
 
 **The canonical vocabulary is Shikimori's six statuses**: `RateValues.status`
@@ -2672,10 +2730,10 @@ A 5xx is often specific to one item, so unlike a 429 it does not stop the drain:
 
 ### Offline snapshots (#568)
 
-The calendar and the friends activity feed are server-derived, user-scoped lists kept only for display, so both follow one rule, through the shared `trackers/display-snapshots.ts` helper: Shikimori's in the shikimori-sync service, AniList's in `anilist-snapshots.json`. The service keeps the last successful result **in memory** as `{ data, fetchedAt, userId }` (`getCachedCalendar` / `setCachedCalendar`, `getCachedFriendsActivity` / `setCachedFriendsActivity`). Neither is an electron-store key; Shikimori's persist to `userData/shikimori-snapshots.json` (#570, see [Storage](./storage.md#shikimori-display-snapshots-userdatashikimori-snapshotsjson-570)), so they survive a restart.
+The calendar, the friends activity feed and page 1 of the user's own history (#864, [Activity history](#activity-history)) are server-derived, user-scoped lists kept only for display, so they follow one rule, through the shared `trackers/display-snapshots.ts` helper: Shikimori's in the shikimori-sync service, AniList's in `anilist-snapshots.json`. The service keeps the last successful result **in memory** as `{ data, fetchedAt, userId }` (`getCachedCalendar` / `setCachedCalendar`, `getCachedFriendsActivity` / `setCachedFriendsActivity`, `getCachedHistory` / `setCachedHistory`). None is an electron-store key; Shikimori's persist to `userData/shikimori-snapshots.json` (#570, see [Storage](./storage.md#shikimori-display-snapshots-userdatashikimori-snapshotsjson-570)), so they survive a restart.
 
-- **Per user.** Each snapshot carries the user id it was fetched for; read under another user it is no snapshot. A fetch that finishes after an account switch is returned to its caller but not stored, so it can't evict the new user's snapshot. `clearOfflineSnapshots()` drops both, from `resetUserScopedState()` (logout and account switch).
-- **Offline** (`offlineService.isOffline()`) both reads return the snapshot whatever its age or invalidation, as `{ data, fetchedAt, stale: true }`, or `{ data: [], fetchedAt: null, stale: true }` with none. The friends-activity read checks this first, so an offline call reaches neither `ensureFreshToken` nor `lookupByMalIds`.
+- **Per user.** Each snapshot carries the user id it was fetched for; read under another user it is no snapshot. A fetch that finishes after an account switch is returned to its caller but not stored, so it can't evict the new user's snapshot. `clearOfflineSnapshots()` drops them all, from `resetUserScopedState()` (logout and account switch).
+- **Offline** (`offlineService.isOffline()`) the reads return the snapshot whatever its age or invalidation, as `{ data, fetchedAt, stale: true }`, or `{ data: [], fetchedAt: null, stale: true }` with none. The friends-activity read checks this first, so an offline call reaches neither `ensureFreshToken` nor `lookupByMalIds`.
 - **Online** friends activity fetches every time and stores the result; the calendar keeps its 5-minute TTL. A failed fetch serves the snapshot with `stale: true`, and with none it throws as before. The renderer words a `stale` result neutrally ("Last updated …"), so a 500 never reads as "you are offline".
 - **On disk** (#570). Every stored set rewrites the file for that user. At startup the service loads it only when its `userId` is the signed-in user and deletes it otherwise, so another account's lists are never shown; `clearOfflineSnapshots()` deletes it too. A loaded calendar starts invalidated, so the first online open refetches and an offline open serves it stale. Friends activity online always refetches anyway.
 - A snapshot can list a since-removed friend and can show a status from before an offline rate edit; the stamp covers both, and the first online open refreshes.

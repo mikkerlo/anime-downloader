@@ -225,3 +225,19 @@ export const FRIENDS_ACTIVITY = `query FriendsActivity($page: Int, $userId: Int)
     }
   }
 }`
+
+/** The viewer's own list activity, newest first (#864). */
+export const USER_ACTIVITY = `query UserActivity($page: Int, $userId: Int) {
+  Page(page: $page, perPage: ${PAGE_SIZE}) {
+    pageInfo { hasNextPage }
+    activities(userId: $userId, type: ANIME_LIST, sort: ID_DESC) {
+      ... on ListActivity {
+        id
+        status
+        progress
+        createdAt
+        media { id idMal isAdult title { romaji english } coverImage { large } }
+      }
+    }
+  }
+}`

@@ -184,6 +184,8 @@ export const CHANNELS = {
   TRACKER_GET_FRIENDS: 'tracker:get-friends',
   TRACKER_GET_FRIENDS_ACTIVITY: 'tracker:get-friends-activity',
   TRACKER_GET_FRIENDS_RATES: 'tracker:get-friends-rates',
+  // One page of one tracker's own list history (#864).
+  TRACKER_GET_HISTORY: 'tracker:get-history',
   TRACKER_GET_OFFLINE_QUEUE_LENGTH: 'tracker:get-offline-queue-length',
   TRACKER_GET_PARKED_QUEUES: 'tracker:get-parked-queues',
   TRACKER_GET_RATE: 'tracker:get-rate',

@@ -174,7 +174,22 @@ const CAPABILITIES: TrackerCapabilities = {
   getDetails: true,
   getFriends: true,
   getFriendsActivity: true,
-  getFriendsRates: true
+  getFriendsRates: true,
+  getHistory: true
+}
+
+/** A `ListActivity` row of the viewer's own `Page.activities` (#864). */
+export interface AniListHistoryRow {
+  id?: number | null
+  status?: string | null
+  progress?: string | null
+  createdAt?: number | null
+  media?: (AniListMedia & { isAdult?: boolean | null }) | null
+}
+
+export interface AniListHistoryPage {
+  rows: AniListHistoryRow[]
+  hasMore: boolean
 }
 
 /**
@@ -456,6 +471,11 @@ export interface AniListProvider extends TrackerSyncProvider<
    * (#756), adult media dropped unless `displayAdultContent`.
    */
   getFriendsActivity(session: AniListSession): Promise<unknown[]>
+  /**
+   * One page of 50 of the session user's own list activity (#864), adult media
+   * dropped unless `displayAdultContent`: a page can be empty with more after it.
+   */
+  getHistory(session: AniListSession, page: number): Promise<AniListHistoryPage>
   /** The list titles' details, in batches of 50 at `prefetch`. Never beyond the list (ToU). */
   prefetchDetails(): Promise<void>
   /**
@@ -1369,6 +1389,24 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     return out.slice(0, Q.PAGE_SIZE) as unknown[]
   }
 
+  async function getHistory(session: AniListSession, page: number): Promise<AniListHistoryPage> {
+    const data = await client.request<{
+      Page: {
+        pageInfo?: { hasNextPage?: boolean | null } | null
+        activities: (AniListHistoryRow | null)[] | null
+      }
+    }>(
+      Q.USER_ACTIVITY,
+      { page, userId: session.userId },
+      { priority: 'interactive', token: session.token }
+    )
+    const adult = showAdult()
+    const rows = (data?.Page?.activities ?? []).filter(
+      (a): a is AniListHistoryRow => !!a?.media && (adult || !a.media.isAdult)
+    )
+    return { rows, hasMore: data?.Page?.pageInfo?.hasNextPage === true }
+  }
+
   return {
     id: 'anilist',
     capabilities: CAPABILITIES,
@@ -1397,6 +1435,7 @@ export function createAniListProvider(deps: AniListProviderDeps): AniListProvide
     getFriends,
     getFriendsRates,
     getFriendsActivity,
+    getHistory,
     prefetchDetails,
     requestPrefetch,
     readbackFields: ['episodes', 'rewatches'],

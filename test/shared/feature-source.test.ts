@@ -127,6 +127,11 @@ describe('the capability matrix', () => {
       const cap = FEATURE_CAPABILITY[feature]
       expect(CAPABILITY_MATRIX[cap].anilist, `anilist.${cap}`).toBe(anilist.capabilities[cap])
     }
+    // No feature key, so both ways here (#864).
+    expect(CAPABILITY_MATRIX.getHistory).toEqual(
+      Object.fromEntries(providers.map((p) => [p.id, p.capabilities.getHistory]))
+    )
+    expect(CAPABILITY_MATRIX.getHistory).toEqual({ shikimori: true, anilist: true, mal: false })
   })
 
   it('isCapable reads the matrix', () => {

@@ -188,7 +188,7 @@ describe('Sidebar', () => {
     rig.emitAccounts(accountsState({ shikimori: SHIKI_USER }, 'shikimori'))
     await flushPromises()
     expect(w.find('.nav-label').text()).toBe('Lists')
-    expect(listItems(w)).toEqual(['Shikimori', 'For You', 'Friends', 'Calendar'])
+    expect(listItems(w)).toEqual(['Shikimori', 'History', 'For You', 'Friends', 'Calendar'])
     expect(w.find('.user-chip').exists()).toBe(true)
   })
 
@@ -207,7 +207,7 @@ describe('Sidebar', () => {
       const w = await mountSidebar()
 
       expect(w.find('.nav-label').text()).toBe('Lists')
-      expect(listItems(w)).toEqual(['Shikimori', 'For You', 'Friends', 'Calendar'])
+      expect(listItems(w)).toEqual(['Shikimori', 'History', 'For You', 'Friends', 'Calendar'])
       await listButton(w, 'Shikimori').trigger('click')
       expect(library.currentView).toBe('tracker-list')
       expect(listButton(w, 'Shikimori').classes()).toContain('active')
@@ -218,7 +218,7 @@ describe('Sidebar', () => {
       const w = await mountSidebar()
 
       expect(w.find('.nav-label').text()).toBe('Lists')
-      expect(listItems(w)).toEqual(['AniList', 'For You', 'Friends', 'Calendar'])
+      expect(listItems(w)).toEqual(['AniList', 'History', 'For You', 'Friends', 'Calendar'])
     })
 
     it('AniList-only with the calendar row back at its T9 value: no Calendar', async () => {
@@ -227,7 +227,7 @@ describe('Sidebar', () => {
       VIEW_SOURCES.calendar = ['shikimori']
       stubApi(accountsState({ anilist: ANILIST_USER }, 'anilist'))
       const w = await mountSidebar()
-      expect(listItems(w)).toEqual(['AniList', 'For You', 'Friends'])
+      expect(listItems(w)).toEqual(['AniList', 'History', 'For You', 'Friends'])
     })
 
     it('AniList-only with the friends row back at its T9 value: no Friends', async () => {
@@ -236,7 +236,21 @@ describe('Sidebar', () => {
       VIEW_SOURCES.friends = ['shikimori']
       stubApi(accountsState({ anilist: ANILIST_USER }, 'anilist'))
       const w = await mountSidebar()
-      expect(listItems(w)).toEqual(['AniList', 'For You', 'Calendar'])
+      expect(listItems(w)).toEqual(['AniList', 'History', 'For You', 'Calendar'])
+    })
+
+    it('the History item (#864) opens its page, and an empty history row hides it', async () => {
+      stubApi(accountsState({ shikimori: SHIKI_USER }, 'shikimori'))
+      const library = useLibraryStore()
+      let w = await mountSidebar()
+      await listButton(w, 'History').trigger('click')
+      expect(library.currentView).toBe('activity-history')
+      w.unmount()
+      setActivePinia(createPinia())
+      VIEW_SOURCES.history = []
+      stubApi(accountsState({ shikimori: SHIKI_USER }, 'shikimori'))
+      w = await mountSidebar()
+      expect(listItems(w)).toEqual(['Shikimori', 'For You', 'Friends', 'Calendar'])
     })
 
     it('AniList-only and MAL-only with the forYou row back at its T9 value: no For You', async () => {
@@ -244,7 +258,7 @@ describe('Sidebar', () => {
       VIEW_SOURCES.forYou = ['shikimori']
       stubApi(accountsState({ anilist: ANILIST_USER }, 'anilist'))
       let w = await mountSidebar()
-      expect(listItems(w)).toEqual(['AniList', 'Friends', 'Calendar'])
+      expect(listItems(w)).toEqual(['AniList', 'History', 'Friends', 'Calendar'])
       w.unmount()
       setActivePinia(createPinia())
       stubApi(accountsState({ mal: MAL_USER }, 'mal'))
@@ -255,7 +269,7 @@ describe('Sidebar', () => {
     it('Shikimori + AniList, Shikimori primary: Friends shows as with AniList primary', async () => {
       stubApi(accountsState({ shikimori: SHIKI_USER, anilist: ANILIST_USER }, 'shikimori'))
       const w = await mountSidebar()
-      expect(listItems(w)).toEqual(['Shikimori', 'For You', 'Friends', 'Calendar'])
+      expect(listItems(w)).toEqual(['Shikimori', 'History', 'For You', 'Friends', 'Calendar'])
     })
 
     it('MAL-only: the list item and For You (#711), and no Calendar or Friends (MAL has neither)', async () => {
@@ -283,7 +297,7 @@ describe('Sidebar', () => {
       // `featureSource('forYou')` is AniList here, which For You renders since #711.
       stubApi(accountsState({ shikimori: SHIKI_USER, anilist: ANILIST_USER }, 'anilist'))
       const w = await mountSidebar()
-      expect(listItems(w)).toEqual(['AniList', 'For You', 'Friends', 'Calendar'])
+      expect(listItems(w)).toEqual(['AniList', 'History', 'For You', 'Friends', 'Calendar'])
     })
 
     it('with no account the group is hidden, and the null-source gates evaluate without error', async () => {

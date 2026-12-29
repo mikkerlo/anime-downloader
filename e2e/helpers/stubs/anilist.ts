@@ -9,6 +9,7 @@
 // - `SaveMediaListEntry`: creates or updates the entry, the score stored at
 //   the user's format's step, as AniList does;
 // - `DeleteMediaListEntry`: by entry id;
+// - `UserActivity`: the user's own list activity, one page (#864);
 // - `IdMap` / `Airing` / `Details` (`Page { media(idMal_in) }`): the mapping.
 //
 // Any other operation gets an empty `Page`, which the app reads as "nothing
@@ -51,6 +52,15 @@ export interface AnilistStubMedia {
   episodes: number
   /** The `Details` answer's `averageScore`, 0–100 (#772); absent when not given. */
   averageScore?: number | null
+}
+
+/** A `ListActivity` of the user's own, newest first (#864). */
+export interface AnilistStubActivity {
+  id: number
+  mediaId: number
+  status: string
+  progress: string | null
+  createdAt: number
 }
 
 export interface AnilistStubCall {
@@ -102,6 +112,7 @@ export async function startAnilistStub(opts: {
   token: string
   media: AnilistStubMedia[]
   entries: Omit<AnilistStubEntry, 'updatedAt'>[]
+  activities?: AnilistStubActivity[]
   /** The entries' `updatedAt`, in seconds; each write moves it to the time of the write. */
   at: number
 }): Promise<AnilistStub> {
@@ -207,6 +218,13 @@ export async function startAnilistStub(opts: {
         if (!found) return [404, { data: null, errors: [{ message: 'Not Found.', status: 404 }] }]
         entries.delete(found.mediaId)
         return [200, { data: { DeleteMediaListEntry: { deleted: true } } }]
+      }
+      case 'UserActivity': {
+        const activities = (opts.activities ?? []).map(({ mediaId, ...a }) => {
+          const m = mediaById.get(mediaId)
+          return { ...a, media: { ...mediaOf(m, mediaId, m?.idMal ?? 0), isAdult: false } }
+        })
+        return [200, { data: { Page: { pageInfo: { hasNextPage: false }, activities } } }]
       }
       case 'IdMap':
       case 'Airing':

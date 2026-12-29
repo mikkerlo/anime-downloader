@@ -117,6 +117,7 @@ import { anilistLimiter } from './trackers/anilist/client'
 import { anilistSessionSteps, createAniListSyncService } from './trackers/anilist/sync'
 import { anilistCalendarSyncHooks, createAniListCalendar } from './trackers/anilist/calendar'
 import { createTrackerFriends } from './services/trackers/friends'
+import { createTrackerHistory } from './services/trackers/history'
 import { createAniListRelated } from './trackers/anilist/related'
 import { createMalRelated } from './trackers/mal/related'
 import { chainSyncHooks, createTrackerRecommendations } from './trackers/recommendations'
@@ -714,6 +715,15 @@ const trackerFriends = createTrackerFriends({
     friendsRefreshed: EVENT_CHANNELS.TRACKER_FRIENDS_REFRESHED
   }
 })
+// The user's own list history (#864), one tracker at a time. Page 1 is a
+// section of each provider's snapshot file, so the logout's deletion covers it.
+const trackerHistory = createTrackerHistory({
+  store,
+  shikimori: { provider: trackerProviders.shikimori, sync: shikimoriSyncService },
+  anilist: { provider: anilistProvider, snapshots: anilistCalendar.snapshots },
+  lookupByMalIds: (malIds) => lookupByMalIds(malIds),
+  isOffline
+})
 // The primary, mirror and feature-source setters (#696).
 const trackerChoices = createTrackerChoices({
   store,
@@ -1077,6 +1087,7 @@ function registerIpcHandlers(): void {
     malSetup: mal.setup,
     anilistCalendar,
     trackerFriends,
+    trackerHistory,
     trackerRecommendations,
     trackerReconcile,
     anilistRelated,

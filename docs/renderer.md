@@ -16,6 +16,9 @@ src/renderer/src/
       TrackerListView.vue      (one tracker's list, #707: the primary's, or another connected one picked
                                 in a header `<select>` shown with 2+ trackers; the Shikimori dashboard only
                                 while Shikimori is selected)
+      ActivityHistoryView.vue  (one tracker's own list history, #864: grouped by day, filter chips, a
+                                `<select>` with 2 sources; reads only while on screen, through
+                                `composables/use-activity-history.ts`, see Trackers › Activity history)
       FriendsActivityView.vue  (the merged Friends page, #712: every connected friends source's cards
                                 and activity from `useTrackersStore`/`tracker:get-friends-activity`;
                                 Shikimori alone reads as 6.x, see Trackers › Friends; a failed
@@ -50,14 +53,14 @@ src/renderer/src/
                                 per unfinished target; while one sends, the chip reads "Syncing… N left". Every
                                 Settings link is `navigateToSettingsTab('trackers', trackerId)`: that tracker's card
                                 The "Lists" nav group (#707) shows when `anyAccount`: the list page ('tracker-list',
-                                labelled with the primary's name), then For You, Friends and Calendar, each only
+                                labelled with the primary's name), then History, For You, Friends and Calendar, each only
                                 for a view that can render a connected tracker (`view-sources.ts`, below)
       view-sources.ts           `VIEW_SOURCES` (#707): the trackers each tracker-backed view renders today —
                                 calendar ['shikimori','anilist'] (#709), forYou ['shikimori','anilist','mal']
-                                (#711), friends ['shikimori','anilist'] (#712). Friends shows iff some
+                                (#711), friends and history ['shikimori','anilist'] (#712, #864). Both show iff some
                                 connected tracker is in the row and capable in `CAPABILITY_MATRIX`
-                                (`getFriends`); `connectedSources(row, connected)` lists them, and the
-                                Friends page and detail block read it too. Calendar and For You, whose views
+                                (`getFriends`, `getHistory`); `connectedSources(row, connected)` lists them,
+                                and the Friends page, detail block and History page read it too. Calendar and For You, whose views
                                 read `featureSource('calendar')` / `featureSource('forYou')`, iff that source
                                 is non-null and in its row (`resolvedSourceRenders`)
       SidebarUpdateBanner.vue   Update prompt pinned above the profile chip (reads settings store updateStatus)

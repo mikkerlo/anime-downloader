@@ -188,12 +188,17 @@ describe('it ends', () => {
 })
 
 describe('with the search box focused', () => {
-  beforeEach(() => search().focus())
+  beforeEach(() => {
+    vi.useFakeTimers()
+    search().focus()
+  })
+  afterEach(() => vi.useRealTimers())
 
   it('typing a capital changes nothing, wherever the pointer rests', async () => {
     await move(card(0))
     await key('keydown', 'f')
     await shift()
+    await vi.advanceTimersByTimeAsync(1000)
     expect(names()).toEqual(SHOWN)
     await key('keydown', 'F', { shiftKey: true })
     await key('keyup', 'Shift')
@@ -205,7 +210,28 @@ describe('with the search box focused', () => {
     await move(card(0))
     await shift()
     expect(document.activeElement).toBe(search())
+    await vi.advanceTimersByTimeAsync(150)
     expect(names()).toEqual(peeked(0, 'Frieren'))
+  })
+
+  it('a capital typed after looking at a result doesn’t flash its name', async () => {
+    await key('keydown', 'i')
+    await move(card(0))
+    await shift()
+    await move(card(1), true)
+    await vi.advanceTimersByTimeAsync(149)
+    expect(names()).toEqual(SHOWN)
+    await key('keydown', 'E', { shiftKey: true })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(names()).toEqual(SHOWN)
+  })
+
+  it('a Shift released early shows nothing later', async () => {
+    await move(card(0))
+    await shift()
+    await key('keyup', 'Shift')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(names()).toEqual(SHOWN)
   })
 })
 

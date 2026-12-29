@@ -13,6 +13,9 @@
 import { onBeforeUnmount, onMounted, readonly, shallowRef, watch, type Ref } from 'vue'
 import { isTextEntry } from '../lib/text-entry'
 
+/** In a text field Shift may start a capital, whose key comes sooner than this. */
+const TYPING_DELAY_MS = 150
+
 const target = shallowRef<Element | null>(null)
 
 /** The card that shows its next name, or null. */
@@ -32,9 +35,12 @@ export function useTitlePeek({ suppressWhen }: { suppressWhen: Ref<unknown> }): 
   let movedOverCard = false
   // The last input other than Shift: a keyboard user's card is the focused one.
   let byKeyboard = false
+  let waiting: ReturnType<typeof setTimeout> | undefined
 
   function end(): void {
     held = false
+    clearTimeout(waiting)
+    waiting = undefined
     target.value = null
   }
 
@@ -54,8 +60,16 @@ export function useTitlePeek({ suppressWhen }: { suppressWhen: Ref<unknown> }): 
     if (e.repeat || suppressWhen.value || e.ctrlKey || e.altKey || e.metaKey) return
     const typing = isTextEntry(document.activeElement)
     held = true
-    if (typing && !movedOverCard) return
-    const focused = byKeyboard && !typing ? cardOf(document.activeElement) : null
+    if (typing) {
+      if (!movedOverCard) return
+      clearTimeout(waiting)
+      waiting = setTimeout(() => {
+        waiting = undefined
+        target.value = hoveredCard()
+      }, TYPING_DELAY_MS)
+      return
+    }
+    const focused = byKeyboard ? cardOf(document.activeElement) : null
     target.value = focused ?? hoveredCard()
   }
 
@@ -75,7 +89,7 @@ export function useTitlePeek({ suppressWhen }: { suppressWhen: Ref<unknown> }): 
     const card = cardOf(e.target)
     if (!card) return
     movedOverCard = true
-    if (held) target.value = card
+    if (held && !waiting) target.value = card
   }
 
   function onPointerleave(): void {

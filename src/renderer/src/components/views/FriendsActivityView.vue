@@ -18,6 +18,7 @@ import { formatAgo } from '../../utils';
 import { ipcErrorText } from '../../lib/ipc-error';
 import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
+import TitleName from '../shared/TitleName';
 
 const libraryStore = useLibraryStore();
 // Back/Forward restores this page's scroll (#805).
@@ -373,7 +374,7 @@ onMounted(() => {
                 }}</span>
               </div>
 
-              <button v-if="f.watching" class="fc-watching" @click="openWatching(f)">
+              <button v-if="f.watching" class="fc-watching" data-peek @click="openWatching(f)">
                 <div class="fc-poster">
                   <img
                     :src="f.watching.image"
@@ -384,7 +385,7 @@ onMounted(() => {
                 <div class="fc-w-body">
                   <div class="fc-w-label">{{ watchLabel(f.watching.status) }}</div>
                   <div class="fc-w-title" :title="nameTooltip(f.watching.title, f.watching.names)">
-                    {{ shownName(f.watching.title, f.watching.names) }}
+                    <TitleName :title="f.watching.title" :names="f.watching.names" />
                   </div>
                   <div class="fc-w-ep mono">
                     EP {{ f.watching.episode
@@ -476,6 +477,7 @@ onMounted(() => {
               v-for="(entry, idx) in activities"
               :key="entry.source + '-' + entry.friendId + '-' + entry.createdAt + '-' + idx"
               class="feed-row"
+              data-peek
             >
               <div class="feed-av" :style="{ background: avatarBg(entry.friendNickname) }">
                 {{ initial(entry.friendNickname) }}
@@ -498,7 +500,7 @@ onMounted(() => {
                   </button>
                   <strong v-else>{{ entry.friendNickname }}</strong>
                   <button v-if="entry.smotretAnime" class="feed-link" @click="openActivity(entry)">
-                    {{ shownName(entry.animeName, entry.names) }}
+                    <TitleName :title="entry.animeName" :names="entry.names" />
                   </button>
                   <button
                     v-else-if="externalTitleUrl(entry)"
@@ -506,11 +508,11 @@ onMounted(() => {
                     data-testid="feed-external"
                     @click="openExternal(externalTitleUrl(entry)!)"
                   >
-                    {{ shownName(entry.animeName, entry.names) }}
+                    <TitleName :title="entry.animeName" :names="entry.names" />
                   </button>
-                  <span v-else class="feed-link-static">{{
-                    shownName(entry.animeName, entry.names)
-                  }}</span>
+                  <span v-else class="feed-link-static"
+                    ><TitleName :title="entry.animeName" :names="entry.names"
+                  /></span>
                 </div>
                 <div class="feed-detail">{{ stripHtml(entry.description) }}</div>
               </div>

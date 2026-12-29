@@ -12,6 +12,7 @@ import { usePrimaryTrackerLabel } from '../../composables/use-primary-tracker-la
 import SettingsGroup from './SettingsGroup.vue';
 import SettingsRow from './SettingsRow.vue';
 import SettingsSwitch from './SettingsSwitch.vue';
+import TitleName from '../shared/TitleName';
 
 const settingsStore = useSettingsStore();
 const { updateStatus } = storeToRefs(settingsStore);
@@ -47,7 +48,7 @@ const concurrentDownloads = ref(2);
 
 const autoDownloadEnabled = ref(true);
 const autoDlSubscriptions = ref<AutoDownloadSubscription[]>([]);
-const { nameOf } = useStoredNames(() => autoDlSubscriptions.value.map((s) => s.animeId));
+const { namesOf } = useStoredNames(() => autoDlSubscriptions.value.map((s) => s.animeId));
 const autoDlSubscriptionsExpanded = ref(false);
 const autoDlRunning = ref(false);
 const autoDlLastResult = ref<AutoDlTickResult | null>(null);
@@ -254,7 +255,7 @@ watch(autoDownloadEnabled, (val) => {
       </SettingsRow>
       <SettingsRow
         label="Preferred title language"
-        desc="The name shown for a title on every screen. Without one in this language, the next is shown. Downloaded folders and files keep their names."
+        desc="The name shown for a title on every screen. Without one in this language, the next is shown. Hold Shift over a title to see its next name. Downloaded folders and files keep their names."
       >
         <div class="select-wrap">
           <select id="title-language" v-model="titleLanguage">
@@ -389,8 +390,10 @@ watch(autoDownloadEnabled, (val) => {
             v-if="autoDlSubscriptionsExpanded && autoDlSubscriptions.length > 0"
             class="auto-dl-sub-list"
           >
-            <li v-for="sub in autoDlSubscriptions" :key="sub.animeId">
-              <span class="auto-dl-sub-name">{{ nameOf(sub.animeId, sub.animeName) }}</span>
+            <li v-for="sub in autoDlSubscriptions" :key="sub.animeId" data-peek>
+              <span class="auto-dl-sub-name"
+                ><TitleName :title="sub.animeName" :names="namesOf(sub.animeId)"
+              /></span>
               <span class="auto-dl-sub-meta">
                 next: Ep {{ sub.lastEnqueuedEpisodeInt + 1 }} · checked
                 {{ autoDlLastCheckedLabel(sub.lastCheckedAt) }}

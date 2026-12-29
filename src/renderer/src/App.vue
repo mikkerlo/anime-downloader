@@ -10,6 +10,7 @@ import { useShikimoriStore } from './stores/shikimori';
 import { useKeyboardShortcuts, type ShortcutAction } from './composables/keyboard-shortcuts';
 import { shownName } from './composables/use-title-language';
 import { useNavInputs } from './composables/use-nav-inputs';
+import { useTitlePeek } from './composables/use-title-peek';
 import Sidebar from './components/shared/Sidebar.vue';
 import CleanupModal from './components/shared/CleanupModal.vue';
 import StartupNoticeBanner from './components/shared/StartupNoticeBanner.vue';
@@ -120,6 +121,7 @@ useNavInputs({
   suppressWhen: playerState,
   onNav: (dir) => (dir === 'back' ? libraryStore.goBack() : libraryStore.goForward())
 });
+useTitlePeek({ suppressWhen: playerState });
 
 // Cleanup prompt (the primary tracker's "completed" transition, user changes only)
 const cleanupToast = ref<{

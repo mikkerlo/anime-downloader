@@ -5,6 +5,7 @@ import { getPosterSrc, POSTER_SCHEME } from '../../utils';
 import { useLibraryStore } from '../../stores/library';
 import type { CardListRate } from '../../stores/trackers';
 import { cardStatusLabel, cardStatusTitle, listColor } from '../../lib/list-status';
+import TitleName from './TitleName';
 
 // `prioritized` is optional so a grid that has not bound it still mounts and
 // renders an inert (un-filled) priority flag rather than throwing.
@@ -94,6 +95,7 @@ const statusTitle = computed(() =>
 <template>
   <div
     class="acard"
+    data-peek
     :class="{ selected: selectable && selected, unavailable }"
     :data-unavailable="unavailable || undefined"
     :title="unavailable ? unavailableTitle || undefined : undefined"
@@ -186,7 +188,7 @@ const statusTitle = computed(() =>
     </div>
     <div class="acard-info">
       <div class="acard-title" :title="nameTooltip(anime.title, anime.titles)">
-        {{ shownTitle(anime) }}
+        <TitleName :title="anime.title" :names="anime.titles" />
       </div>
       <div class="acard-meta">
         <span v-if="anime.typeTitle">{{ anime.typeTitle }}</span>

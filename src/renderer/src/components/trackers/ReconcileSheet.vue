@@ -7,8 +7,9 @@ import {
   useTrackersStore,
   type TrackerReconcilePick
 } from '../../stores/trackers';
-import { nameTooltip, shownName } from '../../composables/use-title-language';
+import { nameTooltip } from '../../composables/use-title-language';
 import { LAYER } from '../overlay-layers';
+import TitleName from '../shared/TitleName';
 
 // The reconcile review (#708): the reviewed tracker's list against the
 // primary's, by category, with a choice per row and in bulk. Main holds the
@@ -342,6 +343,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
           v-for="row in tabRows"
           :key="row.key"
           class="row"
+          data-peek
           :class="{ greyed: row.category === 'unmatched' || row.category === 'pending-lookup' }"
           :data-key="row.key"
           data-testid="reconcile-row"
@@ -349,7 +351,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
           <img v-if="row.poster" class="poster" :src="row.poster" alt="" />
           <div class="row-body">
             <div class="row-title" :title="nameTooltip(row.title, row.names)">
-              {{ shownName(row.title, row.names) }}
+              <TitleName :title="row.title" :names="row.names" />
             </div>
             <div class="sides">
               <div class="side">

@@ -1,6 +1,7 @@
 // The language titles are shown in (#859): one ref for the whole renderer, so
-// every screen changes at once when the setting does. `main.ts` loads it before the app mounts;
-// Settings > General writes it. What it means is in `src/shared/anime-title.ts`.
+// every screen changes at once when the setting does. `main.ts` loads it before
+// the app mounts; Settings > General writes it. What it means is in
+// `src/shared/anime-title.ts`.
 //
 // These are for the screen only. The name that finds a title's files is
 // `fileTitleOf`, or the `animeName` a payload brought.
@@ -42,6 +43,12 @@ export function shownName(title: string, names?: NamedAnime['titles']): string {
   return shownTitle({ title, titles: names })
 }
 
+/** The name after the shown one, while Shift is held; the shown one when it is the only one. */
+export function nextName(title: string, names?: NamedAnime['titles']): string {
+  const all = titleNamesFor({ title, titles: names }, language.value)
+  return all[1] ?? all[0]
+}
+
 /** Every different name, one per line, for a tooltip. */
 export function nameTooltip(title: string, names?: NamedAnime['titles']): string {
   return titleNamesFor({ title, titles: names }, language.value).join('\n')
@@ -54,11 +61,13 @@ export function otherNames(anime: NamedAnime): string[] {
 
 /**
  * Names for a screen that holds a title's id and its name on disk only. Reads
- * an id until it has names; until then, and for a title this PC has no record of, `nameOf`
- * gives the name on disk.
+ * an id until it has names; until then, and for a title this PC has no record
+ * of, `nameOf` gives the name on disk.
  */
 export function useStoredNames(ids: () => readonly number[]): {
   nameOf: (animeId: number, fallback: string) => string
+  /** The names themselves, for `TitleName`. */
+  namesOf: (animeId: number) => TitleNames | undefined
 } {
   const names = ref<Record<number, TitleNames>>({})
   const asked = new Set<number>()
@@ -83,5 +92,8 @@ export function useStoredNames(ids: () => readonly number[]): {
     },
     { immediate: true }
   )
-  return { nameOf: (animeId, fallback) => shownName(fallback, names.value[animeId]) }
+  return {
+    nameOf: (animeId, fallback) => shownName(fallback, names.value[animeId]),
+    namesOf: (animeId) => names.value[animeId]
+  }
 }

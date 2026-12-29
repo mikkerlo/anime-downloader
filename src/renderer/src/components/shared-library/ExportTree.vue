@@ -19,6 +19,7 @@ import {
   toggle,
   type TriState
 } from './export-selection';
+import TitleName from '../shared/TitleName';
 
 const props = withDefaults(
   defineProps<{
@@ -45,7 +46,7 @@ const props = withDefaults(
   }
 );
 // `name` is the folder on the drive; the row shows the title's name (#859).
-const { nameOf } = useStoredNames(() => props.titles.map((t) => t.animeId));
+const { namesOf } = useStoredNames(() => props.titles.map((t) => t.animeId));
 
 const emit = defineEmits<{
   'update:selected': [selected: Set<string>];
@@ -119,7 +120,7 @@ function episodeNote(e: ExportTreeEpisode): string {
   <div class="export-tree" data-testid="export-tree">
     <div v-if="titles.length === 0" class="empty">{{ emptyLabel }}</div>
     <div v-for="t in titles" :key="t.animeId" class="node title-node">
-      <div class="row">
+      <div class="row" data-peek>
         <button
           class="caret"
           :aria-expanded="isOpen(`t${t.animeId}`)"
@@ -135,7 +136,7 @@ function episodeNote(e: ExportTreeEpisode): string {
           :disabled="nodeKeys(t, prefetchOn, onDriveSet).length === 0"
           @change="click(nodeKeys(t, prefetchOn, onDriveSet))"
         />
-        <span class="name">{{ nameOf(t.animeId, t.name) }}</span>
+        <span class="name"><TitleName :title="t.name" :names="namesOf(t.animeId)" /></span>
         <span class="size">{{ formatBytes(titleSize(t)) }}</span>
       </div>
       <div v-if="isOpen(`t${t.animeId}`)" class="children">

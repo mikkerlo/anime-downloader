@@ -8,6 +8,7 @@ import { useTrackersStore } from '../../stores/trackers';
 import { formatAgo } from '../../utils';
 import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
+import TitleName from '../shared/TitleName';
 
 const libraryStore = useLibraryStore();
 // Back/Forward restores this page's scroll (#805).
@@ -381,6 +382,7 @@ onBeforeUnmount(() => {
                 v-for="(entry, i) in col.items"
                 :key="entry.malId + '-' + i"
                 class="ce"
+                data-peek
                 :class="{ clickable: entry.animeId !== null }"
                 @click="handleClick(entry)"
               >
@@ -392,7 +394,7 @@ onBeforeUnmount(() => {
                 />
                 <div class="ce-text">
                   <div class="ce-title" :title="nameTooltip(entry.name, entry.names)">
-                    {{ shownName(entry.name, entry.names) }}
+                    <TitleName :title="entry.name" :names="entry.names" />
                   </div>
                   <div class="ce-meta">
                     Ep {{ entry.episodeInt }} · {{ formatTime(entry.nextEpisodeAt) }}

@@ -216,6 +216,21 @@ describe('the rows', () => {
     expect(w.find('time').text()).toBe('10:00')
   })
 
+  it('are sorted by creation before the grouping: one folded after midnight splits no day', async () => {
+    stub()
+    // Shikimori's order is by the last edit: row 1 was edited after midnight.
+    get.mockResolvedValue(
+      result([
+        row(1, { createdAt: at(22, 23) }),
+        row(3, { createdAt: at(23, 0) }),
+        row(2, { createdAt: at(22, 20) })
+      ])
+    )
+    const w = await open()
+    expect(w.findAll('.day h3').map((h) => h.text())).toEqual(['Today', 'Yesterday'])
+    expect(w.findAll('.row-title').map((e) => e.text())).toEqual(['Anime 3', 'Anime 1', 'Anime 2'])
+  })
+
   it('open the title in the app, or its tracker page when the app has no such title', async () => {
     stub()
     const known = row(2)

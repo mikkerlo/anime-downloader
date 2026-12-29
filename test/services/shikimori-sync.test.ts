@@ -863,6 +863,17 @@ describe('ShikimoriSyncService — snapshots on disk (#570)', () => {
     })
   })
 
+  it('page 1 of the history (#864) survives a re-create, and clearing deletes it', () => {
+    const first = makeService({}, file).svc
+    const kept = first.setCachedHistory(1, [])
+    const { svc } = makeService({}, file)
+    expect(svc.getCachedHistory()).toEqual({ data: [], fetchedAt: kept.fetchedAt, userId: 1 })
+    svc.clearOfflineSnapshots()
+    expect(svc.getCachedHistory()).toBeNull()
+    expect(fs.existsSync(file)).toBe(false)
+    expect(makeService({}, file).svc.getCachedHistory()).toBeNull()
+  })
+
   it('writes the documented shape with tmp + rename, leaving no tmp file', () => {
     const { svc } = makeService({}, file)
     svc.setCachedCalendar([calEntry('A')])

@@ -18,16 +18,20 @@ const ENTITIES: Readonly<Record<string, string>> = {
   amp: '&'
 }
 
-/** The text outside the tags. Every `<` goes, an unclosed tag's with its text. */
+/** The text outside the tags; an unclosed one goes with the text up to the next `<`. */
 function withoutTags(html: string): string {
   const [first, ...rest] = html.split('<')
   return first + rest.map((part) => part.split('>').slice(1).join('>')).join('')
 }
 
-/** Tags dropped, the five entities decoded once, NFC, single spaces, trimmed. */
+/**
+ * Tags dropped, the five entities decoded once, NFC, single spaces, trimmed.
+ * No `<` or `>` is left: an encoded tag would come out of the decoding as one.
+ */
 export function historyText(description: string | null | undefined): string {
   return withoutTags(String(description ?? ''))
     .replace(/&(nbsp|lt|gt|quot|amp);/g, (_m, name: string) => ENTITIES[name])
+    .replace(/[<>]/g, '')
     .normalize('NFC')
     .replace(/\s+/g, ' ')
     .trim()
@@ -76,6 +80,8 @@ const PATTERNS: readonly (readonly [RegExp, Build])[] = [
   // "Episodes 1 to N" and "the count lowered to N" both read like this.
   [/^просмотрен[оы]? (\d+) эпизод(?:а|ов)?$/i, count],
   [/^watched (\d+) episodes?$/i, count],
+  // The English template's word order when the count was lowered.
+  [/^watched episodes (\d+)$/i, count],
   [
     /^(?:просмотрены все эпизоды|просмотрен фильм|watched all episodes|watched movie)$/i,
     plain({ kind: 'completed-all' })

@@ -55,6 +55,7 @@ describe('parseShikimoriHistory', () => {
     ['Watched 6 and 7 episodes', { kind: 'episodes', episodes: [6, 7] }],
     ['Watched 8, 9 and 10 episodes', { kind: 'episodes', episodes: [8, 9, 10] }],
     ['Watched episodes 2-5', { kind: 'episode-range', from: 2, to: 5 }],
+    ['Watched episodes 3', { kind: 'episode-count', count: 3 }],
     ['Watched 7 episodes', { kind: 'episode-count', count: 7 }],
     ['Watched all episodes', { kind: 'completed-all' }],
     ['Watched movie', { kind: 'completed-all' }],
@@ -95,12 +96,22 @@ describe('parseShikimoriHistory', () => {
   })
 
   it('leaves no part of a broken or nested tag', () => {
-    expect(historyText('Новое <scr<b>ipt>x</script')).toBe('Новое ipt>x')
+    expect(historyText('Новое <scr<b>ipt>x</script')).toBe('Новое iptx')
     expect(historyText('Новое <script src=x')).toBe('Новое')
   })
 
   it('decodes an entity once', () => {
     expect(historyText('a &amp;lt; b &quot;c&quot;')).toBe('a &lt; b "c"')
+  })
+
+  it.each([
+    ['&lt;script&gt;alert(1)&lt;/script&gt;', 'scriptalert(1)/script'],
+    ['&lt;img src=x onerror=alert(1)&gt;', 'img src=x onerror=alert(1)'],
+    ['a <b>7</b> > 5 < 6', 'a 7 5'],
+    ['Оценка &lt; 5 и больше', 'Оценка 5 и больше']
+  ])('leaves no angle bracket, decoded ones included: %s', (html, text) => {
+    expect(historyText(html)).toBe(text)
+    expect(parseShikimoriHistory(html)).toEqual({ kind: 'other', text })
   })
 })
 

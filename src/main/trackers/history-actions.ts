@@ -18,10 +18,15 @@ const ENTITIES: Readonly<Record<string, string>> = {
   amp: '&'
 }
 
-/** Tags dropped, an unclosed one with all that follows it; the five entities decoded once, NFC, single spaces, trimmed. */
+/** The text outside the tags. Every `<` goes, an unclosed tag's with its text. */
+function withoutTags(html: string): string {
+  const [first, ...rest] = html.split('<')
+  return first + rest.map((part) => part.split('>').slice(1).join('>')).join('')
+}
+
+/** Tags dropped, the five entities decoded once, NFC, single spaces, trimmed. */
 export function historyText(description: string | null | undefined): string {
-  return String(description ?? '')
-    .replace(/<[^>]*>?/g, '')
+  return withoutTags(String(description ?? ''))
     .replace(/&(nbsp|lt|gt|quot|amp);/g, (_m, name: string) => ENTITIES[name])
     .normalize('NFC')
     .replace(/\s+/g, ' ')

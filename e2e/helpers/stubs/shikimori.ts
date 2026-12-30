@@ -8,7 +8,8 @@
 // `details` (#784; that exact path only, never `/franchise` or `/similar`).
 // `GET /api/animes` (exactly that path) answers `animes` and records its
 // query, for Search's Shikimori path (#798 S2). `GET /api/users/:id/history`
-// pages `history` as Shikimori does, one row past the limit (#864).
+// pages `history` as Shikimori does, one row past the limit (#864). The rates
+// list leaves out `censored` titles when asked to, as Shikimori does (#866).
 // Every other path is a 404, which the app
 // treats as a reachable server with no data. Each request is recorded, so a
 // spec can see what reached the server. It runs on its own port, and can
@@ -36,6 +37,8 @@ export interface StubAnime {
   malId: number
   name: string
   episodes: number
+  /** Shikimori's `is_censored`: `anime_rates?censored=true` leaves it out (#866). */
+  censored?: boolean
 }
 
 /** A `history` row, newest first (#864); `description` is Shikimori's HTML. */
@@ -51,6 +54,8 @@ export interface ShikimoriStub extends StubServer {
   readonly calls: string[]
   /** The query of every `GET /api/animes` (#798 S2: Search's Shikimori path), in order. */
   readonly animesQueries: URLSearchParams[]
+  /** The query of every read of the user's `anime_rates`, in order (#866). */
+  readonly ratesQueries: URLSearchParams[]
   /** The `page` of every history read, in order (#864). */
   readonly historyPages: number[]
   /** `GET /api/animes`' body; `undefined` makes it a 404 like any other path. */
@@ -79,7 +84,9 @@ export async function startShikimoriStub(opts: {
   let nextId = Math.max(0, ...opts.rates.map((r) => r.id)) + 1
   const calls: string[] = []
   const animesQueries: URLSearchParams[] = []
+  const ratesQueries: URLSearchParams[] = []
   const historyPages: number[] = []
+  const censored = new Set(opts.anime.filter((a) => a.censored).map((a) => a.malId))
   const state = { animes: opts.animes }
   const asRow = (r: StubRate) => ({
     ...r,
@@ -120,9 +127,14 @@ export async function startShikimoriStub(opts: {
         return json(200, opts.user)
       }
       if (p === `/api/users/${opts.user.id}/anime_rates`) {
+        ratesQueries.push(new URLSearchParams(url.search))
+        // Shikimori's `animes.is_censored = false` join.
+        const hide = url.searchParams.get('censored') === 'true'
         return json(
           200,
-          [...rates.values()].map((r) => ({ ...asRow(r), anime: animeOf(r.target_id) }))
+          [...rates.values()]
+            .filter((r) => !(hide && censored.has(r.target_id)))
+            .map((r) => ({ ...asRow(r), anime: animeOf(r.target_id) }))
         )
       }
       if (p === `/api/users/${opts.user.id}/history` && opts.history) {
@@ -196,6 +208,7 @@ export async function startShikimoriStub(opts: {
     close: server.close,
     calls,
     animesQueries,
+    ratesQueries,
     historyPages,
     get animes() {
       return state.animes

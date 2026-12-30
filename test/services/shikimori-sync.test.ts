@@ -1091,6 +1091,24 @@ describe('ShikimoriSyncService — readDetailsOnOpen / sessionDetails (#784)', (
     }
   })
 
+  it('a 451 open read is read once per session, like a 404 (#866)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { svc, broadcast } = makeService()
+      getAnimeDetailsPublic.mockRejectedValue(
+        new ShikiApiError('Shikimori API error: 451 (age_restricted)', 451)
+      )
+      await svc.readDetailsOnOpen(62922)
+      expect(svc.sessionDetails(62922)).toBeNull()
+      await svc.readDetailsOnOpen(62922)
+      expect(getAnimeDetailsPublic).toHaveBeenCalledTimes(1)
+      expect(broadcast).not.toHaveBeenCalled()
+      expect(warn.mock.calls).toEqual([['[shikimori] open read: not available', 62922]])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('a network error, a 429 after the retries or a 5xx memoizes nothing: the next call retries', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
@@ -1236,6 +1254,67 @@ describe('ShikimoriSyncService — prefetchShikimoriDetails genre coverage (#183
       warn.mockRestore()
       vi.useRealTimers()
     }
+  })
+
+  describe('a title Shikimori won’t show is asked once per session (#866)', () => {
+    const hidden = (malId: number) =>
+      malId === 10
+        ? Promise.reject(new ShikiApiError('Shikimori API error: 404', 404))
+        : malId === 20
+          ? Promise.reject(new ShikiApiError('Shikimori API error: 451 (age_restricted)', 451))
+          : Promise.resolve({ id: malId, name: 'x', genres: [] })
+
+    async function walk(svc: ReturnType<typeof makeService>['svc']): Promise<void> {
+      const run = svc.prefetchShikimoriDetails()
+      await vi.runAllTimersAsync()
+      await run
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      getAnimeDetails.mockImplementation((_t: string, malId: number) => hidden(malId))
+    })
+    afterEach(() => {
+      vi.mocked(console.warn).mockRestore()
+      vi.useRealTimers()
+    })
+
+    const asked = (): number[] => getAnimeDetails.mock.calls.map((c) => c[1] as number)
+
+    it('two walks make one request for each hidden title', async () => {
+      const { svc } = makeService({
+        shikimoriUserRates: [rate(10, 'watching'), rate(20, 'watching'), rate(30, 'completed')]
+      })
+      await walk(svc)
+      expect(asked()).toEqual([10, 20, 30])
+      expect(vi.mocked(console.warn).mock.calls).toEqual([
+        ['[shikimori prefetch] anime', 10, 'not found, skipping'],
+        ['[shikimori prefetch] anime', 20, 'not available, skipping']
+      ])
+      await walk(svc)
+      expect(asked()).toEqual([10, 20, 30])
+    })
+
+    it('an open read’s 451 doesn’t skip the walk’s own read of that title', async () => {
+      const { svc } = makeService({ shikimoriUserRates: [rate(20, 'watching')] })
+      getAnimeDetailsPublic.mockRejectedValue(new ShikiApiError('Shikimori API error: 451', 451))
+      await svc.readDetailsOnOpen(20)
+      expect(svc.sessionDetails(20)).toBeNull()
+      getAnimeDetails.mockResolvedValue({ id: 20, name: 'x', genres: [] })
+      await walk(svc)
+      expect(asked()).toEqual([20])
+    })
+
+    it('another account reads them again', async () => {
+      const { svc, store } = makeService({
+        shikimoriUserRates: [rate(10, 'watching'), rate(20, 'watching')]
+      })
+      await walk(svc)
+      store.set('shikimoriUser', { id: 2, nickname: 'b' })
+      await walk(svc)
+      expect(asked()).toEqual([10, 20, 10, 20])
+    })
   })
 })
 

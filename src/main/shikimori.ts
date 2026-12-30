@@ -505,7 +505,8 @@ async function getFriendRateForAnime(
   friend: ShikiFriend,
   malId: number
 ): Promise<ShikiFriendRate | null> {
-  const params = new URLSearchParams({ limit: '5000', censored: 'true' })
+  // Unfiltered: only the opened title is kept (#866).
+  const params = new URLSearchParams({ limit: '5000' })
   const response = await shikiFetch(`/api/users/${friend.id}/anime_rates?${params}`, {
     headers: authHeaders(accessToken)
   })
@@ -698,9 +699,12 @@ export async function getFriendsActivity(
 export async function getUserAnimeRates(
   accessToken: string,
   userId: number,
-  status?: ShikiUserRateStatus
+  status?: ShikiUserRateStatus,
+  opts: { censored?: boolean } = {}
 ): Promise<ShikiAnimeRateEntry[]> {
-  const params = new URLSearchParams({ limit: '5000', censored: 'true' })
+  // The own list is read whole, as AniList's and MyAnimeList's are (#866).
+  const params = new URLSearchParams({ limit: '5000' })
+  if (opts.censored) params.set('censored', 'true')
   if (status) params.set('status', status)
   const response = await shikiFetch(`/api/users/${userId}/anime_rates?${params}`, {
     headers: authHeaders(accessToken)
@@ -804,7 +808,9 @@ export async function getFriendsWithStats(
     const built = await Promise.all(
       batch.map(async (friend) => {
         try {
-          const rates = await getUserAnimeRates(accessToken, friend.id)
+          const rates = await getUserAnimeRates(accessToken, friend.id, undefined, {
+            censored: true
+          })
           return buildFriendCard(friend, rates, ownMalIds)
         } catch {
           return buildFriendCard(friend, [], ownMalIds)

@@ -11,6 +11,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { ipcMain } from 'electron'
 import { CHANNELS, EVENT_CHANNELS } from '../../src/shared/ipc/channels'
+import { ShikiApiError } from '../../src/main/shikimori'
 
 const getFranchise = vi.fn()
 
@@ -364,6 +365,29 @@ describe('tracker:get-related — the other sources', () => {
     expect(withoutNames(await r.related(5114))).toEqual(capturedChronology().plain)
     expect(getFranchise).toHaveBeenCalledWith(5114)
     expect(r.server.calls).toHaveLength(0)
+  })
+
+  describe('a title Shikimori hides (#866)', () => {
+    it.each([
+      [404, 'Shikimori API error: 404'],
+      [451, 'Shikimori API error: 451 (age_restricted)']
+    ])('a franchise %i is an empty chronology, not a handler error', async (status, message) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        getFranchise.mockRejectedValue(new ShikiApiError(message, status))
+        const r = await rig({ shikimori: true })
+        await expect(r.related(5114)).resolves.toEqual([])
+        expect(warn.mock.calls).toEqual([['[shikimori] chronology: not available', 5114]])
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    it('a franchise 500 still rejects', async () => {
+      getFranchise.mockRejectedValue(new ShikiApiError('Shikimori API error: 500', 500))
+      const r = await rig({ shikimori: true })
+      await expect(r.related(5114)).rejects.toThrow('Shikimori API error: 500')
+    })
   })
 
   it('rejects an invalid MAL id', async () => {

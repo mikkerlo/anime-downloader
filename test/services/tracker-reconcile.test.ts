@@ -998,6 +998,237 @@ describe('remove', () => {
   })
 })
 
+describe('remove: the primary’s live check (#866)', () => {
+  const ON_SHIKIMORI =
+    /^It's on your Shikimori list\. The list read missed it, so nothing was deleted$/
+
+  /** Title 2 is on both lists; `missed` are on Shikimori's server, not in its cache, and on AniList. */
+  async function missedByTheList(r: Rig, ...missed: number[]): Promise<void> {
+    r.shikiHas([2, rv()])
+    for (const m of missed) server.set(m, rv({ status: 'planned', episodes: 0 }))
+    r.has(
+      'anilist',
+      [2, rv()],
+      ...missed.map((m): [number, RateValues] => [m, rv({ status: 'planned', episodes: 0 })])
+    )
+    await r.reconcile.start('anilist')
+    expect(rowsOf(r, 'anilist')).toEqual(missed.map((m) => [m, 'only-other', []]))
+  }
+
+  /** The next Shikimori live read, held until `resolve`. */
+  function holdShikimoriRead(): { resolve: (v: null) => void } {
+    const held = { resolve: (_v: null) => {} }
+    fakeApi.getUserRate.mockImplementationOnce(
+      () => new Promise((res) => (held.resolve = res as (v: null) => void))
+    )
+    return held
+  }
+
+  async function untilLiveRead(): Promise<void> {
+    for (let i = 0; i < 20 && fakeApi.getUserRate.mock.calls.length === 0; i++) {
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(fakeApi.getUserRate).toHaveBeenCalledTimes(1)
+  }
+
+  const listReads = (): number => fakeApi.getUserAnimeRates.mock.calls.length
+
+  it('a title the primary’s list read missed but its live read has is not deleted', async () => {
+    const r = make()
+    server.listHidden.add(1)
+    await missedByTheList(r, 1)
+    const check = vi.spyOn(r.shiki, 'fetchEntry')
+    const reads = listReads()
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await settle()
+    expect(r.removed).toEqual([])
+    expect(check.mock.calls).toEqual([[1, { priority: 'reconcile' }]])
+    expect(r.anilist.cachedRate(1)).not.toBeNull()
+    // The re-read still leaves it out, so the row keeps its error and count.
+    expect(listReads() - reads).toBe(1)
+    const state = r.reconcile.get('anilist')!
+    expect(state.rows).toEqual([
+      expect.objectContaining({
+        malId: 1,
+        category: 'only-other',
+        error: expect.stringMatching(ON_SHIKIMORI)
+      })
+    ])
+    expect(state.targets).toEqual([
+      expect.objectContaining({ trackerId: 'anilist', sent: 0, failed: 1, total: 1 })
+    ])
+  })
+
+  it('two removes stopped in one page re-read Shikimori once; an equal pair leaves no row and no "not sent"', async () => {
+    const r = make()
+    await missedByTheList(r, 1, 3)
+    const reads = listReads()
+    r.reconcile.apply(
+      'anilist',
+      [1, 3].map((m) => decide(r, 'anilist', m, 'remove'))
+    )
+    await settle()
+    expect(r.removed).toEqual([])
+    expect(listReads() - reads).toBe(1)
+    const state = r.reconcile.get('anilist')!
+    expect(state.rows).toEqual([])
+    expect(state.targets).toEqual([
+      expect.objectContaining({ trackerId: 'anilist', sent: 0, failed: 0, total: 0, error: null })
+    ])
+    expect(r.progress().at(-1)).toMatchObject({ phase: 'apply', failed: 0, total: 0, final: true })
+  })
+
+  it('a stopped remove whose title the re-read brings back with other values moves to Differs, without the error', async () => {
+    const r = make()
+    await missedByTheList(r, 1)
+    server.set(1, rv({ status: 'watching', episodes: 3 }))
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await settle()
+    expect(r.removed).toEqual([])
+    const [row] = r.reconcile.get('anilist')!.rows
+    expect(row).toMatchObject({ malId: 1, category: 'differs' })
+    expect(row).not.toHaveProperty('error')
+  })
+
+  it('the primary’s re-read after a stopped remove fails: the row keeps its error, and the next start re-reads it', async () => {
+    const r = make()
+    await missedByTheList(r, 1)
+    server.readError = new Error('Shikimori API error: 502')
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await settle()
+    expect(r.reconcile.get('anilist')!.rows[0]).toMatchObject({
+      malId: 1,
+      error: expect.stringMatching(ON_SHIKIMORI)
+    })
+    server.readError = null
+    const state = await r.reconcile.start('anilist')
+    expect(r.removed).toEqual([])
+    expect(state.rows).toEqual([])
+    expect(state.targets).toEqual([expect.objectContaining({ failed: 0, total: 0 })])
+  })
+
+  it('a live check that fails deletes nothing and leaves a retryable error', async () => {
+    const r = make()
+    r.shikiHas([2, rv()])
+    r.has('anilist', [2, rv()], [1, rv({ status: 'dropped' })])
+    await r.reconcile.start('anilist')
+    fakeApi.getUserRate.mockRejectedValueOnce(new Error('Shikimori API error: 503'))
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await settle()
+    expect(r.removed).toEqual([])
+    expect(r.reconcile.get('anilist')!.rows[0]).toMatchObject({
+      malId: 1,
+      error: "Couldn't check Shikimori: Shikimori API error: 503"
+    })
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await settle()
+    expect(r.removed.map((x) => x.ref.malId)).toEqual([1])
+    expect(r.reconcile.get('anilist')!.rows).toEqual([])
+  })
+
+  it('End review during the live check: a null answer deletes nothing', async () => {
+    const r = make()
+    r.shikiHas([2, rv()])
+    r.has('anilist', [2, rv()], [1, rv({ status: 'dropped' })])
+    await r.reconcile.start('anilist')
+    const held = holdShikimoriRead()
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await untilLiveRead()
+    r.reconcile.cancel('anilist')
+    held.resolve(null)
+    await settle()
+    expect(r.removed).toEqual([])
+    expect(r.anilist.cachedRate(1)).not.toBeNull()
+  })
+
+  it('a primary switch during the live check: a null answer deletes nothing', async () => {
+    const r = make()
+    r.shikiHas([2, rv()])
+    r.has('anilist', [2, rv()], [1, rv({ status: 'dropped' })])
+    await r.reconcile.start('anilist')
+    const held = holdShikimoriRead()
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await untilLiveRead()
+    r.store.set('trackerPrimary', 'anilist')
+    held.resolve(null)
+    await settle()
+    expect(r.removed).toEqual([])
+    expect(r.anilist.cachedRate(1)).not.toBeNull()
+  })
+
+  it('the title reaching Shikimori’s cache during the live check returns the row: nothing is deleted', async () => {
+    const r = make()
+    r.shikiHas([2, rv()])
+    r.has('anilist', [2, rv()], [1, rv({ status: 'dropped' })])
+    await r.reconcile.start('anilist')
+    const held = holdShikimoriRead()
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await untilLiveRead()
+    // A list refresh lands while the live read is out, and the read answers null.
+    r.store.set(SHIKIMORI_KEYS.userRates, [
+      shikiRow(2, rv()),
+      shikiRow(1, rv({ status: 'planned' }))
+    ])
+    held.resolve(null)
+    await settle()
+    expect(r.removed).toEqual([])
+    const state = r.reconcile.get('anilist')!
+    expect(state.rows.find((x) => x.malId === 1)).toMatchObject({ returned: true })
+    expect(state.targets).toEqual([expect.objectContaining({ sent: 0, failed: 0, total: 0 })])
+  })
+
+  it('the delete takes the AniList entry id read after the live check, not before it', async () => {
+    const r = make()
+    r.shikiHas([2, rv()])
+    r.has('anilist', [2, rv()], [1, rv({ status: 'dropped' })])
+    await r.reconcile.start('anilist')
+    const held = holdShikimoriRead()
+    r.reconcile.apply('anilist', [decide(r, 'anilist', 1, 'remove')])
+    await untilLiveRead()
+    const rows = r.store.get(ANILIST_KEYS.userRates) as { malId: number; remoteId: number }[]
+    r.store.set(
+      ANILIST_KEYS.userRates,
+      rows.map((x) => (x.malId === 1 ? { ...x, remoteId: 4242 } : x))
+    )
+    held.resolve(null)
+    await settle()
+    expect(r.removed).toEqual([{ trackerId: 'anilist', ref: { malId: 1, remoteId: 4242 } }])
+  })
+
+  it('MyAnimeList primary: a title 404 counts as not on the list, and any other failure deletes nothing', async () => {
+    const r = make({ mal: true })
+    r.store.set('trackerPrimary', 'mal')
+    r.has('mal', [2, rv()])
+    await r.mal.refreshRates({ keepQueued: true })
+    r.has('anilist', [2, rv()], [1, rv({ status: 'dropped' })], [3, rv({ status: 'dropped' })])
+    await r.reconcile.start('anilist')
+    expect(rowsOf(r, 'anilist')).toEqual([
+      [1, 'only-other', []],
+      [3, 'only-other', []]
+    ])
+    const check = vi
+      .spyOn(r.mal, 'fetchEntry')
+      .mockRejectedValueOnce(new TrackerApiError('MyAnimeList API error: 404', 'mal', 404))
+      .mockRejectedValueOnce(new TrackerApiError('MyAnimeList API error: 500', 'mal', 500))
+    r.reconcile.apply(
+      'anilist',
+      [1, 3].map((m) => decide(r, 'anilist', m, 'remove'))
+    )
+    await settle()
+    expect(check.mock.calls).toEqual([
+      [1, { priority: 'reconcile' }],
+      [3, { priority: 'reconcile' }]
+    ])
+    expect(r.removed.map((x) => x.ref.malId)).toEqual([1])
+    expect(r.reconcile.get('anilist')!.rows).toEqual([
+      expect.objectContaining({
+        malId: 3,
+        error: "Couldn't check MyAnimeList: MyAnimeList API error: 500"
+      })
+    ])
+  })
+})
+
 describe('resumable', () => {
   it('decide, skip one, apply a page, cancel, restart, re-run: applied titles stay gone; undecided and skipped ones come back; no store key', async () => {
     const r = make({ mal: true, pageSize: 2 })

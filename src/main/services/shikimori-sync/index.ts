@@ -116,7 +116,7 @@ export interface ShikimoriSyncService {
   readDetailsOnOpen(malId: number): Promise<void>
   /**
    * That read's answer this session: the details, `null` for a title
-   * Shikimori answered 404, or `undefined` when there is none yet.
+   * Shikimori answered 404 or 451 (#866), or `undefined` when there is none yet.
    */
   sessionDetails(malId: number): shikimori.ShikiAnimeDetails | null | undefined
   setOnDetailsPrefetched(cb: () => void): void
@@ -239,6 +239,16 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
   })
   const calendarCache = createCalendarCache(snapshots)
 
+  // The titles the walk's read answered 404 or 451 (#866), for the user they
+  // were read for: skipped until restart. Apart from `openDetails`, since the
+  // open's read sends no token and its 451 says nothing of the walk's.
+  let walkSkips = { userId: undefined as number | undefined, malIds: new Set<number>() }
+  function walkSkipped(): Set<number> {
+    const userId = currentUserId()
+    if (walkSkips.userId !== userId) walkSkips = { userId, malIds: new Set() }
+    return walkSkips.malIds
+  }
+
   function getStaleOrMissingMalIds(): number[] {
     const rates = store.get('shikimoriUserRates') as {
       rate: { target_id?: number; status: shikimori.ShikiUserRateStatus }
@@ -249,11 +259,13 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
       { details: shikimori.ShikiAnimeDetails; fetchedAt: number }
     >
     const now = Date.now()
+    const skipped = walkSkipped()
     const priority: number[] = []
     const rest: number[] = []
     for (const entry of rates) {
       const malId = entry.rate.target_id ?? entry.shikiAnime?.id
       if (typeof malId !== 'number' || !Number.isFinite(malId) || malId <= 0) continue
+      if (skipped.has(malId)) continue
       const cached = cache[String(malId)]
       if (!cached || now - cached.fetchedAt > PREFETCH_STALENESS_MS) {
         ;(PREFETCH_PRIORITY_STATUSES.has(entry.rate.status) ? priority : rest).push(malId)
@@ -315,6 +327,10 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
         if (err instanceof shikimori.ShikiApiError && err.status === 404) {
           openDetails.set(malId, null)
           console.warn('[shikimori] open read: not found', malId)
+        } else if (err instanceof shikimori.ShikiApiError && err.status === 451) {
+          // `age_restricted`: a censored title Shikimori won't show a guest (#866).
+          openDetails.set(malId, null)
+          console.warn('[shikimori] open read: not available', malId)
         } else if (err instanceof shikimori.ShikiApiError && err.status === 429) {
           console.warn('[shikimori] open read: rate limited for', malId)
         } else if (
@@ -345,6 +361,7 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
     if (!creds || !user) return
 
     const work = getStaleOrMissingMalIds()
+    const skips = walkSkipped()
     if (work.length === 0) return
 
     prefetchInProgress = true
@@ -392,7 +409,11 @@ export function createShikimoriSyncService(deps: ShikimoriSyncServiceDeps): Shik
             break
           }
           if (err instanceof shikimori.ShikiApiError && err.status === 404) {
+            skips.add(malId)
             console.warn('[shikimori prefetch] anime', malId, 'not found, skipping')
+          } else if (err instanceof shikimori.ShikiApiError && err.status === 451) {
+            skips.add(malId)
+            console.warn('[shikimori prefetch] anime', malId, 'not available, skipping')
           } else if (
             err instanceof shikimori.ShikiApiError &&
             err.status >= 500 &&

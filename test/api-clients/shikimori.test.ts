@@ -226,6 +226,61 @@ describe('shikimori client — fixture replay', () => {
       await shikimori.getUserAnimeRates('tok', 1)
       expect(lastFetchUrl()).not.toContain('status=')
     })
+
+    // #866: `censored=true` dropped every adult title from the user's own list.
+    it('reads the whole list: no censored param', async () => {
+      mockFetchOnce(fixture('user-anime-rates.json'))
+      await shikimori.getUserAnimeRates('tok', 1)
+      const url = new URL(lastFetchUrl())
+      expect(url.pathname).toBe('/api/users/1/anime_rates')
+      expect(url.searchParams.has('censored')).toBe(false)
+      expect(url.searchParams.get('limit')).toBe('5000')
+    })
+
+    it('sends censored=true only when asked', async () => {
+      mockFetchOnce(fixture('user-anime-rates.json'))
+      await shikimori.getUserAnimeRates('tok', 1, 'watching', { censored: true })
+      const url = new URL(lastFetchUrl())
+      expect(url.searchParams.get('censored')).toBe('true')
+      expect(url.searchParams.get('status')).toBe('watching')
+    })
+  })
+
+  describe('friends’ lists (#866)', () => {
+    /** `friends.json` for the friends path, a one-title list for every `anime_rates`. */
+    function mockFriendsRoutes(): void {
+      const rates = fixture('user-anime-rates.json')
+      global.fetch = vi.fn(async (input: string | URL | Request) => {
+        const p = new URL(String(input)).pathname
+        return jsonResponse(p.endsWith('/friends') ? fixture('friends.json') : rates)
+      })
+    }
+
+    const ratesUrls = (): URL[] =>
+      (global.fetch as AnyMock).mock.calls
+        .map(([u]) => new URL(String(u)))
+        .filter((u) => u.pathname.endsWith('/anime_rates'))
+
+    it('a friend’s rate for the opened title is read unfiltered', async () => {
+      mockFriendsRoutes()
+      const out = await shikimori.getFriendsRatesForAnime('tok', 1, 5114)
+      expect(out.map((f) => f.nickname)).toEqual(['alice', 'bob'])
+      const urls = ratesUrls()
+      expect(urls.map((u) => u.pathname)).toEqual([
+        '/api/users/11/anime_rates',
+        '/api/users/12/anime_rates'
+      ])
+      for (const u of urls) expect(u.searchParams.has('censored')).toBe(false)
+    })
+
+    it('Friends cards keep censored=true', async () => {
+      mockFriendsRoutes()
+      const cards = await shikimori.getFriendsWithStats('tok', 1, new Set())
+      expect(cards).toHaveLength(2)
+      const urls = ratesUrls()
+      expect(urls).toHaveLength(2)
+      for (const u of urls) expect(u.searchParams.get('censored')).toBe('true')
+    })
   })
 
   describe('getAnimeDetails', () => {

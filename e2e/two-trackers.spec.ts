@@ -529,3 +529,121 @@ test('Shikimori primary + AniList mirror on separate stubs: one tracker’s outa
     profile.cleanup()
   }
 })
+
+// #866: the Shikimori list read left adult titles out, so a title on both
+// lists was offered as "Only on AniList", with a Remove that deletes it there.
+test('a censored title on both lists is not offered for removal from AniList', async () => {
+  test.setTimeout(2 * 60_000)
+  const t0 = Date.now() - 3_600_000
+  const D = { animeId: 7104, malId: 9174, mediaId: 19174, name: 'Censored Show' }
+  const F = { animeId: 7105, malId: 9175, mediaId: 19175, name: 'Plain Show' }
+  let shiki: ShikimoriStub | undefined
+  let smotret: SmotretStub | undefined
+  let anilist: AnilistStub | undefined
+  const profile = makeProfile({
+    prefix: 'anime-dl-two-trackers-censored-',
+    config: {
+      prefetchNextEpisode: 'off',
+      autoDownloadEnabled: false,
+      shikimoriUser: USER,
+      shikimoriCredentials: {
+        access_token: 'e2e-access-866',
+        refresh_token: 'e2e-refresh-866',
+        token_type: 'Bearer',
+        created_at: Math.floor(Date.now() / 1000),
+        expires_in: 30 * 86400,
+        scope: 'user_rates'
+      },
+      malIdMap: Object.fromEntries(
+        [C, D, F].map((t) => [t.malId, { id: t.animeId, title: t.name }])
+      )
+    }
+  })
+  try {
+    shiki = await startShikimoriStub({
+      user: USER,
+      anime: [
+        { malId: D.malId, name: D.name, episodes: 12, censored: true },
+        { malId: F.malId, name: F.name, episodes: 12 }
+      ],
+      rates: [
+        { id: 8004, target_id: D.malId, episodes: 0, status: 'planned', score: 0, rewatches: 0 },
+        { id: 8005, target_id: F.malId, episodes: 0, status: 'planned', score: 0, rewatches: 0 }
+      ],
+      at: t0
+    })
+    smotret = await startSmotretStub()
+    anilist = await startAnilistStub({
+      user: AL_USER,
+      token: AL_TOKEN,
+      media: [C, D, F].map((t) => ({
+        mediaId: t.mediaId,
+        idMal: t.malId,
+        title: t.name,
+        episodes: 12
+      })),
+      entries: [C, D, F].map((t, i) => ({
+        id: 30010 + i,
+        mediaId: t.mediaId,
+        idMal: t.malId,
+        status: 'PLANNING',
+        score: 0,
+        progress: 0,
+        repeat: 0
+      })),
+      at: Math.floor(t0 / 1000)
+    })
+    const launched = await launchApp(profile, {
+      env: {
+        ANIME_DL_SHIKIMORI_ORIGIN: shiki.origin,
+        ANIME_DL_SMOTRET_API_BASE: smotret.base,
+        ANIME_DL_ANILIST_ORIGIN: anilist.origin
+      }
+    })
+    const { app } = launched
+    try {
+      await assertUserData(app, profile)
+      await app.evaluate(({ shell }) => {
+        shell.openExternal = (async () => {}) as never
+      })
+      const page = await app.firstWindow()
+      await page.waitForLoadState('domcontentloaded')
+
+      await test.step('Shikimori’s list read has landed', async () => {
+        await nav(page, 'Shikimori')
+        const acts = page.locator('.tracker-list-view .act-row .act-title')
+        await expect(acts.filter({ hasText: F.name })).toHaveCount(1, { timeout: 30_000 })
+      })
+
+      await test.step('the review lists only the AniList-only title under “Only on AniList”', async () => {
+        await nav(page, 'Settings')
+        await page.locator('.settings-tab', { hasText: 'Trackers' }).click()
+        const card = page.locator('.tracker-account-card[data-tracker-id="anilist"]')
+        await card.locator('.anilist-open').click()
+        await card.locator('.anilist-token').fill(AL_TOKEN)
+        await card.locator('.anilist-submit').click()
+        await expect(card.locator('.conn-card')).toContainText('Connected')
+        const sheet = page.getByTestId('reconcile-sheet')
+        await expect(sheet).toBeVisible({ timeout: 30_000 })
+        await expect(sheet.getByTestId('reconcile-reading')).toHaveCount(0, { timeout: 30_000 })
+        const count = (tab: string) =>
+          sheet.locator(`.tab[data-tab="${tab}"]`).getByTestId('tab-count')
+        await expect(count('only-other')).toHaveText('1')
+        await expect(count('differs')).toHaveText('0')
+        await sheet.locator('.tab[data-tab="only-other"]').click()
+        await expect(sheet.locator(`[data-key="mal:${C.malId}"]`)).toBeVisible()
+        await expect(sheet.locator(`[data-key="mal:${D.malId}"]`)).toHaveCount(0)
+        await sheet.locator('[data-action="close"]').click()
+        await expect(sheet).toHaveCount(0)
+      })
+      expect(shiki!.ratesQueries.length).toBeGreaterThan(0)
+      for (const q of shiki!.ratesQueries) expect(q.has('censored')).toBe(false)
+      assertNoDownloads(launched)
+    } finally {
+      await app.close().catch(() => {})
+    }
+  } finally {
+    await Promise.all([shiki?.close(), smotret?.close(), anilist?.close()])
+    profile.cleanup()
+  }
+})

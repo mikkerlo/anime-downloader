@@ -9,7 +9,8 @@
 //   bodies, moved here unchanged as `shikimoriCards`, `shikimoriActivity` and
 //   `shikimoriRates`, with their payloads and throws.
 //   `shikimoriFriends` and `shikimori-snapshots.json` keep their shape: `source`
-//   and the URLs are added on the way out, never persisted.
+//   and the URLs are added on the way out, never persisted, and the raw
+//   `description` is parsed into `action` on the way out too (#868).
 // - The `tracker:*` reads catch per source: a source that fails is
 //   `{ status: 'error', error }` beside the other's data, and an expired
 //   session also says `sessionExpired` while its cache is still served.
@@ -40,6 +41,11 @@ import {
   type AniListMedia,
   type AniListProvider
 } from '../../trackers/anilist/provider'
+import {
+  anilistHistoryAction,
+  historyText,
+  parseShikimoriHistory
+} from '../../trackers/history-actions'
 import { TRACKER_KEYS } from '../../trackers/keys'
 import { isConnected } from '../../trackers/primary'
 import { appStatusFromAnilist, type AnilistStatus } from '../../trackers/scores'
@@ -109,40 +115,6 @@ export interface AniListFriendRateRow {
   progress?: number | null
 }
 
-// `ListActivity.progress` is a string, and can be a range ("1 - 3"). Only
-// these shapes are used, verbatim; anything else is left out.
-export const PROGRESS_RE = /^\d+(?: - \d+)?$/
-
-/**
- * An AniList activity's `description`, built by the app from its `status` and
- * `progress` as given (#712). No AniList-provided free text goes in: the view
- * runs it through `innerHTML`.
- */
-export function anilistActivityDescription(
-  status: string | null | undefined,
-  progress: string | null | undefined
-): string {
-  const p = typeof progress === 'string' && PROGRESS_RE.test(progress) ? progress : null
-  switch (status) {
-    case 'watched episode':
-      return p ? `watched episode ${p}` : 'watched an episode'
-    case 'rewatched episode':
-      return p ? `rewatched episode ${p}` : 'rewatched an episode'
-    case 'completed':
-      return 'completed'
-    case 'rewatched':
-      return 'rewatched'
-    case 'plans to watch':
-      return 'plans to watch'
-    case 'dropped':
-      return p ? `dropped at episode ${p}` : 'dropped'
-    case 'paused watching':
-      return p ? `paused at episode ${p}` : 'paused'
-    default:
-      return 'updated their list'
-  }
-}
-
 /** One AniList activity in the merged shape, or null when it can't be shown. */
 export function anilistActivityEntry(
   a: AniListActivity | null | undefined
@@ -161,7 +133,7 @@ export function anilistActivityEntry(
     animeName: titleOf(media),
     names: namesOf(media),
     animeImage: media.coverImage?.large ?? '',
-    description: anilistActivityDescription(a.status, a.progress),
+    action: anilistHistoryAction(a.status, a.progress),
     createdAt: new Date(a.createdAt * 1000).toISOString(),
     smotretAnime: null,
     friendUrl: friendProfileUrl('anilist', user.name),
@@ -209,13 +181,30 @@ export function anilistFriendCard(f: AniListFriend): TrackerFriendCard {
   }
 }
 
+/** `description` is Shikimori's HTML: parsed here into `action`, and never sent on (#868). */
 export function shikimoriActivityEntry(e: ShikiFriendActivityEntry): TrackerFriendActivityEntry {
+  const { description, ...rest } = e
   return {
     source: 'shikimori',
-    ...e,
+    ...rest,
+    action: parseShikimoriHistory(description),
     friendUrl: friendProfileUrl('shikimori', e.friendNickname),
     titleUrl: trackerTitleUrl('shikimori', e.malId)
   }
+}
+
+/** An AniList snapshot row stored before #868: the app's own plain text, no `action`. */
+type LegacyFriendActivityEntry = Omit<TrackerFriendActivityEntry, 'action'> & {
+  description: string
+}
+
+/** A stored AniList row as served: a legacy one keeps its text as `other`, until the next fetch. */
+function withAction(
+  row: TrackerFriendActivityEntry | LegacyFriendActivityEntry
+): TrackerFriendActivityEntry {
+  if ('action' in row) return row
+  const { description, ...rest } = row
+  return { ...rest, action: { kind: 'other', text: historyText(description) } }
 }
 
 /** Newest first, by time alone: each source keeps its own cap, so the merge is the union. */
@@ -491,7 +480,8 @@ export function createTrackerFriends(deps: TrackerFriendsDeps): TrackerFriends {
       const s = sh.sync.getCachedFriendsActivity()
       return s ? { data: s.data.map(shikimoriActivityEntry), fetchedAt: s.fetchedAt } : null
     }
-    return al?.snapshots.get('friendsActivity') ?? null
+    const s = al?.snapshots.get('friendsActivity')
+    return s ? { data: s.data.map(withAction), fetchedAt: s.fetchedAt } : null
   }
 
   async function getActivity(): Promise<TrackerFriendsActivityResult> {

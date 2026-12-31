@@ -92,9 +92,23 @@ const SHIKI_ACTIVITY = {
   malId: 5114,
   animeName: 'Стальной алхимик',
   animeImage: 'https://shikimori.io/x.jpg',
-  description: 'Просмотрен <b>5</b> эпизод',
+  description: 'Просмотрено и оценено на <b>10</b>',
   createdAt: '2026-11-27T10:00:00.000+03:00'
 }
+// Raw markup after a real template, and an encoded tag (#868): main sends
+// neither on, as markup or as an entity that decodes into one.
+const SHIKI_HOSTILE = [
+  {
+    ...SHIKI_ACTIVITY,
+    description: 'Просмотрен 5-й эпизод<img src=x onerror=alert(1)>',
+    createdAt: '2026-11-27T09:00:00.000+03:00'
+  },
+  {
+    ...SHIKI_ACTIVITY,
+    description: '&lt;img src=x onerror=alert(1)&gt;',
+    createdAt: '2026-11-27T08:00:00.000+03:00'
+  }
+]
 const SHIKI_RATE = {
   nickname: 'alice',
   avatar: '/a.png',
@@ -350,18 +364,26 @@ describe('the snapshot files', () => {
     )
   })
 
-  it('connecting AniList and fetching its activity creates the file, with a friendsActivity section', async () => {
+  it('connecting AniList and fetching its activity creates the file, with a friendsActivity section; every item carries a typed action and no tracker HTML (#868)', async () => {
+    shiki.getFriendsActivity.mockImplementation(async () =>
+      structuredClone([SHIKI_ACTIVITY, ...SHIKI_HOSTILE])
+    )
     const r = await rig({ anilist: ALICE, route: friendsRoute })
     expect(fs.existsSync(r.anilistFile)).toBe(false)
     const res = (await r.invoke(
       CHANNELS.TRACKER_GET_FRIENDS_ACTIVITY
     )) as TrackerFriendsActivityResult
-    // Newest first: Shikimori's item is from 2026, AniList's from 2025.
-    expect(res.data.map((e) => [e.source, e.description])).toEqual([
-      ['shikimori', 'Просмотрен <b>5</b> эпизод'],
-      ['anilist', 'watched episode 5'],
-      ['anilist', 'watched episode 1 - 3']
+    // Newest first: Shikimori's items are from 2026, AniList's from 2025.
+    expect(res.data.map((e) => [e.source, e.action])).toEqual([
+      ['shikimori', { kind: 'completed-rated', score: 10 }],
+      ['shikimori', { kind: 'episodes', episodes: [5] }],
+      ['shikimori', { kind: 'other', text: 'img src=x onerror=alert(1)' }],
+      ['anilist', { kind: 'episodes', episodes: [5] }],
+      ['anilist', { kind: 'episode-range', from: 1, to: 3 }]
     ])
+    const wire = JSON.stringify(res)
+    expect(wire).not.toMatch(/[<>]/)
+    expect(wire).not.toContain('"description"')
     const file = read(r.anilistFile) as {
       version: number
       userId: number

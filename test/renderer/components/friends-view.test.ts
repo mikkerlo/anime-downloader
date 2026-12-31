@@ -36,7 +36,12 @@ function card(id: number, nickname: string, online: boolean): ShikiFriendCard {
 
 const FRIENDS = [card(1, 'alice', true), card(2, 'bob', false), card(3, 'carol', true)]
 
-const ACTIVITY: ShikiFriendActivityEntry[] = [
+/** A Shikimori activity row as main sends it: its `description` parsed into `action` (#868). */
+type ShikiFeedRow = Omit<ShikiFriendActivityEntry, 'description'> & {
+  action: TrackerHistoryAction
+}
+
+const ACTIVITY: ShikiFeedRow[] = [
   {
     friendId: 1,
     friendNickname: 'alice',
@@ -44,7 +49,7 @@ const ACTIVITY: ShikiFriendActivityEntry[] = [
     malId: 5114,
     animeName: 'FMA',
     animeImage: 'i.jpg',
-    description: 'Watched episode 5',
+    action: { kind: 'episodes', episodes: [5] },
     createdAt: '2026-05-30T00:00:00Z',
     smotretAnime: { id: 777 } as unknown as AnimeSearchResult
   }
@@ -73,7 +78,7 @@ const shikiCard = (c: ShikiFriendCard): TrackerFriendCard => ({
   ...c
 })
 
-const shikiEntry = (e: ShikiFriendActivityEntry): TrackerFriendActivityEntry => ({
+const shikiEntry = (e: ShikiFeedRow): TrackerFriendActivityEntry => ({
   source: 'shikimori',
   ...e,
   friendUrl: `https://shikimori.io/@${e.friendNickname}`,
@@ -94,7 +99,7 @@ function anilistEntry(
     malId: 21,
     animeName: 'One Piece',
     animeImage: 'op.jpg',
-    description: 'watched episode 1 - 3',
+    action: { kind: 'episode-range', from: 1, to: 3 },
     createdAt,
     smotretAnime: null,
     friendUrl: `https://anilist.co/user/${nickname}`,
@@ -114,8 +119,8 @@ function stubApi(opts: {
   /** More cards, after Shikimori's (AniList's). */
   cards?: TrackerFriendCard[]
   sources?: TrackerFriendsResult['sources']
-  activity?: ShikiFriendActivityEntry[]
-  activityResult?: ShikiSnapshotResult<ShikiFriendActivityEntry[]>
+  activity?: ShikiFeedRow[]
+  activityResult?: ShikiSnapshotResult<ShikiFeedRow[]>
   /** The merged feed as main sends it; wins over `activity` / `activityResult`. */
   feed?: TrackerFriendsActivityResult
   offline?: OfflineApi
@@ -469,6 +474,64 @@ describe('FriendsView — two sources (#712)', () => {
     expect(wrapper.text()).toContain('No Shikimori or AniList friends yet.')
     await openTab(wrapper, 'Activity')
     expect(wrapper.text()).toContain('No recent activity from your Shikimori or AniList friends.')
+  })
+})
+
+describe('FriendsView — the feed’s detail line (#868)', () => {
+  function feedOf(rows: TrackerFriendActivityEntry[]): TrackerFriendsActivityResult {
+    return { data: rows, fetchedAt: Date.now(), stale: false, sources: {} }
+  }
+
+  async function mountFeed(rows: TrackerFriendActivityEntry[]): Promise<ReturnType<typeof mount>> {
+    stubApi({ connected: ['shikimori', 'anilist'], friends: FRIENDS, feed: feedOf(rows) })
+    const wrapper = mount(FriendsView)
+    await openTab(wrapper, 'Activity')
+    return wrapper
+  }
+
+  it('words each typed action, as the History page does', async () => {
+    const wrapper = await mountFeed([
+      shikiEntry(ACTIVITY[0]),
+      anilistEntry(5, 'ann', '2026-05-29T00:00:00.000Z', {
+        action: { kind: 'status', status: 'dropped', atEpisode: 5 }
+      }),
+      anilistEntry(6, 'ivy', '2026-05-28T00:00:00.000Z')
+    ])
+    expect(wrapper.findAll('.feed-detail').map((d) => d.text())).toEqual([
+      'Watched episode 5',
+      'Status: Dropped at episode 5',
+      'Watched episodes 1–3'
+    ])
+  })
+
+  it('markup in an `other` action is text, never an element', async () => {
+    const wrapper = await mountFeed([
+      shikiEntry({
+        ...ACTIVITY[0],
+        action: { kind: 'other', text: '<img src=x onerror=alert(1)>' }
+      })
+    ])
+    expect(wrapper.find('.feed-detail').text()).toBe('<img src=x onerror=alert(1)>')
+    expect(wrapper.findAll('.feed-detail img')).toHaveLength(0)
+  })
+
+  it('renders the feed without setting innerHTML on any element', async () => {
+    let owner: object | null = Object.getPrototypeOf(document.createElement('div'))
+    while (owner && !Object.getOwnPropertyDescriptor(owner, 'innerHTML')) {
+      owner = Object.getPrototypeOf(owner)
+    }
+    expect(owner).not.toBeNull()
+    const setter = vi.spyOn(owner as Element, 'innerHTML', 'set')
+    try {
+      const wrapper = await mountFeed([
+        shikiEntry(ACTIVITY[0]),
+        anilistEntry(5, 'ann', '2026-05-29T00:00:00.000Z')
+      ])
+      expect(wrapper.findAll('.feed-row')).toHaveLength(2)
+      expect(setter).not.toHaveBeenCalled()
+    } finally {
+      setter.mockRestore()
+    }
   })
 })
 

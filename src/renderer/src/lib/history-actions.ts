@@ -1,5 +1,5 @@
-// A history action in words (#864): the only place the Activity history page's
-// action wording lives.
+// A history action in words (#864): the only place the History page's and the
+// Friends feed's (#868) action wording lives.
 import { listLabel } from './list-status'
 
 const verb = (rewatch: boolean | undefined): string => (rewatch ? 'Rewatched' : 'Watched')

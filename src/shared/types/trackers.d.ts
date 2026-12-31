@@ -309,10 +309,11 @@ interface TrackerFriendsRefreshedEvent {
   cards: TrackerFriendCard[]
 }
 
-// One activity item. Shikimori's keeps every `ShikiFriendActivityEntry` field.
-// An AniList item whose media has no MAL id has `malId: null` and no smotret
-// join, so it links to AniList only. `description` is plain text the app
-// builds; `friendUrl` and `titleUrl` are the source's pages.
+// One activity item. Shikimori's keeps every `ShikiFriendActivityEntry` field
+// but `description`, which becomes `action`. An AniList item whose media has no
+// MAL id has `malId: null` and no smotret join, so it links to AniList only.
+// `action` is parsed in main (`trackers/history-actions.ts`); no item carries
+// tracker HTML (#868). `friendUrl` and `titleUrl` are the source's pages.
 interface TrackerFriendActivityEntry {
   source: TrackerId
   friendId: number
@@ -322,7 +323,7 @@ interface TrackerFriendActivityEntry {
   animeName: string
   names?: TitleNames
   animeImage: string
-  description: string
+  action: TrackerHistoryAction
   createdAt: string
   smotretAnime: AnimeSearchResult | null
   friendUrl: string

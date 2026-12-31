@@ -4,6 +4,7 @@
 // at the moment of playing. The player's episode list is the drive's, so next
 // / previous resolve on the drive the same way.
 
+import { fileTitleOf } from '@shared/anime-title'
 import { isInAppPlayer } from '../lib/player-engine'
 import { usePlayerStore } from '../stores/player'
 import { usePlayerEngineStore } from '../stores/player-engine'
@@ -62,7 +63,9 @@ export function usePlayFromDrive(): {
     if (item.container === 'mkv' && !engine.usesMpv && !(await shared.checkFfmpeg())) {
       return { message: shared.ffmpegMissingReason }
     }
-    const animeName = title.anime.title
+    // The name on disk, as for this PC's own copy: Watch Together announces it
+    // and a local copy is looked for under it (#860), so not smotret's `title`.
+    const animeName = fileTitleOf(title.anime)
     const found = await window.api.playerFindLocalFile(
       animeName,
       ep.episodeInt,

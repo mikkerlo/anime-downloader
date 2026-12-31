@@ -2222,11 +2222,19 @@ built once in `index.ts` and passed to both routers as `AppDeps.trackerFriends`.
   first by time alone. Each source keeps its own cap (Shikimori's
   `FRIENDS_ACTIVITY_TOTAL_LIMIT` 50, AniList's 50 rows, from one page or, when
   the viewer's own rows filled most of it, two), so the feed is
-  the union. An AniList item's `createdAt` (unix seconds) becomes ISO; its
-  `description` is built by the app from the activity's `status` and
-  `progress` (a string, kept verbatim when it is a number or a range like
-  `1 - 3`), so no AniList-provided text reaches the view's `innerHTML`; a
-  media with no `idMal` has `malId: null` and links to AniList only. Both
+  the union. Every item carries an `action`, a `TrackerHistoryAction` parsed
+  in main (`trackers/history-actions.ts`), and no tracker HTML (#868); the view
+  words it with `lib/history-actions.ts`, and no HTML parser runs in the
+  renderer (`test/renderer/no-html-sinks.test.ts`). A Shikimori item's
+  `action` is its `description` through `parseShikimoriHistory`, on the way
+  out: `shikimori-snapshots.json` keeps the raw row. An AniList item's
+  `createdAt` (unix seconds) becomes ISO; its `action` comes from the
+  activity's `status` and `progress` alone (`anilistHistoryAction`; a
+  `progress` is used only when it is a number or a range like `1 - 3`), so no
+  AniList-provided text reaches it. A snapshot row stored before #868 has a
+  `description` and no `action`: it is served as `other` with that text until
+  the next fetch replaces it. A media with no `idMal` has `malId: null` and
+  links to AniList only. Both
   sources' MAL ids go through one `lookupByMalIds`; a failed lookup leaves
   that batch `smotretAnime: null` and still returns both feeds.
 - **Rates on a title:** one list per source. AniList's statuses map through
@@ -2275,7 +2283,8 @@ newest first, as the tracker itself keeps it. The service is
   tracker's own history.
 - **Typed actions.** Main turns each row into a `TrackerHistoryAction`
   (`trackers/history-actions.ts`), and `lib/history-actions.ts` is the only
-  place that words one. Shikimori sends localized HTML, matched against its own
+  place that words one, for this page and the Friends feed (#868). Shikimori
+  sends localized HTML, matched against its own
   templates; an unknown one is `other`, its text without the markup, and is
   logged once per wording. AniList's `status` and `progress` go through the
   friends feed's rules (§ Friends), and no text of AniList's is used.

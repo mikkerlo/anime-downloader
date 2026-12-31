@@ -3,17 +3,22 @@
 // provider's over the fixture server where the provider's own rule is the
 // point (the adult filter, the rates' POINT_100 read).
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import {
-  anilistActivityDescription,
   anilistActivityEntry,
   anilistFriendRate,
   createTrackerFriends,
   mergeActivity,
   mergedStamp,
+  shikimoriActivityEntry,
   type AniListActivity,
   type TrackerFriendsDeps
 } from '../../src/main/services/trackers/friends'
-import { createDisplaySnapshots } from '../../src/main/trackers/display-snapshots'
+import {
+  createDisplaySnapshots,
+  type DisplaySnapshots
+} from '../../src/main/trackers/display-snapshots'
 import type { AniListCachedFriendsActivity } from '../../src/main/trackers/anilist/calendar'
 import { STORE_DEFAULTS } from '../../src/main/store/defaults'
 import { InMemoryStorage } from '../helpers/in-memory-storage'
@@ -76,6 +81,7 @@ interface Rig {
   lookupByMalIds: ReturnType<typeof vi.fn>
   broadcast: ReturnType<typeof vi.fn>
   shikiSnapshot: () => unknown
+  snapshots: DisplaySnapshots<{ friendsActivity: AniListCachedFriendsActivity }>
   friends: ReturnType<typeof createTrackerFriends>
 }
 
@@ -141,6 +147,7 @@ function rig(
     lookupByMalIds,
     broadcast,
     shikiSnapshot: () => snap,
+    snapshots,
     friends
   }
 }
@@ -220,7 +227,7 @@ describe('the AniList activity entry', () => {
       animeName: 'Romaji 1',
       names: { romaji: 'Romaji 1' },
       animeImage: 'c.jpg',
-      description: 'watched episode 2',
+      action: { kind: 'episodes', episodes: [2] },
       createdAt: '2025-11-25T19:46:40.000Z',
       smotretAnime: null,
       friendUrl: 'https://anilist.co/user/al1',
@@ -244,17 +251,125 @@ describe('the AniList activity entry', () => {
     expect(r.lookupByMalIds.mock.calls).toEqual([[[902]]])
   })
 
-  it('a range progress builds "watched episode 1 - 3"; no AniList-provided text reaches description', () => {
-    expect(anilistActivityDescription('watched episode', '1 - 3')).toBe('watched episode 1 - 3')
-    expect(anilistActivityDescription('completed', null)).toBe('completed')
-    expect(anilistActivityDescription('watched episode', '<img src=x onerror=alert(1)>')).toBe(
-      'watched an episode'
+  it('the action comes from status and progress alone; no AniList-provided text reaches it (#868)', () => {
+    const action = (over: Partial<AniListActivity>): TrackerHistoryAction | undefined =>
+      anilistActivityEntry(alActivity(3, 1, over))?.action
+    expect(action({ status: 'watched episode', progress: '1 - 3' })).toEqual({
+      kind: 'episode-range',
+      from: 1,
+      to: 3
+    })
+    expect(action({ status: 'completed', progress: null })).toEqual({ kind: 'completed-all' })
+    expect(action({ status: 'watched episode', progress: '<img src=x onerror=alert(1)>' })).toEqual(
+      { kind: 'episodes', episodes: [] }
     )
-    expect(anilistActivityDescription('<b>wrote</b> something', '3')).toBe('updated their list')
-    const e = anilistActivityEntry(
-      alActivity(3, 1, { status: 'watched episode', progress: '1 - 3' })
-    )!
-    expect(e.description).toBe('watched episode 1 - 3')
+    expect(action({ status: '<b>wrote</b> something', progress: '3' })).toEqual({
+      kind: 'other',
+      text: 'Updated the list'
+    })
+  })
+})
+
+// `test/fixtures/shikimori/user-history.json`: one row per wording a real
+// profile returned, from the endpoint the friends feed reads.
+const USER_HISTORY = JSON.parse(
+  readFileSync(resolve(__dirname, '../fixtures/shikimori/user-history.json'), 'utf8')
+) as { id: number; created_at: string; description: string; target: { id: number; name: string } }[]
+
+// Each wording's action, written out: a parser that sent every row to `other`
+// would fail every line but none.
+const SHIKIMORI_WORDINGS: Record<string, TrackerHistoryAction> = {
+  'Добавлено в список': { kind: 'added' },
+  'Удалено из списка': { kind: 'removed' },
+  Запланировано: { kind: 'status', status: 'planned' },
+  Смотрю: { kind: 'status', status: 'watching' },
+  Пересматриваю: { kind: 'status', status: 'rewatching' },
+  Просмотрено: { kind: 'status', status: 'completed' },
+  Отложено: { kind: 'status', status: 'on_hold' },
+  Брошено: { kind: 'status', status: 'dropped' },
+  'Просмотрен 5-й эпизод': { kind: 'episodes', episodes: [5] },
+  'Просмотрены 6-й и 7-й эпизоды': { kind: 'episodes', episodes: [6, 7] },
+  'Просмотрены 8-й, 9-й и 10-й эпизоды': { kind: 'episodes', episodes: [8, 9, 10] },
+  'Просмотрены с 2-го по 5-й эпизоды': { kind: 'episode-range', from: 2, to: 5 },
+  'Просмотрен 1 эпизод': { kind: 'episode-count', count: 1 },
+  'Просмотрены 3 эпизода': { kind: 'episode-count', count: 3 },
+  'Просмотрено 7 эпизодов': { kind: 'episode-count', count: 7 },
+  'Оценено на <b>7</b>': { kind: 'rated', score: 7 },
+  'Изменена оценка c <b>8</b> на <b>9</b>': { kind: 'score-changed', from: 8, to: 9 },
+  'Просмотрено и оценено на <b>10</b>': { kind: 'completed-rated', score: 10 }
+}
+
+describe('the Shikimori activity entry (#868)', () => {
+  it('the fixture’s wordings are the table’s, one each', () => {
+    expect(USER_HISTORY.map((row) => row.description).sort()).toEqual(
+      Object.keys(SHIKIMORI_WORDINGS).sort()
+    )
+  })
+
+  it.each(USER_HISTORY.map((row) => [row.description, row] as const))(
+    '%s: a typed action, and no description',
+    (description, row) => {
+      const out = shikimoriActivityEntry({
+        friendId: 1,
+        friendNickname: 'alice',
+        friendAvatar: '',
+        malId: row.target.id,
+        animeName: row.target.name,
+        animeImage: 'i.jpg',
+        description,
+        createdAt: row.created_at,
+        smotretAnime: null
+      })
+      expect(out).toEqual({
+        source: 'shikimori',
+        friendId: 1,
+        friendNickname: 'alice',
+        friendAvatar: '',
+        malId: row.target.id,
+        animeName: row.target.name,
+        animeImage: 'i.jpg',
+        action: SHIKIMORI_WORDINGS[description],
+        createdAt: row.created_at,
+        smotretAnime: null,
+        friendUrl: 'https://shikimori.io/@alice',
+        titleUrl: `https://shikimori.io/animes/${row.target.id}`
+      })
+      expect(Object.keys(out)).not.toContain('description')
+    }
+  )
+})
+
+describe('the AniList activity snapshot (#868)', () => {
+  const stored = (friendId: number, over: Record<string, unknown>): Record<string, unknown> => ({
+    source: 'anilist',
+    friendId,
+    friendNickname: `al${friendId}`,
+    friendAvatar: '',
+    malId: 21,
+    animeName: 'One Piece',
+    animeImage: 'op.jpg',
+    createdAt: `2026-06-0${friendId}T00:00:00.000Z`,
+    smotretAnime: null,
+    friendUrl: `https://anilist.co/user/al${friendId}`,
+    titleUrl: 'https://anilist.co/anime/21',
+    ...over
+  })
+
+  it('offline, a row stored before #868 reads as its text; a typed row comes back unchanged', async () => {
+    const r = rig({ shikimori: false, offline: true })
+    const typed = stored(2, { action: { kind: 'episode-range', from: 1, to: 3 } })
+    r.snapshots.put('friendsActivity', {
+      data: [typed, stored(1, { description: 'watched episode 1 - 3' })],
+      fetchedAt: 100,
+      userId: ALICE.id
+    } as unknown as AniListCachedFriendsActivity)
+    const res = await r.friends.getActivity()
+    expect(res.sources.anilist?.data).toEqual([
+      typed,
+      stored(1, { action: { kind: 'other', text: 'watched episode 1 - 3' } })
+    ])
+    expect(res.data.map((e) => Object.keys(e).includes('description'))).toEqual([false, false])
+    expect(r.anilist.getFriendsActivity).not.toHaveBeenCalled()
   })
 })
 

@@ -8,7 +8,9 @@
 // Anything else is `other`: its text with the markup dropped, so a new wording
 // costs a row its typing and nothing more.
 
-import { PROGRESS_RE } from '../services/trackers/friends'
+// `ListActivity.progress` is a string, and can be a range ("1 - 3"). Only
+// these shapes are used; anything else is left out.
+export const PROGRESS_RE = /^\d+(?: - \d+)?$/
 
 const ENTITIES: Readonly<Record<string, string>> = {
   nbsp: ' ',
@@ -110,9 +112,9 @@ export function parseShikimoriHistory(
 }
 
 /**
- * An AniList `ListActivity` as an action, from the same `status` cases and
- * `progress` shapes as the friends feed's `anilistActivityDescription`. An
- * unknown status gets the app's own words, never AniList's text.
+ * An AniList `ListActivity` as an action, from its `status` and `progress`
+ * alone: the History page's and the Friends feed's (#868). An unknown status
+ * gets the app's own words, never AniList's text.
  */
 export function anilistHistoryAction(
   status: string | null | undefined,

@@ -33,6 +33,8 @@ interface Rig {
   player: Addon.MpvPlayer
   reports: MpvReport[]
   logs: string[]
+  /** mpv's replies by id, with its error if there is one. */
+  replies: Map<number, string | undefined>
   load: (path: string, subtitles?: string) => void
   dispose: () => void
 }
@@ -40,6 +42,7 @@ interface Rig {
 function rig(): Rig {
   const reports: MpvReport[] = []
   const logs: string[] = []
+  const replies = new Map<number, string | undefined>()
   const media = new MpvMedia({ send: (intent) => setImmediate(() => session.intent(intent)) })
   const player = new MpvPlayer(
     {
@@ -55,6 +58,7 @@ function rig(): Rig {
     },
     (event) => {
       if (event.type === 'log') logs.push(`${event.level} ${event.name}: ${event.text}`)
+      if (event.type === 'reply') replies.set(event.id, event.error)
       session.event(event)
     }
   )
@@ -73,6 +77,7 @@ function rig(): Rig {
     player,
     reports,
     logs,
+    replies,
     load: (path, subtitles) => {
       const open = media.open()
       setImmediate(() => session.open(open, path, subtitles))
@@ -199,6 +204,9 @@ test('the size and the frame rate of a file are known when it is open', async ()
   const video = tracks.find((t) => t.type === 'video')!
   assert.equal(video.selected, true)
   for (const name of ['demux-w', 'demux-h', 'demux-fps']) assert(Number(video[name]) > 0, name)
+  // `MpvMedia` sends the choice once the file is `opened`. When mpv is quicker than
+  // that, the level is looked up with the choice and reported after `loaded`.
+  for (let i = 0; i < 250 && !reports.some((r) => r.type === 'shaders-level'); i++) await sleep(20)
   const level = reports.find((r) => r.type === 'shaders-level')
   assert.equal(level?.type === 'shaders-level' && level.level, 'fast')
   while (media.readyState < 4) await sleep(20)
@@ -206,22 +214,35 @@ test('the size and the frame rate of a file are known when it is open', async ()
 })
 
 test('every list of Anime4K compiles and draws', async () => {
-  const { player, media, load, logs, dispose } = rig()
+  const { player, media, load, logs, replies, dispose } = rig()
   // More than 2.4 times the file, so that the second step runs as well.
   player.resize(768, 432)
   load(join(files, 'a.mkv'))
   while (media.readyState < 4) await sleep(20)
   const lists = shaderFiles(resolve('.'))
+  // Far above the session's own ids, whose replies it alone waits for.
+  let id = 1_000_000
   for (const [name, wanted] of [
     ...Object.entries(lists).filter(([n]) => n !== 'off'),
     ['off', []]
   ] as [string, string[]][]) {
     // Not through `auto`: it alone knows Light, and nothing is slow here.
-    for (const command of [['clr', ''], ...wanted.map((file) => ['append', file])])
-      player.command(['change-list', 'glsl-shaders', ...command])
-    const list = (): string[] => JSON.parse(player.getProperty('glsl-shaders'))
-    for (let i = 0; i < 200 && list().length !== wanted.length; i++) await sleep(20)
-    assert.deepEqual(list(), wanted)
+    // mpv runs the commands later. Until it replies to each, the list can still be
+    // the one before, which may be as long or the same, or cleared and half filled.
+    const sent: number[] = []
+    for (const command of [['clr', ''], ...wanted.map((file) => ['append', file])]) {
+      sent.push(++id)
+      player.command(['change-list', 'glsl-shaders', ...command], id)
+    }
+    const done = (): boolean => sent.every((n) => replies.has(n))
+    for (let i = 0; i < 200 && !done(); i++) await sleep(20)
+    assert(done(), `${name}: mpv did not reply`)
+    assert.deepEqual(
+      sent.flatMap((n) => replies.get(n) ?? []),
+      [],
+      name
+    )
+    assert.deepEqual(JSON.parse(player.getProperty('glsl-shaders')), wanted, name)
     const before = player.stats().delivered
     for (let i = 0; player.stats().delivered < before + 10; i++) {
       assert(i < 1000, `${name} draws nothing`)

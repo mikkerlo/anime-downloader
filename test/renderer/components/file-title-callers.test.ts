@@ -7,12 +7,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import fs from 'node:fs'
+import path from 'node:path'
 import AnimeDetailView from '../../../src/renderer/src/components/views/AnimeDetailView.vue'
 import LibraryView from '../../../src/renderer/src/components/views/LibraryView.vue'
 import CleanupModal from '../../../src/renderer/src/components/shared/CleanupModal.vue'
+import DriveEpisodes from '../../../src/renderer/src/components/shared-library/DriveEpisodes.vue'
 import { useOpenEpisode } from '../../../src/renderer/src/composables/use-open-episode'
 import { setTitleLanguage } from '../../../src/renderer/src/composables/use-title-language'
+import { useDownloadsStore } from '../../../src/renderer/src/stores/downloads'
 import { usePlayerStore } from '../../../src/renderer/src/stores/player'
+import { usePlayerEngineStore } from '../../../src/renderer/src/stores/player-engine'
 import { offlineApi } from '../../helpers/offline-api'
 import { trackerAccounts } from '../../helpers/tracker-accounts'
 import { FILE_TITLE_CASES, type FileTitleCase } from '../../helpers/file-title-cases'
@@ -165,5 +170,151 @@ describe.each(ROWS)('the key for a title’s files, in $language: $what', (c) =>
     expect(r).toEqual({ ok: true })
     expect(api.playerFindLocalFile.mock.calls[0][0]).toBe(c.folder)
     expect(usePlayerStore().playerState!.animeName).toBe(c.folder)
+  })
+
+  // The player's `animeName` is the name Watch Together announces (#860), so
+  // every way into the player hands it the same one. `OPENERS` below counts them.
+  describe('every way into the player hands it the name', () => {
+    beforeEach(() => {
+      const setting = api.getSetting.getMockImplementation() as (key: string) => Promise<unknown>
+      api.getSetting.mockImplementation(async (key: string) =>
+        key === 'playerMode' ? 'builtin' : setting(key)
+      )
+      usePlayerEngineStore().mode = 'builtin'
+    })
+
+    const opened = (): string => usePlayerStore().playerState!.animeName
+
+    it('title page: Open file', async () => {
+      api.fileCheckEpisodes.mockResolvedValue({
+        '1': [{ type: 'mkv', filePath: `/d/${c.folder}/x.mkv`, author: 'Studio' }]
+      })
+      api.downloadedEpisodesGet.mockResolvedValue({
+        '1': [{ translationId: 500, translationType: 'subRu', author: 'Studio', quality: 1080 }]
+      })
+      const w = await detailPage()
+      await w.find('.ep-row button[title="Open file"]').trigger('click')
+      await flushPromises()
+      expect(usePlayerStore().playerState!.filePath).toBe(`/d/${c.folder}/x.mkv`)
+      expect(opened()).toBe(c.folder)
+      w.unmount()
+    })
+
+    it('title page: Play (stream)', async () => {
+      const w = await detailPage()
+      await w.find('.ep-row button[title="Play (stream)"]').trigger('click')
+      await flushPromises()
+      expect(usePlayerStore().playerState!.streamUrl).toBe('u')
+      expect(opened()).toBe(c.folder)
+      w.unmount()
+    })
+
+    it('title page: Play (downloading)', async () => {
+      useDownloadsStore().groups = [
+        {
+          translationId: 500,
+          animeName: c.folder,
+          animeId: 1,
+          episodeInt: '1',
+          episodeLabel: EPISODE.episodeFull,
+          quality: 1080,
+          translationType: 'subRu',
+          author: 'Studio',
+          video: { status: 'downloading', translationId: 500 },
+          subtitle: null,
+          mergeStatus: 'pending'
+        } as unknown as EpisodeGroup
+      ]
+      api.playerFindLocalFile.mockResolvedValue({
+        filePath: '/d/x.mp4.part',
+        subtitleContent: null,
+        isPartial: true,
+        totalBytes: 1
+      })
+      const w = await detailPage()
+      await w.find('.ep-row button[title="Play (downloading)"]').trigger('click')
+      await flushPromises()
+      expect(api.playerFindLocalFile.mock.calls[0][0]).toBe(c.folder)
+      expect(usePlayerStore().playerState!.filePath).toBe('/d/x.mp4.part')
+      expect(opened()).toBe(c.folder)
+      w.unmount()
+    })
+
+    it('Join & watch: a stream', async () => {
+      const r = await useOpenEpisode().openEpisode({ animeId: 1, episodeInt: '1' })
+      expect(r).toEqual({ ok: true })
+      expect(usePlayerStore().playerState!.streamUrl).toBe('u')
+      expect(opened()).toBe(c.folder)
+    })
+
+    // An export writes the manifest's name as `manifestTitle`, the name on disk;
+    // a drive with a search record or a meta has the record's names too.
+    it.each([
+      { drive: 'a search record', anime: { title: c.title, titles: c.titles } },
+      { drive: 'the manifest name only', anime: { title: c.folder, titles: {} } }
+    ])('Play from drive, with $drive: looks the file up and opens under it', async ({ anime }) => {
+      const detail = {
+        libraryId: 'lib-1',
+        libraryName: 'Drive',
+        animeId: 1,
+        anime: { ...record(c), ...anime, posterUrlSmall: 'anime-poster://1' },
+        meta: null,
+        hasPoster: false,
+        episodes: [
+          {
+            episodeInt: '1',
+            episodeFull: EPISODE.episodeFull,
+            items: [
+              {
+                translationId: 500,
+                translationType: 'subRu',
+                author: 'Studio',
+                quality: 1080,
+                container: 'mp4',
+                hasSubtitle: false
+              }
+            ]
+          }
+        ]
+      } as unknown as AttachedTitleDetail
+      api.playerFindLocalFile.mockResolvedValue({
+        filePath: '/drive/x.mp4',
+        subtitleContent: null,
+        libraryId: 'lib-1'
+      })
+      const w = mount(DriveEpisodes, { props: { title: detail } })
+      await flushPromises()
+      await w.find('[data-testid="play-episode-from-drive"]').trigger('click')
+      await flushPromises()
+      expect(api.playerFindLocalFile.mock.calls[0][0]).toBe(c.folder)
+      expect(usePlayerStore().playerState!.filePath).toBe('/drive/x.mp4')
+      expect(opened()).toBe(c.folder)
+      w.unmount()
+    })
+  })
+})
+
+// The openers above, by file. A new `openPlayer(` call is a new way into the
+// player: give it a row above, then count it here. App.vue's is the e2e hook,
+// which plays the payload a test hands it.
+const OPENERS: Record<string, number> = {
+  'App.vue': 1,
+  'composables/use-episode-downloads.ts': 3,
+  'composables/use-open-episode.ts': 1,
+  'composables/use-play-from-drive.ts': 1
+}
+
+describe('the ways into the player', () => {
+  it('are the ones the rows above open', () => {
+    const root = path.resolve(__dirname, '../../../src/renderer/src')
+    const files = fs.readdirSync(root, { recursive: true, encoding: 'utf8' })
+    expect(files.length).toBeGreaterThan(100)
+    const found: Record<string, number> = {}
+    for (const rel of files.filter((f) => /\.(ts|vue)$/.test(f)).sort()) {
+      const text = fs.readFileSync(path.join(root, rel), 'utf8')
+      const n = [...text.matchAll(/\.openPlayer\((?!\))/g)].length
+      if (n > 0) found[rel.split(path.sep).join('/')] = n
+    }
+    expect(found).toEqual(OPENERS)
   })
 })

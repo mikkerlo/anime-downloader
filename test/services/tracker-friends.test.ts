@@ -277,7 +277,7 @@ const USER_HISTORY = JSON.parse(
 ) as { id: number; created_at: string; description: string; target: { id: number; name: string } }[]
 
 // Each wording's action, written out: a parser that sent every row to `other`
-// would fail every line but none.
+// would fail every line.
 const SHIKIMORI_WORDINGS: Record<string, TrackerHistoryAction> = {
   'Добавлено в список': { kind: 'added' },
   'Удалено из списка': { kind: 'removed' },

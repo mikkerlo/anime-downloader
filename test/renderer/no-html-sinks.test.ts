@@ -10,7 +10,7 @@ const ROOT = resolve(__dirname, '../..')
 const RENDERER_SRC = resolve(ROOT, 'src/renderer/src')
 const SCANNED = /\.(?:vue|ts)$/
 const SINK =
-  /\b(?:innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment)\b|\bv-html\b|\bdocument\.write/
+  /\b(?:innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment|srcdoc|setHTMLUnsafe|parseHTMLUnsafe)\b|\bv-html\b|\bdocument\.write/
 // Measured 149 at #868; a floor under it, so a walk that comes back short reds.
 const MIN_FILES = 100
 

@@ -16,6 +16,7 @@ import { useTrackersStore } from '../../stores/trackers';
 import { useOfflineStore } from '../../stores/offline';
 import { formatAgo } from '../../utils';
 import { ipcErrorText } from '../../lib/ipc-error';
+import { historyActionText } from '../../lib/history-actions';
 import { nameTooltip, shownName } from '../../composables/use-title-language';
 import { useScrollRestoration } from '../../composables/use-scroll-restoration';
 import TitleName from '../shared/TitleName';
@@ -143,12 +144,6 @@ function formatRelative(iso: string | null): string {
   const mo = Math.floor(day / 30);
   if (mo < 12) return `${mo}mo ago`;
   return `${Math.floor(day / 365)}y ago`;
-}
-
-function stripHtml(html: string): string {
-  const tmp = document.createElement('div');
-  tmp.innerHTML = html;
-  return (tmp.textContent || tmp.innerText || '').trim();
 }
 
 async function loadFriends(): Promise<void> {
@@ -514,7 +509,7 @@ onMounted(() => {
                     ><TitleName :title="entry.animeName" :names="entry.names"
                   /></span>
                 </div>
-                <div class="feed-detail">{{ stripHtml(entry.description) }}</div>
+                <div class="feed-detail">{{ historyActionText(entry.action) }}</div>
               </div>
               <button
                 v-if="entry.smotretAnime"

@@ -2234,9 +2234,9 @@ built once in `index.ts` and passed to both routers as `AppDeps.trackerFriends`.
   AniList-provided text reaches it. A snapshot row stored before #868 has a
   `description` and no `action`: it is served as `other` with that text until
   the next fetch replaces it. A media with no `idMal` has `malId: null` and
-  links to AniList only. Both
-  sources' MAL ids go through one `lookupByMalIds`; a failed lookup leaves
-  that batch `smotretAnime: null` and still returns both feeds.
+  links to AniList only. Both sources' MAL ids go through one
+  `lookupByMalIds`; a failed lookup leaves that batch `smotretAnime: null` and
+  still returns both feeds.
 - **Rates on a title:** one list per source. AniList's statuses map through
   T0's status table, and a friend's score is `score(format: POINT_100) / 10`,
   never through the viewer's `scoreFormat`; 0 is unscored and hidden.
@@ -2284,10 +2284,10 @@ newest first, as the tracker itself keeps it. The service is
 - **Typed actions.** Main turns each row into a `TrackerHistoryAction`
   (`trackers/history-actions.ts`), and `lib/history-actions.ts` is the only
   place that words one, for this page and the Friends feed (#868). Shikimori
-  sends localized HTML, matched against its own
-  templates; an unknown one is `other`, its text without the markup, and is
-  logged once per wording. AniList's `status` and `progress` go through the
-  friends feed's rules (§ Friends), and no text of AniList's is used.
+  sends localized HTML, matched against its own templates; an unknown one is
+  `other`, its text without the markup, and is logged once per wording.
+  AniList's `status` and `progress` go through the same rules as the Friends
+  feed's (§ Friends), and no text of AniList's is used.
 - **Paging.** Shikimori answers 101 rows for a page of 100 when there is a next
   one; the count is taken before rows without a title are dropped. AniList
   pages by 50, and the adult filter can empty a page that has more after it, so
